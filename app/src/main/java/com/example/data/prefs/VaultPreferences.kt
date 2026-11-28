@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -16,40 +17,65 @@ private val Context.vaultDataStore: DataStore<Preferences> by preferencesDataSto
 
 data class VaultSettingsState(
   val currency: VaultCurrency = VaultCurrency.INR,
+  val darkTheme: Boolean = true,
+  val savingsTargetPct: Int = 20,
+  val wantsLimitPct: Int = 30,
+  val emergencyMonths: Int = 6,
+  val lastAccountId: Long = 0L,
   val appLockEnabled: Boolean = false,
   val hasPinConfigured: Boolean = false,
   val lastBackupTimestamp: Long = 0L,
   val lastBackupFileName: String = "",
-  val yearlyBackupReminderEnabled: Boolean = true,
-  val budgetAlertNotificationsEnabled: Boolean = true,
 )
 
 class VaultPreferences(private val context: Context) {
 
   private object Keys {
     val CURRENCY_CODE = stringPreferencesKey("currency_code")
+    val DARK_THEME = booleanPreferencesKey("dark_theme")
+    val SAVINGS_TARGET_PCT = intPreferencesKey("savings_target_pct")
+    val WANTS_LIMIT_PCT = intPreferencesKey("wants_limit_pct")
+    val EMERGENCY_MONTHS = intPreferencesKey("emergency_months")
+    val LAST_ACCOUNT_ID = longPreferencesKey("last_account_id")
     val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
     val PIN_HASH = stringPreferencesKey("pin_hash")
     val LAST_BACKUP_TS = longPreferencesKey("last_backup_ts")
     val LAST_BACKUP_NAME = stringPreferencesKey("last_backup_name")
-    val YEARLY_REMINDER_ENABLED = booleanPreferencesKey("yearly_reminder_enabled")
-    val BUDGET_NOTIFICATIONS_ENABLED = booleanPreferencesKey("budget_notifications_enabled")
   }
 
   val settingsFlow: Flow<VaultSettingsState> = context.vaultDataStore.data.map { prefs ->
     VaultSettingsState(
       currency = VaultCurrency.fromCode(prefs[Keys.CURRENCY_CODE]),
+      darkTheme = prefs[Keys.DARK_THEME] ?: true,
+      savingsTargetPct = prefs[Keys.SAVINGS_TARGET_PCT] ?: 20,
+      wantsLimitPct = prefs[Keys.WANTS_LIMIT_PCT] ?: 30,
+      emergencyMonths = prefs[Keys.EMERGENCY_MONTHS] ?: 6,
+      lastAccountId = prefs[Keys.LAST_ACCOUNT_ID] ?: 0L,
       appLockEnabled = prefs[Keys.APP_LOCK_ENABLED] ?: false,
       hasPinConfigured = !prefs[Keys.PIN_HASH].isNullOrBlank(),
       lastBackupTimestamp = prefs[Keys.LAST_BACKUP_TS] ?: 0L,
       lastBackupFileName = prefs[Keys.LAST_BACKUP_NAME] ?: "",
-      yearlyBackupReminderEnabled = prefs[Keys.YEARLY_REMINDER_ENABLED] ?: true,
-      budgetAlertNotificationsEnabled = prefs[Keys.BUDGET_NOTIFICATIONS_ENABLED] ?: true,
     )
   }
 
   suspend fun setCurrency(currency: VaultCurrency) {
     context.vaultDataStore.edit { it[Keys.CURRENCY_CODE] = currency.code }
+  }
+
+  suspend fun setDarkTheme(dark: Boolean) {
+    context.vaultDataStore.edit { it[Keys.DARK_THEME] = dark }
+  }
+
+  suspend fun setTargets(savingsTargetPct: Int, wantsLimitPct: Int, emergencyMonths: Int) {
+    context.vaultDataStore.edit {
+      it[Keys.SAVINGS_TARGET_PCT] = savingsTargetPct.coerceIn(0, 100)
+      it[Keys.WANTS_LIMIT_PCT] = wantsLimitPct.coerceIn(0, 100)
+      it[Keys.EMERGENCY_MONTHS] = emergencyMonths.coerceIn(0, 60)
+    }
+  }
+
+  suspend fun setLastAccountId(accountId: Long) {
+    context.vaultDataStore.edit { it[Keys.LAST_ACCOUNT_ID] = accountId }
   }
 
   suspend fun setAppLockEnabled(enabled: Boolean) {
@@ -79,14 +105,6 @@ class VaultPreferences(private val context: Context) {
       it[Keys.LAST_BACKUP_TS] = timestamp
       it[Keys.LAST_BACKUP_NAME] = fileName
     }
-  }
-
-  suspend fun setYearlyReminderEnabled(enabled: Boolean) {
-    context.vaultDataStore.edit { it[Keys.YEARLY_REMINDER_ENABLED] = enabled }
-  }
-
-  suspend fun setBudgetNotificationsEnabled(enabled: Boolean) {
-    context.vaultDataStore.edit { it[Keys.BUDGET_NOTIFICATIONS_ENABLED] = enabled }
   }
 
   private fun hashPin(pin: String): String {

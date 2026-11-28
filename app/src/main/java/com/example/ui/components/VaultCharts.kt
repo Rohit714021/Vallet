@@ -1,31 +1,26 @@
 package com.example.ui.components
 
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -34,497 +29,334 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.prefs.CurrencyFormatter
 import com.example.data.prefs.VaultCurrency
-import com.example.domain.CategoryBreakdown
-import com.example.domain.TimeBucketPoint
+import com.example.ui.theme.ChartOtherSlice
 import com.example.ui.theme.ChartSlicePalette
-import com.example.ui.theme.CoolSapphire
-import com.example.ui.theme.CoralCrimson
-import com.example.ui.theme.ElectricMint
-import com.example.ui.theme.TabularNumberStyle
-import com.example.ui.theme.VaultBorder
-import com.example.ui.theme.VaultSurface
-import com.example.ui.theme.WarmAmber
 import kotlin.math.atan2
-import kotlin.math.hypot
-import kotlin.math.max
+import kotlin.math.roundToLong
+import kotlin.math.sqrt
 
+data class DonutSliceItem(
+  val name: String,
+  val valuePaise: Long,
+)
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SpendingComparisonChart(
-  points: List<TimeBucketPoint>,
+fun TrackerDonutChart(
+  items: List<DonutSliceItem>,
   currency: VaultCurrency,
-  showComparisonSeries: Boolean,
   modifier: Modifier = Modifier,
 ) {
-  var selectedIndex by remember(points) { mutableIntStateOf((points.size - 1).coerceAtLeast(0)) }
-  val animProgress by animateFloatAsState(
-    targetValue = if (points.isEmpty()) 0f else 1f,
-    animationSpec = spring(stiffness = Spring.StiffnessLow),
-    label = "bar_anim",
-  )
-
-  val maxVal = remember(points, showComparisonSeries) {
-    val peak = points.maxOfOrNull {
-      max(it.expenseTotal, if (showComparisonSeries) max(it.comparisonExpenseTotal, it.incomeTotal) else it.incomeTotal)
-    } ?: 0.0
-    if (peak <= 0.0) 1.0 else peak * 1.12
+  val sorted = remember(items) {
+    items.filter { it.valuePaise > 0L }.sortedByDescending { it.valuePaise }
   }
-
-  Column(modifier = modifier.fillMaxWidth().testTag("spending_comparison_chart")) {
-    val active = points.getOrNull(selectedIndex)
-    if (active != null) {
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .clip(RoundedCornerShape(12.dp))
-          .background(VaultSurface)
-          .border(1.dp, VaultBorder, RoundedCornerShape(12.dp))
-          .padding(horizontal = 12.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Column {
-          Text(
-            text = active.label,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-          )
-          Text(
-            text = "Tap any bar to inspect",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-          MetricDotReadout(
-            label = "Spent",
-            value = CurrencyFormatter.formatCompact(active.expenseTotal, currency),
-            color = CoralCrimson,
-          )
-          MetricDotReadout(
-            label = "Income",
-            value = CurrencyFormatter.formatCompact(active.incomeTotal, currency),
-            color = ElectricMint,
-          )
-          if (showComparisonSeries && active.comparisonExpenseTotal > 0.0) {
-            MetricDotReadout(
-              label = "Prior",
-              value = CurrencyFormatter.formatCompact(active.comparisonExpenseTotal, currency),
-              color = CoolSapphire,
-            )
-          }
-        }
-      }
-    }
-
-    Spacer(modifier = Modifier.height(12.dp))
-
-    Box(
-      modifier = Modifier
-        .fillMaxWidth()
-        .height(190.dp)
-        .pointerInput(points) {
-          detectTapGestures { offset ->
-            if (points.isNotEmpty()) {
-              val idx = ((offset.x / size.width) * points.size).toInt().coerceIn(0, points.lastIndex)
-              selectedIndex = idx
-            }
-          }
-        },
-    ) {
-      Canvas(modifier = Modifier.fillMaxSize()) {
-        if (points.isEmpty()) return@Canvas
-        val padBottom = 10.dp.toPx()
-        val chartHeight = (size.height - padBottom).coerceAtLeast(1f)
-        val groupWidth = size.width / points.size.toFloat()
-
-        // Horizontal dashed gridlines
-        val dash = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
-        for (step in 1..3) {
-          val y = chartHeight * (1f - step / 4f)
-          drawLine(
-            color = VaultBorder.copy(alpha = 0.6f),
-            start = Offset(0f, y),
-            end = Offset(size.width, y),
-            strokeWidth = 1.dp.toPx(),
-            pathEffect = dash,
-          )
-        }
-
-        points.forEachIndexed { index, pt ->
-          val isSelected = index == selectedIndex
-          val centerX = (index + 0.5f) * groupWidth
-          val barW = (groupWidth * 0.28f).coerceIn(5.dp.toPx(), 16.dp.toPx())
-          val gap = 2.dp.toPx()
-
-          if (isSelected) {
-            drawRoundRect(
-              color = Color.White.copy(alpha = 0.05f),
-              topLeft = Offset(index * groupWidth + 2.dp.toPx(), 0f),
-              size = Size((groupWidth - 4.dp.toPx()).coerceAtLeast(1f), chartHeight),
-              cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx()),
-            )
-          }
-
-          // Expense bar
-          val expH = ((pt.expenseTotal / maxVal).toFloat() * chartHeight * animProgress).coerceAtLeast(
-            if (pt.expenseTotal > 0.0) 4.dp.toPx() else 0f
-          )
-          if (expH > 0f) {
-            drawRoundRect(
-              brush = Brush.verticalGradient(
-                listOf(
-                  if (isSelected) CoralCrimson else CoralCrimson.copy(alpha = 0.8f),
-                  CoralCrimson.copy(alpha = 0.35f),
-                )
-              ),
-              topLeft = Offset(centerX - barW - gap / 2f, chartHeight - expH),
-              size = Size(barW, expH),
-              cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
-            )
-          }
-
-          // Income or Prior Comparison bar
-          val secondaryVal = if (pt.incomeTotal > 0.0) pt.incomeTotal else pt.comparisonExpenseTotal
-          val secondaryColor = if (pt.incomeTotal > 0.0) ElectricMint else CoolSapphire
-          val secH = ((secondaryVal / maxVal).toFloat() * chartHeight * animProgress).coerceAtLeast(
-            if (secondaryVal > 0.0) 4.dp.toPx() else 0f
-          )
-          if (secH > 0f) {
-            drawRoundRect(
-              brush = Brush.verticalGradient(
-                listOf(
-                  if (isSelected) secondaryColor else secondaryColor.copy(alpha = 0.75f),
-                  secondaryColor.copy(alpha = 0.3f),
-                )
-              ),
-              topLeft = Offset(centerX + gap / 2f, chartHeight - secH),
-              size = Size(barW, secH),
-              cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
-            )
-          }
-        }
-      }
-    }
-
-    // X-axis label strip (condensed to avoid crowding)
-    if (points.isNotEmpty()) {
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-      ) {
-        val step = if (points.size > 7) 3 else 1
-        points.forEachIndexed { idx, pt ->
-          if (idx % step == 0 || idx == points.lastIndex) {
-            Text(
-              text = pt.label,
-              style = MaterialTheme.typography.labelSmall,
-              color = if (idx == selectedIndex) ElectricMint else MaterialTheme.colorScheme.onSurfaceVariant,
-              maxLines = 1,
-            )
-          }
-        }
-      }
-    }
-  }
-}
-
-@Composable
-private fun MetricDotReadout(label: String, value: String, color: Color) {
-  Column(horizontalAlignment = Alignment.End) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-      Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(color))
-      Text(
-        text = label,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-    }
+  val total = sorted.sumOf { it.valuePaise }
+  if (total <= 0L) {
     Text(
-      text = value,
-      style = TabularNumberStyle.copy(
-        fontSize = MaterialTheme.typography.labelLarge.fontSize,
-        fontWeight = FontWeight.Bold,
-      ),
-      color = color,
+      text = "Nothing to show yet.",
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+    return
   }
-}
 
-@Composable
-fun InteractiveDonutChart(
-  slices: List<CategoryBreakdown>,
-  selectedCategoryId: Long?,
-  currency: VaultCurrency,
-  onSelectCategory: (Long) -> Unit,
-  modifier: Modifier = Modifier,
-) {
-  val total = remember(slices) { slices.sumOf { it.amount } }
-  val sweepScale by animateFloatAsState(
-    targetValue = if (slices.isEmpty()) 0f else 1f,
-    animationSpec = spring(stiffness = Spring.StiffnessLow),
-    label = "donut_sweep",
-  )
+  val slices = remember(sorted) {
+    if (sorted.size > 6) {
+      val top5 = sorted.take(5).mapIndexed { idx, item ->
+        Triple(item.name, item.valuePaise, ChartSlicePalette[idx % ChartSlicePalette.size])
+      }
+      val otherSum = sorted.drop(5).sumOf { it.valuePaise }
+      top5 + Triple("Other (${sorted.size - 5})", otherSum, ChartOtherSlice)
+    } else {
+      sorted.mapIndexed { idx, item ->
+        Triple(item.name, item.valuePaise, ChartSlicePalette[idx % ChartSlicePalette.size])
+      }
+    }
+  }
 
-  val selectedSlice = slices.firstOrNull { it.categoryId == selectedCategoryId } ?: slices.firstOrNull()
+  var tappedInfo by remember(slices) { mutableStateOf<String?>(null) }
 
-  Box(
-    modifier = modifier
-      .size(210.dp)
-      .testTag("category_donut_chart")
-      .pointerInput(slices) {
-        detectTapGestures { offset ->
-          if (slices.isEmpty() || total <= 0.0) return@detectTapGestures
-          val cx = size.width / 2f
-          val cy = size.height / 2f
-          val dx = offset.x - cx
-          val dy = offset.y - cy
-          val dist = hypot(dx, dy)
-          if (dist < size.width * 0.2f || dist > size.width * 0.52f) return@detectTapGestures
-
-          var angle = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat() + 90f
-          if (angle < 0f) angle += 360f
-
-          var acc = 0f
-          for (slice in slices) {
-            val sweep = ((slice.amount / total) * 360.0).toFloat()
-            if (angle in acc..(acc + sweep)) {
-              onSelectCategory(slice.categoryId)
-              break
+  Column(modifier = modifier.fillMaxWidth()) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(14.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Box(
+        modifier = Modifier
+          .size(124.dp)
+          .pointerInput(slices, total) {
+            detectTapGestures { offset ->
+              val cx = size.width / 2f
+              val cy = size.height / 2f
+              val dx = offset.x - cx
+              val dy = offset.y - cy
+              val dist = sqrt(dx * dx + dy * dy)
+              if (dist < size.width * 0.18f || dist > size.width * 0.5f) {
+                tappedInfo = null
+                return@detectTapGestures
+              }
+              var angleDeg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())) + 90.0
+              if (angleDeg < 0) angleDeg += 360.0
+              var acc = 0.0
+              for ((name, value, _) in slices) {
+                val sweep = (value.toDouble() / total.toDouble()) * 360.0
+                if (angleDeg in acc..(acc + sweep)) {
+                  val pct = ((value * 100.0) / total).roundToLong()
+                  tappedInfo = "$name: ${CurrencyFormatter.formatPaise(value, currency)} ($pct%)"
+                  break
+                }
+                acc += sweep
+              }
             }
-            acc += sweep
+          },
+        contentAlignment = Alignment.Center,
+      ) {
+        Canvas(modifier = Modifier.size(116.dp)) {
+          val strokeWidth = 22.dp.toPx()
+          val inset = strokeWidth / 2f
+          val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
+          var startAngle = -90f
+          val gap = if (slices.size > 1) 2.5f else 0f
+          slices.forEach { (_, value, color) ->
+            val sweep = (value.toFloat() / total.toFloat()) * 360f
+            drawArc(
+              color = color,
+              startAngle = startAngle,
+              sweepAngle = (sweep - gap).coerceAtLeast(1f),
+              useCenter = false,
+              topLeft = Offset(inset, inset),
+              size = arcSize,
+              style = Stroke(width = strokeWidth, cap = StrokeCap.Butt),
+            )
+            startAngle += sweep
           }
         }
-      },
-    contentAlignment = Alignment.Center,
-  ) {
-    Canvas(modifier = Modifier.fillMaxSize().padding(14.dp)) {
-      if (slices.isEmpty() || total <= 0.0) {
-        drawArc(
-          color = VaultBorder,
-          startAngle = 0f,
-          sweepAngle = 360f,
-          useCenter = false,
-          style = Stroke(width = 24.dp.toPx(), cap = StrokeCap.Round),
-        )
-        return@Canvas
       }
 
-      var startAngle = -90f
-      slices.forEachIndexed { idx, slice ->
-        val isSelected = slice.categoryId == selectedSlice?.categoryId
-        val sweep = ((slice.amount / total) * 360.0).toFloat() * sweepScale
-        val color = Color(slice.colorHex).takeIf { it.alpha > 0f }
-          ?: ChartSlicePalette[idx % ChartSlicePalette.size]
-        val strokeWidth = if (isSelected) 28.dp.toPx() else 21.dp.toPx()
-
-        drawArc(
-          color = if (isSelected) color else color.copy(alpha = 0.72f),
-          startAngle = startAngle + 1.5f,
-          sweepAngle = (sweep - 3f).coerceAtLeast(2f),
-          useCenter = false,
-          style = Stroke(width = strokeWidth, cap = StrokeCap.Butt),
-        )
-        startAngle += sweep
+      Column(
+        modifier = Modifier.weight(1f),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        slices.forEach { (name, value, color) ->
+          val pct = ((value * 100.0) / total).roundToLong()
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Box(
+              modifier = Modifier
+                .size(10.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(color),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+              text = name,
+              style = MaterialTheme.typography.bodySmall,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+              text = CurrencyFormatter.formatPaise(value, currency),
+              style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+              text = "$pct%",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
       }
     }
 
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 24.dp)) {
+    if (tappedInfo != null) {
+      Spacer(Modifier.height(6.dp))
       Text(
-        text = selectedSlice?.name ?: "No Spend",
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
-      Text(
-        text = CurrencyFormatter.formatCompact(selectedSlice?.amount ?: total, currency),
-        style = TabularNumberStyle.copy(
-          fontSize = MaterialTheme.typography.titleLarge.fontSize,
-          fontWeight = FontWeight.Bold,
-        ),
-        color = MaterialTheme.colorScheme.onSurface,
-      )
-      if (selectedSlice != null) {
-        Text(
-          text = "${selectedSlice.sharePercent.toInt()}% of spend",
-          style = MaterialTheme.typography.labelSmall,
-          color = ElectricMint,
-        )
-      }
-    }
-  }
-}
-
-@Composable
-fun AssetDistributionBar(
-  banksTotal: Double,
-  investmentsTotal: Double,
-  debtsTotal: Double,
-  currency: VaultCurrency,
-  modifier: Modifier = Modifier,
-) {
-  val grossSum = (banksTotal.coerceAtLeast(0.0) + investmentsTotal.coerceAtLeast(0.0) + debtsTotal.coerceAtLeast(0.0))
-  val bankFrac = if (grossSum > 0) (banksTotal.coerceAtLeast(0.0) / grossSum).toFloat() else 0.34f
-  val invFrac = if (grossSum > 0) (investmentsTotal.coerceAtLeast(0.0) / grossSum).toFloat() else 0.33f
-  val debtFrac = if (grossSum > 0) (debtsTotal.coerceAtLeast(0.0) / grossSum).toFloat() else 0.33f
-
-  Column(modifier = modifier.fillMaxWidth().testTag("asset_distribution_bar")) {
-    Canvas(
-      modifier = Modifier
-        .fillMaxWidth()
-        .height(14.dp)
-        .clip(RoundedCornerShape(999.dp))
-        .background(VaultBorder.copy(alpha = 0.4f)),
-    ) {
-      if (grossSum <= 0.0) return@Canvas
-      val w = size.width
-      val bW = w * bankFrac
-      val iW = w * invFrac
-      val dW = w * debtFrac
-
-      if (bW > 0f) drawRect(color = CoolSapphire, topLeft = Offset.Zero, size = Size(bW, size.height))
-      if (iW > 0f) drawRect(color = ElectricMint, topLeft = Offset(bW, 0f), size = Size(iW, size.height))
-      if (dW > 0f) drawRect(color = CoralCrimson, topLeft = Offset(bW + iW, 0f), size = Size(dW, size.height))
-    }
-
-    Spacer(modifier = Modifier.height(10.dp))
-
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-      DistributionLegendItem("Banks", CurrencyFormatter.formatCompact(banksTotal, currency), CoolSapphire)
-      DistributionLegendItem("Investments", CurrencyFormatter.formatCompact(investmentsTotal, currency), ElectricMint)
-      DistributionLegendItem("Debts", CurrencyFormatter.formatCompact(debtsTotal, currency), CoralCrimson)
-    }
-  }
-}
-
-@Composable
-private fun DistributionLegendItem(label: String, amount: String, color: Color) {
-  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-    Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(color))
-    Column {
-      Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-      Text(
-        amount,
-        style = TabularNumberStyle.copy(
-          fontSize = MaterialTheme.typography.labelLarge.fontSize,
-          fontWeight = FontWeight.Bold,
-        ),
-        color = MaterialTheme.colorScheme.onSurface,
+        text = tappedInfo!!,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.primary,
       )
     }
   }
 }
 
-data class DualSeriesPoint(
-  val xLabel: String,
-  val primaryValue: Double,
-  val secondaryValue: Double,
+data class BarSeries(
+  val name: String,
+  val color: Color,
+  val valuesPaise: List<Long>,
 )
 
 @Composable
-fun ProjectionLineChart(
-  points: List<DualSeriesPoint>,
-  primaryLabel: String,
-  secondaryLabel: String,
-  primaryColor: Color,
-  secondaryColor: Color,
+fun TrackerGroupedBarChart(
+  labels: List<String>,
+  series: List<BarSeries>,
   currency: VaultCurrency,
   modifier: Modifier = Modifier,
 ) {
-  var selectedIdx by remember(points) { mutableIntStateOf((points.size - 1).coerceAtLeast(0)) }
-  val maxVal = remember(points) {
-    val peak = points.maxOfOrNull { max(it.primaryValue, it.secondaryValue) } ?: 0.0
-    if (peak <= 0.0) 1.0 else peak * 1.1
+  val maxVal = remember(series) {
+    series.flatMap { it.valuesPaise }.maxOrNull()?.coerceAtLeast(1L) ?: 1L
   }
+  val lineColor = MaterialTheme.colorScheme.outline
 
-  Column(modifier = modifier.fillMaxWidth().testTag("projection_line_chart")) {
-    val active = points.getOrNull(selectedIdx)
-    if (active != null) {
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .clip(RoundedCornerShape(10.dp))
-          .background(VaultSurface)
-          .border(1.dp, VaultBorder, RoundedCornerShape(10.dp))
-          .padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Text(active.xLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-          MetricDotReadout(primaryLabel, CurrencyFormatter.formatCompact(active.primaryValue, currency), primaryColor)
-          MetricDotReadout(secondaryLabel, CurrencyFormatter.formatCompact(active.secondaryValue, currency), secondaryColor)
+  Column(modifier = modifier.fillMaxWidth()) {
+    Text(
+      text = "max ${CurrencyFormatter.formatCompactPaise(maxVal, currency)}",
+      style = MaterialTheme.typography.labelSmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(4.dp))
+    Canvas(
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(140.dp),
+    ) {
+      val slotCount = labels.size.coerceAtLeast(1)
+      val slotWidth = size.width / slotCount
+      val baseLineY = size.height - 10.dp.toPx()
+      val chartHeight = baseLineY - 8.dp.toPx()
+      val barWidth = minOf(12.dp.toPx(), ((slotWidth - 10.dp.toPx()) / series.size.coerceAtLeast(1)))
+      val gap = 2.dp.toPx()
+
+      drawLine(
+        color = lineColor,
+        start = Offset(0f, baseLineY),
+        end = Offset(size.width, baseLineY),
+        strokeWidth = 1.dp.toPx(),
+      )
+
+      labels.indices.forEach { idx ->
+        val groupWidth = series.size * barWidth + (series.size - 1).coerceAtLeast(0) * gap
+        val startX = idx * slotWidth + (slotWidth - groupWidth) / 2f
+        series.forEachIndexed { sIdx, s ->
+          val value = s.valuesPaise.getOrElse(idx) { 0L }
+          if (value > 0L) {
+            val h = (value.toFloat() / maxVal.toFloat()) * chartHeight
+            val x = startX + sIdx * (barWidth + gap)
+            drawRoundRect(
+              color = s.color,
+              topLeft = Offset(x, baseLineY - h),
+              size = Size(barWidth, h),
+              cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+            )
+          }
         }
       }
     }
 
-    Spacer(modifier = Modifier.height(10.dp))
-
-    Box(
-      modifier = Modifier
-        .fillMaxWidth()
-        .height(175.dp)
-        .pointerInput(points) {
-          detectTapGestures { offset ->
-            if (points.isNotEmpty()) {
-              val idx = ((offset.x / size.width) * points.size).toInt().coerceIn(0, points.lastIndex)
-              selectedIdx = idx
-            }
-          }
-        },
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceAround,
     ) {
-      Canvas(modifier = Modifier.fillMaxSize()) {
-        if (points.size < 2) return@Canvas
-        val pad = 8.dp.toPx()
-        val w = size.width - pad * 2
-        val h = size.height - pad * 2
+      labels.forEach { label ->
+        Text(
+          text = label,
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+    }
 
-        val primaryPath = Path()
-        val secondaryPath = Path()
-
-        points.forEachIndexed { idx, pt ->
-          val x = pad + (idx.toFloat() / points.lastIndex.toFloat()) * w
-          val y1 = pad + h - ((pt.primaryValue / maxVal).toFloat() * h)
-          val y2 = pad + h - ((pt.secondaryValue / maxVal).toFloat() * h)
-
-          if (idx == 0) {
-            primaryPath.moveTo(x, y1)
-            secondaryPath.moveTo(x, y2)
-          } else {
-            primaryPath.lineTo(x, y1)
-            secondaryPath.lineTo(x, y2)
-          }
-        }
-
-        drawPath(secondaryPath, color = secondaryColor, style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round))
-        drawPath(primaryPath, color = primaryColor, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
-
-        val sel = points.getOrNull(selectedIdx)
-        if (sel != null) {
-          val x = pad + (selectedIdx.toFloat() / points.lastIndex.toFloat()) * w
-          val y1 = pad + h - ((sel.primaryValue / maxVal).toFloat() * h)
-          drawLine(
-            color = Color.White.copy(alpha = 0.25f),
-            start = Offset(x, pad),
-            end = Offset(x, pad + h),
-            strokeWidth = 1.dp.toPx(),
+    Spacer(Modifier.height(8.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+      series.forEach { s ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Box(
+            modifier = Modifier
+              .size(10.dp)
+              .clip(RoundedCornerShape(3.dp))
+              .background(s.color),
           )
-          drawCircle(color = primaryColor, radius = 5.dp.toPx(), center = Offset(x, y1))
-          drawCircle(color = VaultSurface, radius = 2.5.dp.toPx(), center = Offset(x, y1))
+          Spacer(Modifier.width(5.dp))
+          Text(s.name, style = MaterialTheme.typography.bodySmall)
         }
+      }
+    }
+  }
+}
+
+@Composable
+fun TrackerNetWorthLineChart(
+  labels: List<String>,
+  valuesPaise: List<Long>,
+  currency: VaultCurrency,
+  modifier: Modifier = Modifier,
+) {
+  if (valuesPaise.isEmpty()) return
+  val maxVal = maxOf(0L, valuesPaise.maxOrNull() ?: 0L)
+  val minVal = minOf(0L, valuesPaise.minOrNull() ?: 0L)
+  val span = (maxVal - minVal).coerceAtLeast(1L)
+  val lineColor = MaterialTheme.colorScheme.outline
+  val strokeColor = ChartSlicePalette[0]
+  val cardColor = MaterialTheme.colorScheme.surface
+
+  Column(modifier = modifier.fillMaxWidth()) {
+    Box(modifier = Modifier.fillMaxWidth()) {
+      Text(
+        text = CurrencyFormatter.formatCompactPaise(valuesPaise.last(), currency),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.align(Alignment.TopEnd).padding(end = 4.dp),
+      )
+      Canvas(
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(130.dp)
+          .padding(top = 12.dp, bottom = 4.dp),
+      ) {
+        val padX = 18.dp.toPx()
+        val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
+        val usableH = (size.height - 20.dp.toPx()).coerceAtLeast(1f)
+        fun xAt(i: Int): Float = padX + i * usableW / (labels.size - 1).coerceAtLeast(1)
+        fun yAt(v: Long): Float = 10.dp.toPx() + ((maxVal - v).toFloat() / span.toFloat()) * usableH
+
+        val zeroY = yAt(0L)
+        drawLine(
+          color = lineColor,
+          start = Offset(0f, zeroY),
+          end = Offset(size.width, zeroY),
+          strokeWidth = 1.dp.toPx(),
+        )
+
+        val path = Path()
+        valuesPaise.forEachIndexed { idx, v ->
+          val pt = Offset(xAt(idx), yAt(v))
+          if (idx == 0) path.moveTo(pt.x, pt.y) else path.lineTo(pt.x, pt.y)
+        }
+        drawPath(path = path, color = strokeColor, style = Stroke(width = 2.5.dp.toPx()))
+
+        valuesPaise.forEachIndexed { idx, v ->
+          val pt = Offset(xAt(idx), yAt(v))
+          drawCircle(color = cardColor, radius = 6.dp.toPx(), center = pt)
+          drawCircle(color = strokeColor, radius = 4.dp.toPx(), center = pt)
+        }
+      }
+    }
+
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      labels.forEach { label ->
+        Text(
+          text = label,
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
       }
     }
   }

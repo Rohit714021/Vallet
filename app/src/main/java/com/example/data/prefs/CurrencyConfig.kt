@@ -1,7 +1,5 @@
 package com.example.data.prefs
 
-import java.text.DecimalFormat
-import java.text.DecimalFormatSymbols
 import java.text.NumberFormat
 import java.util.Currency
 import java.util.Locale
@@ -27,6 +25,32 @@ enum class VaultCurrency(
 }
 
 object CurrencyFormatter {
+  fun parseToPaise(input: String): Long? {
+    val cleaned = input.replace(",", "").replace("₹", "").trim()
+    if (cleaned.isEmpty()) return null
+    val regex = Regex("^-?(\\d+(\\.\\d{0,2})?|\\.\\d{1,2})$")
+    if (!regex.matches(cleaned)) return null
+    val doubleVal = cleaned.toDoubleOrNull() ?: return null
+    return (doubleVal * 100.0).roundToLong()
+  }
+
+  fun paiseToInputString(paise: Long): String {
+    if (paise == 0L) return ""
+    val whole = paise / 100
+    val frac = abs(paise % 100)
+    return if (frac == 0L) {
+      whole.toString()
+    } else {
+      val sign = if (paise < 0 && whole == 0L) "-" else ""
+      "$sign$whole.${String.format(Locale.US, "%02d", frac).trimEnd('0')}"
+    }
+  }
+
+  fun formatPaise(paise: Long, currency: VaultCurrency = VaultCurrency.INR, forceDecimals: Boolean = false): String {
+    val showDecimals = forceDecimals || (paise % 100L != 0L)
+    return format(paise / 100.0, currency, showDecimals)
+  }
+
   fun format(amount: Double, currency: VaultCurrency, showDecimals: Boolean = true): String {
     if (currency == VaultCurrency.INR) {
       return formatIndianRupee(amount, showDecimals)
@@ -42,8 +66,9 @@ object CurrencyFormatter {
   private fun formatIndianRupee(amount: Double, showDecimals: Boolean): String {
     val sign = if (amount < 0) "-" else ""
     val absVal = abs(amount)
-    val whole = if (showDecimals) absVal.toLong() else absVal.roundToLong()
-    val frac = if (showDecimals) ((absVal - whole) * 100.0).roundToLong().coerceIn(0, 99) else 0L
+    val totalPaise = (absVal * 100.0).roundToLong()
+    val whole = if (showDecimals) totalPaise / 100 else absVal.roundToLong()
+    val frac = if (showDecimals) totalPaise % 100 else 0L
 
     val digits = whole.toString()
     val grouped = if (digits.length <= 3) {
@@ -55,8 +80,14 @@ object CurrencyFormatter {
       "$pairs,$lastThree"
     }
 
-    val decimalPart = if (showDecimals) String.format(Locale.US, ".%02d", frac) else ""
+    val decimalPart = if (showDecimals && frac > 0L) String.format(Locale.US, ".%02d", frac)
+    else if (showDecimals) ".00"
+    else ""
     return "${sign}₹$grouped$decimalPart"
+  }
+
+  fun formatCompactPaise(paise: Long, currency: VaultCurrency = VaultCurrency.INR): String {
+    return formatCompact(paise / 100.0, currency)
   }
 
   fun formatCompact(amount: Double, currency: VaultCurrency): String {
@@ -64,13 +95,13 @@ object CurrencyFormatter {
     val sign = if (amount < 0) "-" else ""
     return when {
       currency == VaultCurrency.INR && absVal >= 10_000_000 ->
-        String.format(Locale.US, "%s%s%.2fCr", sign, currency.symbol, absVal / 10_000_000)
+        String.format(Locale.US, "%s%s%.1fCr", sign, currency.symbol, absVal / 10_000_000)
       currency == VaultCurrency.INR && absVal >= 100_000 ->
-        String.format(Locale.US, "%s%s%.2fL", sign, currency.symbol, absVal / 100_000)
+        String.format(Locale.US, "%s%s%.1fL", sign, currency.symbol, absVal / 100_000)
       absVal >= 1_000_000 ->
-        String.format(Locale.US, "%s%s%.2fM", sign, currency.symbol, absVal / 1_000_000)
+        String.format(Locale.US, "%s%s%.1fM", sign, currency.symbol, absVal / 1_000_000)
       absVal >= 1_000 ->
-        String.format(Locale.US, "%s%s%.1fK", sign, currency.symbol, absVal / 1_000)
+        String.format(Locale.US, "%s%s%.0fK", sign, currency.symbol, absVal / 1_000)
       else -> format(amount, currency, showDecimals = false)
     }
   }

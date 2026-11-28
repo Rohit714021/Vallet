@@ -14,16 +14,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Insights
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.SpaceDashboard
-import androidx.compose.material.icons.outlined.AccountBalanceWallet
-import androidx.compose.material.icons.outlined.Insights
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.SpaceDashboard
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material.icons.filled.CurrencyRupee
+import androidx.compose.material.icons.filled.DonutLarge
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CurrencyRupee
+import androidx.compose.material.icons.outlined.DonutLarge
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -33,7 +34,11 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -56,30 +62,24 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.ui.components.LockGateScreen
-import com.example.ui.components.TransactionFormSheet
-import com.example.ui.navigation.AnalyticsRoute
+import com.example.ui.navigation.AddRoute
 import com.example.ui.navigation.DashboardRoute
-import com.example.ui.navigation.ManageSetupRoute
-import com.example.ui.navigation.SettingsRoute
-import com.example.ui.navigation.WealthRoute
-import com.example.ui.screens.AnalyticsScreen
+import com.example.ui.navigation.EntriesRoute
+import com.example.ui.navigation.MoneyRoute
+import com.example.ui.navigation.SetupRoute
+import com.example.ui.screens.AddEntryScreen
 import com.example.ui.screens.DashboardScreen
-import com.example.ui.screens.ManageSetupScreen
-import com.example.ui.screens.SettingsScreen
-import com.example.ui.screens.WealthScreen
-import com.example.ui.theme.ElectricMint
-import com.example.ui.theme.ObsidianBg
+import com.example.ui.screens.EntriesScreen
+import com.example.ui.screens.MoneyScreen
+import com.example.ui.screens.SetupScreen
 import com.example.ui.theme.ObsidianVaultTheme
-import com.example.ui.theme.VaultSurface
-import com.example.ui.viewmodel.AnalyticsViewModel
-import com.example.ui.viewmodel.DashboardViewModel
-import com.example.ui.viewmodel.SettingsViewModel
-import com.example.ui.viewmodel.VaultViewModelFactory
-import com.example.ui.viewmodel.WealthViewModel
+import com.example.ui.viewmodel.TrackerViewModel
+import com.example.ui.viewmodel.TrackerViewModelFactory
 import kotlinx.coroutines.flow.first
 
-private data class NavTab(
+private data class TrackerTab(
   val label: String,
+  val headerTitle: String,
   val route: Any,
   val selectedIcon: ImageVector,
   val unselectedIcon: ImageVector,
@@ -93,13 +93,14 @@ class MainActivity : FragmentActivity() {
     enableEdgeToEdge()
 
     val app = application as ObsidianVaultApp
-    val factory = VaultViewModelFactory(app)
+    val factory = TrackerViewModelFactory(app)
 
     setContent {
-      ObsidianVaultTheme(darkTheme = true) {
-        val settingsState by app.preferences.settingsFlow.collectAsStateWithLifecycle(
-          initialValue = com.example.data.prefs.VaultSettingsState()
-        )
+      val settingsState by app.preferences.settingsFlow.collectAsStateWithLifecycle(
+        initialValue = com.example.data.prefs.VaultSettingsState(),
+      )
+
+      ObsidianVaultTheme(darkTheme = settingsState.darkTheme) {
         var isUnlocked by rememberSaveable { mutableStateOf(false) }
         var lockInitialized by remember { mutableStateOf(false) }
 
@@ -118,16 +119,12 @@ class MainActivity : FragmentActivity() {
         if (settingsState.appLockEnabled && !isUnlocked) {
           LockGateScreen(
             hasPinConfigured = settingsState.hasPinConfigured,
-            onTriggerBiometric = {
-              launchBiometricPrompt { isUnlocked = true }
-            },
-            onVerifyPin = { pin ->
-              app.preferences.verifyPinFlow(pin).first()
-            },
+            onTriggerBiometric = { launchBiometricPrompt { isUnlocked = true } },
+            onVerifyPin = { pin -> app.preferences.verifyPinFlow(pin).first() },
             onUnlocked = { isUnlocked = true },
           )
         } else {
-          ObsidianVaultShell(factory = factory)
+          TrackerAppShell(factory = factory)
         }
       }
     }
@@ -136,14 +133,12 @@ class MainActivity : FragmentActivity() {
   private fun launchBiometricPrompt(onSuccess: () -> Unit) {
     val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
       BiometricManager.Authenticators.DEVICE_CREDENTIAL
-    val canAuth = BiometricManager.from(this).canAuthenticate(authenticators)
-    if (canAuth != BiometricManager.BIOMETRIC_SUCCESS) {
+    if (BiometricManager.from(this).canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
       return
     }
-    val executor = ContextCompat.getMainExecutor(this)
     val prompt = BiometricPrompt(
       this,
-      executor,
+      ContextCompat.getMainExecutor(this),
       object : BiometricPrompt.AuthenticationCallback() {
         override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
           super.onAuthenticationSucceeded(result)
@@ -152,38 +147,39 @@ class MainActivity : FragmentActivity() {
       },
     )
     val info = BiometricPrompt.PromptInfo.Builder()
-      .setTitle("Unlock Obsidian Vault")
-      .setSubtitle("Verify identity to access your private financial database")
+      .setTitle("Unlock Vault")
+      .setSubtitle("Verify identity to access your private expense tracker")
       .setAllowedAuthenticators(authenticators)
       .build()
     prompt.authenticate(info)
   }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ObsidianVaultShell(factory: VaultViewModelFactory) {
+private fun TrackerAppShell(factory: TrackerViewModelFactory) {
   val navController = rememberNavController()
   val backStackEntry by navController.currentBackStackEntryAsState()
   val currentDest = backStackEntry?.destination
+  val vm: TrackerViewModel = viewModel(factory = factory)
+  val state by vm.uiState.collectAsStateWithLifecycle()
+  val snackbarHostState = remember { SnackbarHostState() }
 
-  val dashboardVm: DashboardViewModel = viewModel(factory = factory)
-  val analyticsVm: AnalyticsViewModel = viewModel(factory = factory)
-  val wealthVm: WealthViewModel = viewModel(factory = factory)
-  val settingsVm: SettingsViewModel = viewModel(factory = factory)
-
-  val dashboardState by dashboardVm.uiState.collectAsStateWithLifecycle()
-  val analyticsState by analyticsVm.uiState.collectAsStateWithLifecycle()
-  val wealthState by wealthVm.uiState.collectAsStateWithLifecycle()
-  val settingsState by settingsVm.uiState.collectAsStateWithLifecycle()
-
-  var showAddTxSheet by remember { mutableStateOf(false) }
+  LaunchedEffect(state.toastMessage) {
+    val msg = state.toastMessage
+    if (!msg.isNullOrBlank()) {
+      snackbarHostState.showSnackbar(msg)
+      vm.clearToast()
+    }
+  }
 
   val tabs = remember {
     listOf(
-      NavTab("Vault", DashboardRoute, Icons.Filled.SpaceDashboard, Icons.Outlined.SpaceDashboard, "nav_vault"),
-      NavTab("Trends", AnalyticsRoute, Icons.Filled.Insights, Icons.Outlined.Insights, "nav_trends"),
-      NavTab("Wealth", WealthRoute, Icons.Filled.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet, "nav_wealth"),
-      NavTab("Security", SettingsRoute, Icons.Filled.Lock, Icons.Outlined.Lock, "nav_security"),
+      TrackerTab("Add", "New entry", AddRoute, Icons.Filled.Add, Icons.Outlined.Add, "nav_add"),
+      TrackerTab("Entries", "Entries", EntriesRoute, Icons.AutoMirrored.Filled.FormatListBulleted, Icons.AutoMirrored.Filled.FormatListBulleted, "nav_entries"),
+      TrackerTab("Dashboard", "Dashboard", DashboardRoute, Icons.Filled.DonutLarge, Icons.Outlined.DonutLarge, "nav_dashboard"),
+      TrackerTab("Money", "Money", MoneyRoute, Icons.Filled.CurrencyRupee, Icons.Outlined.CurrencyRupee, "nav_money"),
+      TrackerTab("Setup", "Setup", SetupRoute, Icons.Filled.Settings, Icons.Outlined.Settings, "nav_setup"),
     )
   }
 
@@ -197,26 +193,32 @@ private fun ObsidianVaultShell(factory: VaultViewModelFactory) {
     }
   }
 
-  val isInSetupWindow = currentDest?.hasRoute(ManageSetupRoute::class) == true
+  val activeTab = tabs.firstOrNull { currentDest?.hasRoute(it.route::class) == true } ?: tabs.first()
+  val showFab = activeTab.route != AddRoute && activeTab.route != SetupRoute
 
   BoxWithConstraints(
     modifier = Modifier
       .fillMaxSize()
-      .background(ObsidianBg),
+      .background(MaterialTheme.colorScheme.background),
   ) {
     val useRail = maxWidth >= 600.dp
 
     Row(modifier = Modifier.fillMaxSize()) {
-      if (useRail && !isInSetupWindow) {
+      if (useRail) {
         NavigationRail(
-          containerColor = VaultSurface,
+          containerColor = MaterialTheme.colorScheme.surface,
           modifier = Modifier.fillMaxHeight(),
         ) {
           tabs.forEach { tab ->
             val selected = currentDest?.hasRoute(tab.route::class) == true
             NavigationRailItem(
               selected = selected,
-              onClick = { navigateTo(tab.route) },
+              onClick = {
+                if (tab.route == AddRoute && activeTab.route != AddRoute) {
+                  vm.resetDraftToFresh()
+                }
+                navigateTo(tab.route)
+              },
               icon = {
                 Icon(
                   imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
@@ -225,9 +227,9 @@ private fun ObsidianVaultShell(factory: VaultViewModelFactory) {
               },
               label = { Text(tab.label) },
               colors = NavigationRailItemDefaults.colors(
-                selectedIconColor = ObsidianBg,
-                selectedTextColor = ElectricMint,
-                indicatorColor = ElectricMint,
+                selectedIconColor = Color.White,
+                selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                indicatorColor = MaterialTheme.colorScheme.primary,
               ),
               modifier = Modifier.testTag(tab.tag),
             )
@@ -236,39 +238,62 @@ private fun ObsidianVaultShell(factory: VaultViewModelFactory) {
       }
 
       Scaffold(
-        containerColor = ObsidianBg,
+        containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+          TopAppBar(
+            title = {
+              Text(
+                text = activeTab.headerTitle,
+                style = MaterialTheme.typography.titleLarge,
+              )
+            },
+            colors = TopAppBarDefaults.topAppBarColors(
+              containerColor = MaterialTheme.colorScheme.surface,
+              titleContentColor = MaterialTheme.colorScheme.onSurface,
+            ),
+          )
+        },
         floatingActionButton = {
-          if (!isInSetupWindow) {
-            ExtendedFloatingActionButton(
-              onClick = { showAddTxSheet = true },
-              containerColor = ElectricMint,
-              contentColor = ObsidianBg,
-              icon = { Icon(Icons.Default.Add, contentDescription = "Log entry") },
-              text = { Text("Log Entry", style = MaterialTheme.typography.labelLarge) },
-              modifier = Modifier.testTag("fab_log_entry"),
-            )
+          if (showFab) {
+            FloatingActionButton(
+              onClick = {
+                vm.resetDraftToFresh()
+                navigateTo(AddRoute)
+              },
+              containerColor = MaterialTheme.colorScheme.primary,
+              contentColor = Color.White,
+              modifier = Modifier.testTag("fab_quick_add"),
+            ) {
+              Icon(Icons.Default.Add, contentDescription = "Quick add entry")
+            }
           }
         },
         bottomBar = {
-          if (!useRail && !isInSetupWindow) {
-            NavigationBar(containerColor = VaultSurface) {
+          if (!useRail) {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
               tabs.forEach { tab ->
                 val selected = currentDest?.hasRoute(tab.route::class) == true
                 NavigationBarItem(
                   selected = selected,
-                  onClick = { navigateTo(tab.route) },
+                  onClick = {
+                    if (tab.route == AddRoute && activeTab.route != AddRoute) {
+                      vm.resetDraftToFresh()
+                    }
+                    navigateTo(tab.route)
+                  },
                   icon = {
                     Icon(
                       imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
                       contentDescription = tab.label,
                     )
                   },
-                  label = { Text(tab.label) },
+                  label = { Text(tab.label, maxLines = 1) },
                   colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = ObsidianBg,
-                    selectedTextColor = ElectricMint,
-                    indicatorColor = ElectricMint,
+                    selectedIconColor = Color.White,
+                    selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    indicatorColor = MaterialTheme.colorScheme.primary,
                   ),
                   modifier = Modifier.testTag(tab.tag),
                 )
@@ -279,81 +304,54 @@ private fun ObsidianVaultShell(factory: VaultViewModelFactory) {
       ) { innerPadding ->
         NavHost(
           navController = navController,
-          startDestination = DashboardRoute,
+          startDestination = AddRoute,
           modifier = Modifier.fillMaxSize().padding(innerPadding),
         ) {
+          composable<AddRoute> {
+            AddEntryScreen(
+              state = state,
+              vm = vm,
+              onNavigateEntries = { navigateTo(EntriesRoute) },
+            )
+          }
+          composable<EntriesRoute> {
+            EntriesScreen(
+              state = state,
+              vm = vm,
+              onOpenEditEntry = { tx ->
+                vm.editTransaction(tx)
+                navigateTo(AddRoute)
+              },
+            )
+          }
           composable<DashboardRoute> {
             DashboardScreen(
-              state = dashboardState,
-              onSearchChange = dashboardVm::updateSearchQuery,
-              onDeleteTransaction = dashboardVm::deleteTransaction,
-              onSettleRecurring = dashboardVm::settleRecurringNow,
-              onNavigateToBudgetsAndBackup = { navigateTo(SettingsRoute) },
-              onNavigateToManageSetup = { navController.navigate(ManageSetupRoute) },
-              onOpenAddTransaction = { showAddTxSheet = true },
+              state = state,
+              vm = vm,
             )
           }
-          composable<AnalyticsRoute> {
-            AnalyticsScreen(
-              state = analyticsState,
-              onSelectTrendWindow = analyticsVm::selectTrendWindow,
-              onSelectCategory = analyticsVm::selectCategory,
-              onSelectEventYear = analyticsVm::selectEventYear,
-              onSelectEventSubCategory = analyticsVm::selectEventSubCategory,
+          composable<MoneyRoute> {
+            MoneyScreen(
+              state = state,
+              vm = vm,
+              onOpenAccountEntries = { accId ->
+                vm.jumpToAccountEntries(accId)
+                navigateTo(EntriesRoute)
+              },
+              onOpenSettleEntry = { debtorId, creditorId, amt ->
+                vm.prefillSettlement(debtorId, creditorId, amt)
+                navigateTo(AddRoute)
+              },
             )
           }
-          composable<WealthRoute> {
-            WealthScreen(
-              state = wealthState,
-              onSaveAccount = wealthVm::saveAccount,
-              onDeleteAccount = wealthVm::deleteAccount,
-              onUpdateInvestmentInputs = wealthVm::updateInvestmentInputs,
-              onUpdateDebtInputs = wealthVm::updateDebtInputs,
-              onLoadAccountToCalculator = wealthVm::loadAccountIntoCalculator,
-            )
-          }
-          composable<SettingsRoute> {
-            SettingsScreen(
-              state = settingsState,
-              onSetCurrency = settingsVm::setCurrency,
-              onSetAppLock = settingsVm::setAppLockEnabled,
-              onSavePin = settingsVm::savePin,
-              onClearPin = settingsVm::clearPin,
-              onSetYearlyReminder = settingsVm::setYearlyReminderEnabled,
-              onSetBudgetNotifications = settingsVm::setBudgetNotificationsEnabled,
-              onSaveBudgetRule = settingsVm::saveBudgetRule,
-              onDeleteBudgetRule = settingsVm::deleteBudgetRule,
-              onOpenManageSetup = { navController.navigate(ManageSetupRoute) },
-              onExportEncryptedDb = settingsVm::exportEncryptedDatabase,
-              onRestoreEncryptedDb = settingsVm::restoreEncryptedDatabase,
-              onClearStatus = settingsVm::clearStatusMessage,
-            )
-          }
-          composable<ManageSetupRoute> {
-            ManageSetupScreen(
-              accounts = dashboardState.accounts,
-              categories = dashboardState.categories,
-              currency = dashboardState.settings.currency,
-              onSaveAccount = wealthVm::saveAccount,
-              onDeleteAccount = wealthVm::deleteAccount,
-              onAddCategory = settingsVm::addCategory,
-              onDeleteCategory = settingsVm::deleteCategory,
-              onBack = { navController.popBackStack() },
+          composable<SetupRoute> {
+            SetupScreen(
+              state = state,
+              vm = vm,
             )
           }
         }
       }
     }
-  }
-
-  if (showAddTxSheet) {
-    TransactionFormSheet(
-      accounts = dashboardState.accounts,
-      categories = dashboardState.categories,
-      currency = dashboardState.settings.currency,
-      onDismiss = { showAddTxSheet = false },
-      onSaveTransaction = dashboardVm::logTransaction,
-      onOpenManageSetup = { navController.navigate(ManageSetupRoute) },
-    )
   }
 }

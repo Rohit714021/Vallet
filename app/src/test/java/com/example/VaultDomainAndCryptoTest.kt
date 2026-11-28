@@ -2,24 +2,32 @@ package com.example
 
 import android.content.Context
 import android.net.Uri
-import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.AccountEntity
-import com.example.data.local.AccountType
-import com.example.data.local.BudgetPeriod
-import com.example.data.local.BudgetRuleEntity
+import com.example.data.local.AccountKind
 import com.example.data.local.CategoryEntity
+import com.example.data.local.CategoryType
+import com.example.data.local.LoanDirection
+import com.example.data.local.NeedWantType
 import com.example.data.local.ObsidianDatabase
+import com.example.data.local.PersonEntity
+import com.example.data.local.SplitCodec
+import com.example.data.local.SplitShare
+import com.example.data.local.SubCategoryEntity
 import com.example.data.local.TransactionEntity
-import com.example.data.local.TransactionType
+import com.example.data.local.ValuationEntity
 import com.example.data.prefs.CurrencyFormatter
 import com.example.data.prefs.VaultCurrency
+import com.example.data.prefs.VaultSettingsState
 import com.example.data.security.BackupResult
 import com.example.data.security.CryptoBackupManager
 import com.example.data.security.RestoreResult
-import com.example.domain.BudgetAnalyticsEngine
-import com.example.domain.FinancialCalculator
-import com.example.domain.TrendWindow
+import com.example.domain.AdviceEngine
+import com.example.domain.BudgetAlertLevel
+import com.example.domain.BudgetEngine
+import com.example.domain.LedgerEngine
+import com.example.domain.PortfolioEngine
+import com.example.domain.VaultSnapshot
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -31,151 +39,136 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
+import java.time.YearMonth
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class VaultDomainAndCryptoTest {
 
   private lateinit var context: Context
-  private lateinit var db: ObsidianDatabase
 
   @Before
   fun setup() {
     context = ApplicationProvider.getApplicationContext()
-    db = Room.inMemoryDatabaseBuilder(context, ObsidianDatabase::class.java)
-      .allowMainThreadQueries()
-      .build()
+    ObsidianDatabase.closeAndClearInstance()
+    context.deleteDatabase(ObsidianDatabase.DATABASE_NAME)
   }
 
   @After
   fun tearDown() {
-    db.close()
+    ObsidianDatabase.closeAndClearInstance()
   }
 
   @Test
-  fun `investment and debt calculators compute accurate compounding and EMI`() {
-    val inv = FinancialCalculator.calculateInvestmentProjection(
-      lumpsum = 100_000.0,
-      monthlySip = 10_000.0,
-      annualRatePercent = 12.0,
-      years = 10,
-    )
-    assertEquals(10, inv.yearlyPoints.size)
-    assertEquals(100_000.0 + 10_000.0 * 120, inv.totalInvested, 1.0)
-    assertTrue(inv.futureValue > inv.totalInvested)
+  fun `ledger balances splits pairwise dues and net worth compute accurately`() {
+    val me = PersonEntity(id = 1L, name = "Me", icon = "🙂", isSelf = true)
+    val rahul = PersonEntity(id = 2L, name = "Rahul", icon = "👤", isSelf = false, openingDuePaise = 0L)
+    val icici = AccountEntity(id = 10L, name = "ICICI Bank", kind = AccountKind.BANK, ownerPersonId = 1L, openingBalancePaise = 100_000_00L)
+    val slice = AccountEntity(id = 11L, name = "Slice", kind = AccountKind.BANK, ownerPersonId = 1L, openingBalancePaise = 0L)
 
-    val debtStandard = FinancialCalculator.calculateDebtPayoff(
-      principal = 500_000.0,
-      annualRatePercent = 10.0,
-      tenureMonths = 60,
-      extraMonthlyPayment = 0.0,
-    )
-    val debtAccelerated = FinancialCalculator.calculateDebtPayoff(
-      principal = 500_000.0,
-      annualRatePercent = 10.0,
-      tenureMonths = 60,
-      extraMonthlyPayment = 5_000.0,
-    )
-    assertTrue(debtStandard.baseMonthlyEmi in 10600.0..10700.0)
-    assertTrue(debtAccelerated.actualMonthsToPayoff < debtStandard.actualMonthsToPayoff)
-    assertTrue(debtAccelerated.interestSaved > 0.0)
-  }
+    val catTransfer = CategoryEntity(id = 100L, name = "Self Transfer", type = CategoryType.TRANSFER)
+    val subTransfer = SubCategoryEntity(id = 1000L, categoryId = 100L, name = "Bank to Bank")
 
-  @Test
-  fun `budget analytics computes daily monthly yearly percent and travel events`() {
+    val catFood = CategoryEntity(id = 101L, name = "Food", type = CategoryType.EXPENSE)
+    val subDineOut = SubCategoryEntity(id = 1001L, categoryId = 101L, name = "Dine Out", monthlyBudgetPaise = 200_00L, needWant = NeedWantType.WANT)
+
+    val catInv = CategoryEntity(id = 102L, name = "Investment", type = CategoryType.INVESTMENT)
+    val subSip = SubCategoryEntity(id = 1002L, categoryId = 102L, name = "SIP")
+
+    val catLoan = CategoryEntity(id = 103L, name = "Loans", type = CategoryType.LOAN)
+    val subLoan = SubCategoryEntity(id = 1003L, categoryId = 103L, name = "Personal Loan")
+
     val now = System.currentTimeMillis()
-    val travelCat = CategoryEntity(id = 10L, name = "Travel & Trips", scope = TransactionType.EXPENSE)
-    val hotelSub = CategoryEntity(id = 11L, name = "Hotels", parentId = 10L, scope = TransactionType.EXPENSE)
-    val eventCat = CategoryEntity(id = 20L, name = "Important Purchases & Events", scope = TransactionType.EXPENSE, isMilestoneDefault = true)
-    val cats = mapOf(10L to travelCat, 11L to hotelSub, 20L to eventCat)
+    val equalSplit = LedgerEngine.equalShares(900_00L, 2)
+    assertEquals(listOf(450_00L, 450_00L), equalSplit)
 
-    val txs = listOf(
-      TransactionEntity(
-        id = 1L,
-        amount = 4500.0,
-        type = TransactionType.EXPENSE,
-        fromLabel = "HDFC Bank",
-        toLabel = "Taj Resort",
-        categoryId = 10L,
-        subCategoryId = 11L,
-        timestamp = now,
-        isTravel = true,
-        locationName = "Goa",
-        tripName = "Winter Break",
-        travelStartDate = now - 86_400_000L,
-        travelEndDate = now,
-      ),
-      TransactionEntity(
-        id = 2L,
-        amount = 80_000.0,
-        type = TransactionType.EXPENSE,
-        fromLabel = "ICICI Bank",
-        toLabel = "Apple Store",
-        categoryId = 20L,
-        timestamp = now,
-        isImportantPurchase = true,
-        eventTitle = "Workstation Laptop",
-      ),
+    val txTransfer = TransactionEntity(
+      id = 1L, timestamp = now, amountPaise = 20_000_00L,
+      subCategoryId = 1000L, fromAccountId = 10L, toAccountId = 11L, personId = 1L,
+    )
+    val txSplitDinner = TransactionEntity(
+      id = 2L, timestamp = now, amountPaise = 900_00L,
+      subCategoryId = 1001L, fromAccountId = 11L, personId = 1L,
+      splitJson = SplitCodec.encode(listOf(SplitShare(1L, 450_00L), SplitShare(2L, 450_00L))),
+    )
+    val txSip = TransactionEntity(
+      id = 3L, timestamp = now, amountPaise = 10_000_00L,
+      subCategoryId = 1002L, fromAccountId = 10L, personId = 1L,
+    )
+    val txBorrow = TransactionEntity(
+      id = 4L, timestamp = now, amountPaise = 5_000_00L,
+      subCategoryId = 1003L, toAccountId = 11L, personId = 1L,
+      loanDirection = LoanDirection.GET, loanPersonId = 2L,
     )
 
-    val rules = listOf(
-      BudgetRuleEntity(id = 1L, name = "Daily Cap", period = BudgetPeriod.DAILY, limitAmount = 50_000.0, alertThresholdPercent = 80),
-      BudgetRuleEntity(id = 2L, name = "Monthly Cap", period = BudgetPeriod.MONTHLY, limitAmount = 100_000.0, alertThresholdPercent = 80),
-      BudgetRuleEntity(id = 3L, name = "Yearly Cap", period = BudgetPeriod.YEARLY, limitAmount = 500_000.0, alertThresholdPercent = 80),
+    val snapshot = VaultSnapshot(
+      persons = listOf(me, rahul),
+      accounts = listOf(icici, slice),
+      categories = listOf(catTransfer, catFood, catInv, catLoan),
+      subCategories = listOf(subTransfer, subDineOut, subSip, subLoan),
+      transactions = listOf(txTransfer, txSplitDinner, txSip, txBorrow),
+      valuations = listOf(ValuationEntity(id = 1L, subCategoryId = 1002L, valuePaise = 11_500_00L, timestamp = now + 1000L)),
     )
 
-    val paces = BudgetAnalyticsEngine.computePeriodPaces(txs, rules, now)
-    assertEquals(3, paces.size)
-    assertTrue(paces.first { it.period == BudgetPeriod.DAILY }.percentSpent > 100f)
-    assertEquals(84.5f, paces.first { it.period == BudgetPeriod.MONTHLY }.percentSpent, 0.5f)
+    val balances = LedgerEngine.balances(snapshot)
+    assertEquals(70_000_00L, balances[10L]) // 100k - 20k transfer - 10k SIP
+    assertEquals(24_100_00L, balances[11L]) // +20k transfer - 900 dinner + 5k borrowed
 
-    val alerts = BudgetAnalyticsEngine.evaluateBudgetRules(txs, rules, cats, now)
-    assertEquals(2, alerts.count { it.isAlertTriggered })
+    val dues = LedgerEngine.dues(snapshot)
+    assertEquals(1, dues.size)
+    // Borrowed 5000 from Rahul minus Rahul's 450 share of dinner = Me owes Rahul 4550
+    assertEquals(1L, dues.first().debtorId)
+    assertEquals(2L, dues.first().creditorId)
+    assertEquals(4_550_00L, dues.first().amountPaise)
 
-    val events = BudgetAnalyticsEngine.buildYearlyImportantEvents(txs, cats)
-    assertEquals(1, events.size)
-    assertEquals(80_000.0, events.first().totalAmount, 0.1)
+    val nw = PortfolioEngine.netWorth(snapshot)
+    assertEquals(94_100_00L, nw.cashPaise)
+    assertEquals(11_500_00L, nw.investmentsPaise)
+    assertEquals(4_550_00L, nw.payablePaise)
+    assertEquals(101_050_00L, nw.netWorthPaise)
 
-    val travels = BudgetAnalyticsEngine.buildTravelLocationSummaries(txs, cats)
-    assertEquals(1, travels.size)
-    assertEquals("Goa", travels.first().locationName)
-    assertEquals(4500.0, travels.first().totalAmount, 0.1)
+    val monthRows = BudgetEngine.monthRows(snapshot, YearMonth.now())
+    val foodRow = monthRows.first { it.category.id == 101L }
+    // Budget counted only my share (₹450) against ₹200 budget -> OVER
+    assertEquals(450_00L, foodRow.actualPaise)
+    assertEquals(BudgetAlertLevel.OVER, BudgetEngine.level(CategoryType.EXPENSE, 200_00L, foodRow.actualPaise))
 
-    val monthlySeries = BudgetAnalyticsEngine.buildTimeSeries(txs, TrendWindow.MONTHLY, now)
-    assertEquals(12, monthlySeries.size)
+    val advice = AdviceEngine.generate(snapshot, YearMonth.now(), VaultSettingsState())
+    assertTrue(advice.isNotEmpty())
   }
 
   @Test
   fun `currency formatting defaults cleanly to INR`() {
-    val formatted = CurrencyFormatter.format(125000.0, VaultCurrency.INR, showDecimals = false)
+    val formatted = CurrencyFormatter.formatPaise(125_000_00L, VaultCurrency.INR)
     assertTrue(formatted.contains("₹"))
     assertTrue(formatted.contains("1,25,000"))
   }
 
   @Test
-  fun `room database persists accounts and encrypted backup rejects wrong passphrase`() = runTest {
-    val accountId = db.accountDao().insertAccount(
-      AccountEntity(
-        name = "HDFC Salary",
-        institution = "HDFC Bank",
-        type = AccountType.BANK,
-        balance = 150_000.0,
-      )
-    )
-    assertTrue(accountId > 0L)
-    val all = db.accountDao().getAllAccounts().first()
-    assertEquals(1, all.size)
+  fun `room seeded database creates Me default banks and 6 sub-categories per category`() = runTest {
+    val db = ObsidianDatabase.getInstance(context)
+    val persons = db.personDao().observeAll().first()
+    val accounts = db.accountDao().observeAll().first()
+    val categories = db.categoryDao().observeAll().first()
+    val subs = db.subCategoryDao().observeAll().first()
 
-    // Test CryptoBackupManager against a real file-backed DB instance
-    val fileDb = ObsidianDatabase.getInstance(context)
-    fileDb.accountDao().insertAccount(
-      AccountEntity(name = "SBI Vault", institution = "SBI", type = AccountType.BANK, balance = 50_000.0)
-    )
+    assertTrue(persons.any { it.isSelf && it.name == "Me" })
+    assertEquals(3, accounts.size)
+    assertTrue(categories.any { it.type == CategoryType.INCOME })
+    assertTrue(categories.any { it.type == CategoryType.EXPENSE })
+    assertTrue(categories.any { it.type == CategoryType.INVESTMENT })
+    assertTrue(categories.any { it.type == CategoryType.LOAN })
+    assertTrue(categories.any { it.type == CategoryType.TRANSFER })
+
+    for (cat in categories) {
+      val children = subs.filter { it.categoryId == cat.id }
+      assertEquals("Expected 6 sub-categories for ${cat.name}", 6, children.size)
+    }
+
     val backupFile = File(context.cacheDir, "test_backup.enc")
     val backupUri = Uri.fromFile(backupFile)
     val crypto = CryptoBackupManager(context)
-
-    val exportRes = crypto.exportEncryptedDatabase(backupUri, "StrongVaultPass99", fileDb)
+    val exportRes = crypto.exportEncryptedDatabase(backupUri, "StrongVaultPass99", db)
     assertTrue(exportRes is BackupResult.Success)
     assertTrue(backupFile.exists())
 
@@ -186,30 +179,5 @@ class VaultDomainAndCryptoTest {
       ObsidianDatabase.closeAndClearInstance()
     }
     assertTrue(goodRestore is RestoreResult.Success)
-    ObsidianDatabase.closeAndClearInstance()
-  }
-
-  @Test
-  fun `seeded expense income and investment categories each have 6 sub-categories`() = runTest {
-    val fileDb = ObsidianDatabase.getInstance(context)
-    val allCats = fileDb.categoryDao().getAllCategories().first()
-    val parentsByScope = listOf(
-      TransactionType.EXPENSE,
-      TransactionType.INCOME,
-      TransactionType.INVESTMENT_CONTRIBUTION,
-    )
-    for (scope in parentsByScope) {
-      val parents = allCats.filter { it.parentId == null && it.scope == scope }
-      assertTrue("Expected parents for $scope", parents.isNotEmpty())
-      for (parent in parents) {
-        val subs = allCats.filter { it.parentId == parent.id }
-        assertEquals("Expected 6 sub-categories for ${parent.name}", 6, subs.size)
-        // Verify choosing any sub-category maps cleanly back to its parent category
-        for (sub in subs) {
-          assertEquals(parent.id, sub.parentId)
-        }
-      }
-    }
-    ObsidianDatabase.closeAndClearInstance()
   }
 }

@@ -8,85 +8,109 @@ import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 @Dao
-interface AccountDao {
-  @Query("SELECT * FROM accounts ORDER BY type ASC, name ASC")
-  fun getAllAccounts(): Flow<List<AccountEntity>>
+interface PersonDao {
+  @Query("SELECT * FROM persons ORDER BY isSelf DESC, id ASC")
+  fun observeAll(): Flow<List<PersonEntity>>
 
-  @Query("SELECT * FROM accounts WHERE id = :id LIMIT 1")
-  suspend fun getAccountById(id: Long): AccountEntity?
+  @Query("SELECT * FROM persons ORDER BY isSelf DESC, id ASC")
+  suspend fun getAllOnce(): List<PersonEntity>
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
-  suspend fun insertAccount(account: AccountEntity): Long
+  suspend fun insert(person: PersonEntity): Long
 
   @Update
-  suspend fun updateAccount(account: AccountEntity)
+  suspend fun update(person: PersonEntity)
 
-  @Query("UPDATE accounts SET balance = balance + :delta WHERE id = :accountId")
-  suspend fun adjustBalance(accountId: Long, delta: Double)
+  @Query("DELETE FROM persons WHERE id = :id")
+  suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface AccountDao {
+  @Query("SELECT * FROM accounts ORDER BY id ASC")
+  fun observeAll(): Flow<List<AccountEntity>>
+
+  @Query("SELECT * FROM accounts ORDER BY id ASC")
+  suspend fun getAllOnce(): List<AccountEntity>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insert(account: AccountEntity): Long
+
+  @Update
+  suspend fun update(account: AccountEntity)
 
   @Query("DELETE FROM accounts WHERE id = :id")
-  suspend fun deleteAccountById(id: Long)
+  suspend fun deleteById(id: Long)
 }
 
 @Dao
 interface CategoryDao {
-  @Query("SELECT * FROM categories ORDER BY parentId ASC, name ASC")
-  fun getAllCategories(): Flow<List<CategoryEntity>>
+  @Query("SELECT * FROM categories ORDER BY sortOrder ASC, id ASC")
+  fun observeAll(): Flow<List<CategoryEntity>>
+
+  @Query("SELECT * FROM categories ORDER BY sortOrder ASC, id ASC")
+  suspend fun getAllOnce(): List<CategoryEntity>
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
-  suspend fun insertCategory(category: CategoryEntity): Long
+  suspend fun insert(category: CategoryEntity): Long
+
+  @Update
+  suspend fun update(category: CategoryEntity)
 
   @Query("DELETE FROM categories WHERE id = :id")
-  suspend fun deleteCategoryById(id: Long)
+  suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface SubCategoryDao {
+  @Query("SELECT * FROM sub_categories ORDER BY sortOrder ASC, id ASC")
+  fun observeAll(): Flow<List<SubCategoryEntity>>
+
+  @Query("SELECT * FROM sub_categories ORDER BY sortOrder ASC, id ASC")
+  suspend fun getAllOnce(): List<SubCategoryEntity>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insert(sub: SubCategoryEntity): Long
+
+  @Update
+  suspend fun update(sub: SubCategoryEntity)
+
+  @Query("DELETE FROM sub_categories WHERE id = :id")
+  suspend fun deleteById(id: Long)
+
+  @Query("DELETE FROM sub_categories WHERE categoryId = :categoryId")
+  suspend fun deleteByCategoryId(categoryId: Long)
 }
 
 @Dao
 interface TransactionDao {
-  @Query("SELECT * FROM transactions ORDER BY timestamp DESC")
-  fun getAllTransactions(): Flow<List<TransactionEntity>>
+  @Query("SELECT * FROM transactions ORDER BY timestamp DESC, id DESC")
+  fun observeAll(): Flow<List<TransactionEntity>>
 
-  @Query("SELECT * FROM transactions WHERE id = :id LIMIT 1")
-  suspend fun getTransactionById(id: Long): TransactionEntity?
+  @Query("SELECT * FROM transactions ORDER BY timestamp DESC, id DESC")
+  suspend fun getAllOnce(): List<TransactionEntity>
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
-  suspend fun insertTransaction(tx: TransactionEntity): Long
+  suspend fun insert(tx: TransactionEntity): Long
 
   @Update
-  suspend fun updateTransaction(tx: TransactionEntity)
+  suspend fun update(tx: TransactionEntity)
 
   @Query("DELETE FROM transactions WHERE id = :id")
-  suspend fun deleteTransactionById(id: Long)
+  suspend fun deleteById(id: Long)
 }
 
 @Dao
-interface BudgetRuleDao {
-  @Query("SELECT * FROM budget_rules ORDER BY period ASC, id ASC")
-  fun getAllBudgetRules(): Flow<List<BudgetRuleEntity>>
+interface ValuationDao {
+  @Query("SELECT * FROM valuations ORDER BY timestamp ASC, id ASC")
+  fun observeAll(): Flow<List<ValuationEntity>>
+
+  @Query("SELECT * FROM valuations ORDER BY timestamp ASC, id ASC")
+  suspend fun getAllOnce(): List<ValuationEntity>
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
-  suspend fun insertBudgetRule(rule: BudgetRuleEntity): Long
+  suspend fun insert(valuation: ValuationEntity): Long
 
-  @Update
-  suspend fun updateBudgetRule(rule: BudgetRuleEntity)
-
-  @Query("DELETE FROM budget_rules WHERE id = :id")
-  suspend fun deleteBudgetRuleById(id: Long)
-}
-
-@Dao
-interface RecurringRuleDao {
-  @Query("SELECT * FROM recurring_rules ORDER BY nextDueTimestamp ASC")
-  fun getAllRecurringRules(): Flow<List<RecurringRuleEntity>>
-
-  @Query("SELECT * FROM recurring_rules WHERE isActive = 1 AND autoLog = 1 AND nextDueTimestamp <= :now")
-  suspend fun getDueAutoRules(now: Long): List<RecurringRuleEntity>
-
-  @Insert(onConflict = OnConflictStrategy.REPLACE)
-  suspend fun insertRecurringRule(rule: RecurringRuleEntity): Long
-
-  @Update
-  suspend fun updateRecurringRule(rule: RecurringRuleEntity)
-
-  @Query("DELETE FROM recurring_rules WHERE id = :id")
-  suspend fun deleteRecurringRuleById(id: Long)
+  @Query("DELETE FROM valuations WHERE subCategoryId = :subCategoryId")
+  suspend fun deleteBySubCategoryId(subCategoryId: Long)
 }

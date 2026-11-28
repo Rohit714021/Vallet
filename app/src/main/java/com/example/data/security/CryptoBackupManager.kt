@@ -4,10 +4,15 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.example.data.local.ObsidianDatabase
+import com.example.data.local.SplitCodec
+import com.example.domain.VaultSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.SecureRandom
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import javax.crypto.Cipher
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
@@ -27,7 +32,7 @@ sealed class RestoreResult {
 class CryptoBackupManager(private val context: Context) {
 
   companion object {
-    private val MAGIC_HEADER = byteArrayOf('O'.code.toByte(), 'V'.code.toByte(), 'D'.code.toByte(), 'B'.code.toByte(), 1)
+    private val MAGIC_HEADER = byteArrayOf('O'.code.toByte(), 'V'.code.toByte(), 'D'.code.toByte(), 'B'.code.toByte(), 2)
     private const val SALT_LENGTH = 16
     private const val IV_LENGTH = 12
     private const val GCM_TAG_BITS = 128
@@ -76,7 +81,7 @@ class CryptoBackupManager(private val context: Context) {
       }
 
       val totalBytes = (MAGIC_HEADER.size + SALT_LENGTH + IV_LENGTH + cipherBytes.size).toLong()
-      val name = resolveDisplayName(targetUri) ?: "ObsidianVault_DB.enc"
+      val name = resolveDisplayName(targetUri) ?: "Tracker_Backup.enc"
       BackupResult.Success(fileName = name, sizeBytes = totalBytes)
     } catch (e: Exception) {
       BackupResult.Failure(e.localizedMessage ?: "Failed to encrypt and save database.")
@@ -89,7 +94,7 @@ class CryptoBackupManager(private val context: Context) {
     onBeforeSwapCloseDb: () -> Unit,
   ): RestoreResult = withContext(Dispatchers.IO) {
     if (passphrase.isEmpty()) {
-      return@withContext RestoreResult.Failure("Enter your vault encryption passphrase.")
+      return@withContext RestoreResult.Failure("Enter your backup encryption passphrase.")
     }
     try {
       val inputStream = context.contentResolver.openInputStream(sourceUri)
@@ -98,12 +103,12 @@ class CryptoBackupManager(private val context: Context) {
       val envelope = inputStream.use { it.readBytes() }
       val minSize = MAGIC_HEADER.size + SALT_LENGTH + IV_LENGTH + 32
       if (envelope.size < minSize) {
-        return@withContext RestoreResult.Failure("Selected file is not a valid Obsidian Vault backup.")
+        return@withContext RestoreResult.Failure("Selected file is not a valid Tracker backup.")
       }
 
       val header = envelope.copyOfRange(0, MAGIC_HEADER.size)
       if (!header.contentEquals(MAGIC_HEADER)) {
-        return@withContext RestoreResult.Failure("Unrecognized backup header. Select a .enc file exported by Obsidian Vault.")
+        return@withContext RestoreResult.Failure("Unrecognized backup header. Select a .enc file exported by Tracker.")
       }
 
       val saltStart = MAGIC_HEADER.size
@@ -122,7 +127,7 @@ class CryptoBackupManager(private val context: Context) {
       val decryptedBytes = try {
         cipher.doFinal(cipherBytes)
       } catch (_: Exception) {
-        return@withContext RestoreResult.Failure("Incorrect passphrase or corrupted encrypted database.")
+        return@withContext RestoreResult.Failure("Incorrect passphrase or corrupted encrypted backup.")
       }
 
       if (decryptedBytes.size < SQLITE_MAGIC.size ||
@@ -148,11 +153,63 @@ class CryptoBackupManager(private val context: Context) {
         stagingFile.delete()
       }
 
-      val fileName = resolveDisplayName(sourceUri) ?: "ObsidianVault_DB.enc"
+      val fileName = resolveDisplayName(sourceUri) ?: "Tracker_Backup.enc"
       RestoreResult.Success(sizeBytes = decryptedBytes.size.toLong(), fileName = fileName)
     } catch (e: Exception) {
       RestoreResult.Failure(e.localizedMessage ?: "Restore failed unexpectedly.")
     }
+  }
+
+  suspend fun exportCsv(targetUri: Uri, snapshot: VaultSnapshot): BackupResult = withContext(Dispatchers.IO) {
+    try {
+      val csvContent = buildCsvContent(snapshot)
+      val out = context.contentResolver.openOutputStream(targetUri, "wt")
+        ?: return@withContext BackupResult.Failure("Unable to open destination CSV file.")
+      out.use {
+        it.write(csvContent.toByteArray(Charsets.UTF_8))
+        it.flush()
+      }
+      val name = resolveDisplayName(targetUri) ?: "tracker-export.csv"
+      BackupResult.Success(name, csvContent.length.toLong())
+    } catch (e: Exception) {
+      BackupResult.Failure(e.localizedMessage ?: "Failed to export CSV.")
+    }
+  }
+
+  fun buildCsvContent(snapshot: VaultSnapshot): String {
+    fun cell(v: String?): String {
+      var s = v ?: ""
+      if (s.startsWith("=") || s.startsWith("+") || s.startsWith("-") || s.startsWith("@") || s.startsWith("\t") || s.startsWith("\r")) {
+        s = "'$s"
+      }
+      return "\"${s.replace("\"", "\"\"")}\""
+    }
+    val dateFmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+    val head = listOf("Date", "Amount", "Person", "From", "To", "Category", "Sub category", "Type", "Description", "Important", "Split", "Loan with")
+    val rows = snapshot.transactions.sortedBy { it.timestamp }.map { tx ->
+      val sub = snapshot.subCategoryMap[tx.subCategoryId]
+      val cat = sub?.let { snapshot.categoryMap[it.categoryId] }
+      val shares = SplitCodec.decode(tx.splitJson)
+      val splitStr = shares.joinToString("; ") { share ->
+        val pName = snapshot.personMap[share.personId]?.name ?: "?"
+        "$pName: ${share.amountPaise / 100.0}"
+      }
+      listOf(
+        dateFmt.format(Date(tx.timestamp)),
+        (tx.amountPaise / 100.0).toString(),
+        snapshot.personMap[tx.personId]?.name ?: "",
+        tx.fromAccountId?.let { snapshot.accountMap[it]?.name } ?: "",
+        tx.toAccountId?.let { snapshot.accountMap[it]?.name } ?: "",
+        cat?.name ?: "",
+        sub?.name ?: "",
+        cat?.type?.label ?: "",
+        tx.note,
+        if (tx.important) "Yes" else "No",
+        splitStr,
+        tx.loanPersonId?.let { snapshot.personMap[it]?.name } ?: "",
+      )
+    }
+    return "\uFEFF" + (listOf(head) + rows).joinToString("\r\n") { row -> row.joinToString(",") { cell(it) } }
   }
 
   private fun deriveKey(passphrase: String, salt: ByteArray): SecretKeySpec {

@@ -3,16 +3,16 @@ package com.example.ui.navigation
 import kotlinx.serialization.Serializable
 
 @Serializable
+data object AddRoute
+
+@Serializable
+data object EntriesRoute
+
+@Serializable
 data object DashboardRoute
 
 @Serializable
-data object AnalyticsRoute
+data object MoneyRoute
 
 @Serializable
-data object WealthRoute
-
-@Serializable
-data object SettingsRoute
-
-@Serializable
-data object ManageSetupRoute
+data object SetupRoute
