@@ -29,6 +29,13 @@ enum class LoanDirection(val label: String) {
   GET("I got"),
 }
 
+enum class RecurrenceFrequency(val label: String) {
+  DAILY("Daily"),
+  WEEKLY("Weekly"),
+  MONTHLY("Monthly"),
+  QUARTERLY("Quarterly"),
+}
+
 @Serializable
 data class SplitShare(
   val personId: Long,
@@ -95,6 +102,7 @@ data class TransactionEntity(
   val loanDirection: LoanDirection? = null,
   val loanPersonId: Long? = null,
   val splitJson: String? = null,
+  val recurringRuleId: Long? = null,
 )
 
 @Entity(tableName = "valuations")
@@ -103,4 +111,21 @@ data class ValuationEntity(
   val subCategoryId: Long,
   val valuePaise: Long,
   val timestamp: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "recurring_rules")
+data class RecurringRuleEntity(
+  @PrimaryKey(autoGenerate = true) val id: Long = 0,
+  val title: String,
+  val amountPaise: Long,
+  val subCategoryId: Long,
+  val fromAccountId: Long? = null,
+  val toAccountId: Long? = null,
+  val personId: Long,
+  val important: Boolean = false,
+  val note: String = "",
+  val frequency: RecurrenceFrequency = RecurrenceFrequency.MONTHLY,
+  val nextDueTimestamp: Long,
+  val lastRunTimestamp: Long? = null,
+  val isActive: Boolean = true,
 )

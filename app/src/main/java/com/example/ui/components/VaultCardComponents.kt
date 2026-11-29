@@ -138,24 +138,44 @@ fun KpiTile(
   value: String,
   subtitle: String,
   modifier: Modifier = Modifier,
+  valueColor: Color = MaterialTheme.colorScheme.onSurface,
+  accentColor: Color? = null,
 ) {
   Surface(
     modifier = modifier,
     shape = RoundedCornerShape(12.dp),
     color = MaterialTheme.colorScheme.surface,
-    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    border = androidx.compose.foundation.BorderStroke(
+      width = 1.dp,
+      color = accentColor?.copy(alpha = 0.45f) ?: MaterialTheme.colorScheme.outline,
+    ),
   ) {
     Column(modifier = Modifier.padding(12.dp)) {
-      Text(
-        text = label,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        if (accentColor != null) {
+          Box(
+            modifier = Modifier
+              .size(8.dp)
+              .clip(CircleShape)
+              .background(accentColor),
+          )
+        }
+        Text(
+          text = label,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
       Spacer(Modifier.height(2.dp))
       Text(
         text = value,
         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-        color = MaterialTheme.colorScheme.onSurface,
+        color = valueColor,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
@@ -164,6 +184,8 @@ fun KpiTile(
           text = subtitle,
           style = MaterialTheme.typography.labelSmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
         )
       }
     }
@@ -190,6 +212,7 @@ fun <T> SegmentedToggle(
       .background(MaterialTheme.colorScheme.surface)
       .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp)),
   ) {
+    val compactMode = options.size >= 4
     options.forEachIndexed { idx, opt ->
       val isSelected = opt.value == selected
       Box(
@@ -198,13 +221,13 @@ fun <T> SegmentedToggle(
           .heightIn(min = 44.dp)
           .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
           .clickable { onSelect(opt.value) }
-          .padding(horizontal = 8.dp, vertical = 6.dp),
+          .padding(horizontal = if (compactMode) 4.dp else 8.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
       ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
           Text(
             text = opt.label,
-            style = MaterialTheme.typography.labelLarge.copy(
+            style = (if (compactMode) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge).copy(
               fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
             ),
             color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
@@ -368,6 +391,56 @@ fun EmptyTrackerState(
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
+      )
+    }
+  }
+}
+
+@Composable
+fun BudgetProgressBar(
+  label: String,
+  spentPaise: Long,
+  budgetPaise: Long,
+  currency: com.example.data.prefs.VaultCurrency,
+  modifier: Modifier = Modifier,
+) {
+  val pct = if (budgetPaise > 0L) (spentPaise.toDouble() / budgetPaise.toDouble()) * 100.0 else 0.0
+  val color = when {
+    pct >= 100.0 -> CoralCrimson
+    pct >= 80.0 -> WarmAmber
+    else -> ElectricMint
+  }
+  val fraction = (spentPaise.toFloat() / budgetPaise.toFloat()).coerceIn(0f, 1f)
+
+  Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+        color = MaterialTheme.colorScheme.onSurface,
+      )
+      Text(
+        text = "${com.example.data.prefs.CurrencyFormatter.formatPaise(spentPaise, currency)} / ${com.example.data.prefs.CurrencyFormatter.formatPaise(budgetPaise, currency)} (${String.format(java.util.Locale.US, "%.1f%%", pct)})",
+        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+        color = color,
+      )
+    }
+    Box(
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(8.dp)
+        .clip(RoundedCornerShape(4.dp))
+        .background(MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+      Box(
+        modifier = Modifier
+          .fillMaxWidth(fraction)
+          .fillMaxHeight()
+          .clip(RoundedCornerShape(4.dp))
+          .background(color),
       )
     }
   }

@@ -1,8 +1,7 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -41,14 +40,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.local.AccountEntity
 import com.example.data.local.CategoryEntity
 import com.example.data.local.CategoryType
+import com.example.data.local.PersonEntity
+import com.example.data.local.RecurringRuleEntity
 import com.example.data.local.SplitCodec
 import com.example.data.local.SubCategoryEntity
-import com.example.data.local.PersonEntity
 import com.example.data.prefs.CurrencyFormatter
 import com.example.data.prefs.VaultCurrency
 import com.example.domain.BudgetEngine
@@ -57,6 +58,8 @@ import com.example.ui.components.SegmentedOption
 import com.example.ui.components.SegmentedToggle
 import com.example.ui.components.TrackerCard
 import com.example.ui.theme.CoralCrimson
+import com.example.ui.theme.ElectricMint
+import com.example.ui.theme.categoryTypeColor
 import com.example.ui.viewmodel.TrackerUiState
 import com.example.ui.viewmodel.TrackerViewModel
 import java.text.SimpleDateFormat
@@ -69,6 +72,8 @@ import java.util.Locale
 fun SetupScreen(
   state: TrackerUiState,
   vm: TrackerViewModel,
+  onLaunchDocumentPicker: (Intent, (Uri?) -> Unit) -> Unit,
+  onOpenCalculators: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val snapshot = state.snapshot
@@ -76,7 +81,7 @@ fun SetupScreen(
   val currency = settings.currency
   val meId = snapshot.selfPerson?.id ?: 0L
 
-  var openPanels by remember { mutableStateOf(setOf("cat")) }
+  var openPanels by remember { mutableStateOf(setOf("rec", "cat", "bak")) }
   var openCategoryIds by remember { mutableStateOf(setOf<Long>()) }
 
   var editAccount by remember { mutableStateOf<AccountEntity?>(null) }
@@ -90,39 +95,102 @@ fun SetupScreen(
 
   var editSubPair by remember { mutableStateOf<Pair<CategoryEntity, SubCategoryEntity?>?>(null) }
 
+  var editRecurringRule by remember { mutableStateOf<RecurringRuleEntity?>(null) }
+  var addingRecurringRule by remember { mutableStateOf(false) }
+
   var showTargetsDialog by remember { mutableStateOf(false) }
   var showPinDialog by remember { mutableStateOf(false) }
   var showResetConfirm by remember { mutableStateOf(false) }
 
-  var pendingBackupPass by remember { mutableStateOf<String?>(null) }
-  var pendingRestorePass by remember { mutableStateOf<String?>(null) }
+  val context = androidx.compose.ui.platform.LocalContext.current
+
+  var pendingBackupMode by remember { mutableStateOf<BackupMode?>(null) }
+  var showBackupModeDialog by remember { mutableStateOf(false) }
   var showBackupPassDialog by remember { mutableStateOf(false) }
   var showRestorePassDialog by remember { mutableStateOf(false) }
 
-  val createBackupLauncher = rememberLauncherForActivityResult(
-    contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
-  ) { uri: Uri? ->
-    val pass = pendingBackupPass
-    pendingBackupPass = null
-    if (uri != null && pass != null) {
-      vm.exportEncryptedBackup(uri, pass)
+  fun takePersistableBackupPermission(uri: Uri) {
+    runCatching {
+      context.contentResolver.takePersistableUriPermission(
+        uri,
+        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+      )
     }
   }
 
-  val openRestoreLauncher = rememberLauncherForActivityResult(
-    contract = ActivityResultContracts.OpenDocument(),
-  ) { uri: Uri? ->
-    val pass = pendingRestorePass
-    pendingRestorePass = null
-    if (uri != null && pass != null) {
-      vm.restoreEncryptedBackup(uri, pass)
+  fun launchCreateBackup(pass: String, fileName: String) {
+    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+      addCategory(Intent.CATEGORY_OPENABLE)
+      type = "application/octet-stream"
+      putExtra(Intent.EXTRA_TITLE, fileName)
+      addFlags(
+        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+          Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+          Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+      )
+    }
+    onLaunchDocumentPicker(intent) { uri ->
+      if (uri != null) {
+        takePersistableBackupPermission(uri)
+        vm.exportEncryptedBackup(uri, pass)
+      }
     }
   }
 
-  val createCsvLauncher = rememberLauncherForActivityResult(
-    contract = ActivityResultContracts.CreateDocument("text/csv"),
-  ) { uri: Uri? ->
-    if (uri != null) vm.exportCsv(uri)
+  fun launchUpdateExistingBackup(pass: String) {
+    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+      addCategory(Intent.CATEGORY_OPENABLE)
+      type = "*/*"
+      putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/octet-stream", "*/*"))
+      addFlags(
+        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+          Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+          Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+      )
+    }
+    onLaunchDocumentPicker(intent) { uri ->
+      if (uri != null) {
+        takePersistableBackupPermission(uri)
+        vm.exportEncryptedBackup(uri, pass)
+      }
+    }
+  }
+
+  fun launchOpenRestore(pass: String) {
+    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+      addCategory(Intent.CATEGORY_OPENABLE)
+      type = "*/*"
+    }
+    onLaunchDocumentPicker(intent) { uri ->
+      if (uri != null) {
+        vm.restoreEncryptedBackup(uri, pass)
+      }
+    }
+  }
+
+  fun launchExportCsv(fileName: String) {
+    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+      addCategory(Intent.CATEGORY_OPENABLE)
+      type = "text/csv"
+      putExtra(Intent.EXTRA_TITLE, fileName)
+    }
+    onLaunchDocumentPicker(intent) { uri ->
+      if (uri != null) vm.exportCsv(uri)
+    }
+  }
+
+  fun launchImportCsv() {
+    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+      addCategory(Intent.CATEGORY_OPENABLE)
+      type = "*/*"
+      putExtra(
+        Intent.EXTRA_MIME_TYPES,
+        arrayOf("text/csv", "text/comma-separated-values", "application/csv", "text/plain", "*/*"),
+      )
+    }
+    onLaunchDocumentPicker(intent) { uri ->
+      if (uri != null) vm.previewCsvImport(uri)
+    }
   }
 
   val planTotals = remember(snapshot) {
@@ -139,6 +207,100 @@ fun SetupScreen(
       contentPadding = PaddingValues(14.dp, 12.dp, 14.dp, 96.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+      // 0. Recurring transactions
+      item {
+        val activeCount = snapshot.recurringRules.count { it.isActive }
+        val nextFmt = remember { SimpleDateFormat("dd MMM yyyy, h:mm a", Locale.getDefault()) }
+        AccordionCard(
+          title = "Recurring transactions ($activeCount active)",
+          expanded = openPanels.contains("rec"),
+          onToggle = { togglePanel("rec") },
+        ) {
+          Text(
+            text = "Automated Daily, Weekly, Monthly, or Quarterly expenses and income added automatically when due.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Spacer(Modifier.height(8.dp))
+
+          if (snapshot.recurringRules.isEmpty()) {
+            Text(
+              text = "No recurring rules yet. Add fixed bills, subscriptions, SIPs, or salary below.",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          } else {
+            snapshot.recurringRules.forEachIndexed { idx, rule ->
+              if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+              val sub = snapshot.subCategoryMap[rule.subCategoryId]
+              val cat = sub?.let { snapshot.categoryMap[it.categoryId] }
+              val acc = (rule.fromAccountId ?: rule.toAccountId)?.let { snapshot.accountMap[it] }
+              val sign = if (cat?.type == CategoryType.INCOME) "+" else "−"
+              val amtColor = categoryTypeColor(cat?.type) ?: MaterialTheme.colorScheme.onSurface
+              val statusNote = if (rule.isActive) {
+                "Next: ${nextFmt.format(Date(rule.nextDueTimestamp))}"
+              } else {
+                "Paused"
+              }
+              Column(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .clickable { editRecurringRule = rule }
+                  .padding(vertical = 8.dp),
+              ) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                      text = "${sub?.icon ?: cat?.icon ?: "↻"} ${rule.title} · ${rule.frequency.label}",
+                      style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    )
+                    Text(
+                      text = "${cat?.name ?: ""} › ${sub?.name ?: ""} · ${acc?.name ?: ""}",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                      text = statusNote,
+                      style = MaterialTheme.typography.labelSmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                  Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                      text = "$sign${CurrencyFormatter.formatPaise(rule.amountPaise, currency)}",
+                      style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                      color = amtColor,
+                    )
+                    Switch(
+                      checked = rule.isActive,
+                      onCheckedChange = { checked -> vm.toggleRecurringRuleActive(rule, checked) },
+                    )
+                  }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                  TextButton(onClick = { vm.runRecurringRuleNow(rule) }) { Text("Log now") }
+                  TextButton(onClick = { editRecurringRule = rule }) { Text("Edit") }
+                }
+              }
+            }
+          }
+
+          Spacer(Modifier.height(8.dp))
+          FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { addingRecurringRule = true }) { Text("+ Recurring rule") }
+            if (activeCount > 0) {
+              OutlinedButton(onClick = { vm.processDueRecurringRules(silentIfZero = false) }) {
+                Text("Check due now")
+              }
+            }
+          }
+        }
+      }
+
       // 1. Banks and accounts
       item {
         AccordionCard(
@@ -219,7 +381,7 @@ fun SetupScreen(
                   Text(
                     text = "${cat.type.label} · ${subs.size} sub" + if (catBudget > 0L) " · ${CurrencyFormatter.formatPaise(catBudget, currency)}/month" else "",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = categoryTypeColor(cat.type) ?: MaterialTheme.colorScheme.onSurfaceVariant,
                   )
                 }
                 Icon(
@@ -341,30 +503,79 @@ fun SetupScreen(
             "No backup yet."
           }
           Text(
-            text = "Choose Google Drive in the Android file picker to store an AES-256 encrypted copy of your local database. $lastNote",
+            text = "Choose Google Drive or local storage to save an AES-256 encrypted copy of your database, export all transactions to CSV, or import historical transactions from CSV. $lastNote",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
           Spacer(Modifier.height(8.dp))
           FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { showBackupPassDialog = true }) {
+            Button(
+              onClick = { showBackupModeDialog = true },
+              modifier = Modifier.testTag("backup_drive_button"),
+            ) {
               Text("Back up (Drive or file)")
             }
-            OutlinedButton(onClick = { showRestorePassDialog = true }) {
+            OutlinedButton(
+              onClick = { showRestorePassDialog = true },
+              modifier = Modifier.testTag("restore_backup_button"),
+            ) {
               Text("Restore backup")
             }
-            OutlinedButton(onClick = {
-              val stamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-              createCsvLauncher.launch("tracker-$stamp.csv")
-            }) {
-              Text("Export CSV for Sheets")
+            OutlinedButton(
+              onClick = {
+                val stamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                launchExportCsv("tracker-$stamp.csv")
+              },
+              modifier = Modifier.testTag("export_csv_button"),
+            ) {
+              Text("Export all to CSV")
+            }
+            OutlinedButton(
+              onClick = {
+                val stamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                  addCategory(Intent.CATEGORY_OPENABLE)
+                  type = "text/csv"
+                  putExtra(Intent.EXTRA_TITLE, "tracker-sample-template-$stamp.csv")
+                }
+                onLaunchDocumentPicker(intent) { uri ->
+                  if (uri != null) vm.exportSampleCsv(uri)
+                }
+              },
+              modifier = Modifier.testTag("export_sample_csv_button"),
+            ) {
+              Text("Download sample CSV")
+            }
+            OutlinedButton(
+              onClick = { launchImportCsv() },
+              modifier = Modifier.testTag("import_csv_button"),
+            ) {
+              Text("Import CSV")
             }
             OutlinedButton(
               onClick = { showResetConfirm = true },
               colors = ButtonDefaults.outlinedButtonColors(contentColor = CoralCrimson),
+              modifier = Modifier.testTag("erase_all_button"),
             ) {
               Text("Erase all data")
             }
+          }
+        }
+      }
+
+      // 7. Financial Calculators Panel
+      item {
+        TrackerCard {
+          Text("Financial calculators", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+          Spacer(Modifier.height(4.dp))
+          Text(
+            text = "Open the Normal calculator, SIP mutual fund estimator, or Loan Interest / EMI calculator.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Spacer(Modifier.height(8.dp))
+          Button(onClick = onOpenCalculators) {
+            Text("Open Calculators (Normal · SIP · Loan)")
           }
         }
       }
@@ -474,6 +685,31 @@ fun SetupScreen(
     )
   }
 
+  // Recurring Rule Add / Edit dialog
+  if (addingRecurringRule || editRecurringRule != null) {
+    val target = editRecurringRule
+    RecurringRuleEditorDialog(
+      existing = target,
+      snapshot = snapshot,
+      currencySymbol = currency.symbol,
+      onDismiss = {
+        addingRecurringRule = false
+        editRecurringRule = null
+      },
+      onSave = { rule ->
+        vm.saveRecurringRule(rule)
+        addingRecurringRule = false
+        editRecurringRule = null
+      },
+      onDelete = target?.let {
+        {
+          vm.deleteRecurringRule(it.id)
+          editRecurringRule = null
+        }
+      },
+    )
+  }
+
   if (showTargetsDialog) {
     TargetsEditorDialog(
       initialSavings = settings.savingsTargetPct,
@@ -497,15 +733,49 @@ fun SetupScreen(
     )
   }
 
+  if (showBackupModeDialog) {
+    BackupModeDialog(
+      lastBackupFileName = settings.lastBackupFileName,
+      hasSavedBackupUri = settings.lastBackupUri.isNotBlank(),
+      onDismiss = { showBackupModeDialog = false },
+      onSelectMode = { mode ->
+        pendingBackupMode = mode
+        showBackupModeDialog = false
+        showBackupPassDialog = true
+      },
+    )
+  }
+
   if (showBackupPassDialog) {
+    val mode = pendingBackupMode ?: BackupMode.REPLACE_NEW
+    val actionLabel = when (mode) {
+      BackupMode.UPDATE_SAVED -> "Update ${settings.lastBackupFileName}"
+      BackupMode.UPDATE_PICK_FILE -> "Pick File to Update"
+      BackupMode.REPLACE_NEW -> "Save / Replace Backup"
+    }
     PassphraseDialog(
       isRestore = false,
-      onDismiss = { showBackupPassDialog = false },
+      confirmLabel = actionLabel,
+      onDismiss = {
+        showBackupPassDialog = false
+        pendingBackupMode = null
+      },
       onConfirm = { pass ->
         showBackupPassDialog = false
-        pendingBackupPass = pass
         val stamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-        createBackupLauncher.launch("tracker-backup-$stamp.enc")
+        when (mode) {
+          BackupMode.UPDATE_SAVED -> {
+            val savedUri = runCatching { Uri.parse(settings.lastBackupUri) }.getOrNull()
+            if (savedUri != null) {
+              vm.exportEncryptedBackup(savedUri, pass)
+            } else {
+              launchUpdateExistingBackup(pass)
+            }
+          }
+          BackupMode.UPDATE_PICK_FILE -> launchUpdateExistingBackup(pass)
+          BackupMode.REPLACE_NEW -> launchCreateBackup(pass, "tracker-backup-$stamp.enc")
+        }
+        pendingBackupMode = null
       },
     )
   }
@@ -516,9 +786,16 @@ fun SetupScreen(
       onDismiss = { showRestorePassDialog = false },
       onConfirm = { pass ->
         showRestorePassDialog = false
-        pendingRestorePass = pass
-        openRestoreLauncher.launch(arrayOf("*/*"))
+        launchOpenRestore(pass)
       },
+    )
+  }
+
+  state.csvImportPreview?.let { preview ->
+    CsvImportPreviewDialog(
+      preview = preview,
+      onDismiss = vm::dismissCsvImport,
+      onConfirmImport = vm::confirmCsvImport,
     )
   }
 

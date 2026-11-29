@@ -114,3 +114,24 @@ interface ValuationDao {
   @Query("DELETE FROM valuations WHERE subCategoryId = :subCategoryId")
   suspend fun deleteBySubCategoryId(subCategoryId: Long)
 }
+
+@Dao
+interface RecurringRuleDao {
+  @Query("SELECT * FROM recurring_rules ORDER BY isActive DESC, nextDueTimestamp ASC, id ASC")
+  fun observeAll(): Flow<List<RecurringRuleEntity>>
+
+  @Query("SELECT * FROM recurring_rules ORDER BY isActive DESC, nextDueTimestamp ASC, id ASC")
+  suspend fun getAllOnce(): List<RecurringRuleEntity>
+
+  @Query("SELECT * FROM recurring_rules WHERE isActive = 1 AND nextDueTimestamp <= :nowMillis ORDER BY nextDueTimestamp ASC, id ASC")
+  suspend fun getDueActiveRules(nowMillis: Long): List<RecurringRuleEntity>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insert(rule: RecurringRuleEntity): Long
+
+  @Update
+  suspend fun update(rule: RecurringRuleEntity)
+
+  @Query("DELETE FROM recurring_rules WHERE id = :id")
+  suspend fun deleteById(id: Long)
+}

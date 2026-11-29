@@ -10,4 +10,8 @@
     <string name="lock_subtitle">Authenticate to reveal your private financial ledger</string>
     <string name="lock_unlock_button">Unlock with Biometrics / PIN</string>
     <string name="backup_due_banner">Yearly encrypted Google Drive backup recommended</string>
+    <string name="widget_header">Vault · Today</string>
+    <string name="widget_today_budget_label">Planned today</string>
+    <string name="widget_left_today_label">Left today</string>
+    <string name="widget_description">Shows today\'s planned budget, remaining spend today, and this month\'s starred transactions. Tap to log a new entry.</string>
 </resources>

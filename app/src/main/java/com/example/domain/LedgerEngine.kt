@@ -5,6 +5,7 @@ import com.example.data.local.CategoryEntity
 import com.example.data.local.CategoryType
 import com.example.data.local.LoanDirection
 import com.example.data.local.PersonEntity
+import com.example.data.local.RecurringRuleEntity
 import com.example.data.local.SplitCodec
 import com.example.data.local.SplitShare
 import com.example.data.local.SubCategoryEntity
@@ -21,6 +22,7 @@ data class VaultSnapshot(
   val subCategories: List<SubCategoryEntity> = emptyList(),
   val transactions: List<TransactionEntity> = emptyList(),
   val valuations: List<ValuationEntity> = emptyList(),
+  val recurringRules: List<RecurringRuleEntity> = emptyList(),
 ) {
   val personMap: Map<Long, PersonEntity> = persons.associateBy { it.id }
   val accountMap: Map<Long, AccountEntity> = accounts.associateBy { it.id }

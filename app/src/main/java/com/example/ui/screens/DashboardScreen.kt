@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,10 +32,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.local.CategoryType
-import com.example.data.local.NeedWantType
 import com.example.data.prefs.CurrencyFormatter
 import com.example.data.prefs.VaultCurrency
 import com.example.domain.AdviceEngine
@@ -42,6 +44,7 @@ import com.example.domain.AdviceLevel
 import com.example.domain.BudgetAlertLevel
 import com.example.domain.BudgetEngine
 import com.example.domain.CategoryBudgetRow
+import com.example.domain.DashboardTrendRange
 import com.example.domain.TypeBudgetSummary
 import com.example.ui.components.BannerTone
 import com.example.ui.components.BarSeries
@@ -52,9 +55,17 @@ import com.example.ui.components.TrackerBanner
 import com.example.ui.components.TrackerCard
 import com.example.ui.components.TrackerDonutChart
 import com.example.ui.components.TrackerGroupedBarChart
+import com.example.ui.components.TrackerSpendingTrendLineChart
 import com.example.ui.components.toBannerTone
 import com.example.ui.theme.ChartSlicePalette
 import com.example.ui.theme.CoralCrimson
+import com.example.ui.theme.ElectricMint
+import com.example.ui.theme.ExpenseRed
+import com.example.ui.theme.IncomeGreen
+import com.example.ui.theme.InvestmentYellow
+import com.example.ui.theme.LoanBlue
+import com.example.ui.theme.WarmAmber
+import com.example.ui.theme.categoryTypeColor
 import com.example.ui.viewmodel.TrackerUiState
 import com.example.ui.viewmodel.TrackerViewModel
 import java.time.YearMonth
@@ -99,10 +110,14 @@ fun DashboardScreen(
     rows.filter { it.category.type == CategoryType.EXPENSE }
       .flatMap { r -> r.subs.map { r.category.name to it } }
   }
+  val needWant = remember(rows) { BudgetEngine.needWantBreakdown(rows) }
 
   val sixMonths = remember(ym) { (5 downTo 0).map { ym.minusMonths(it.toLong()) } }
   val sixMonthTotals = remember(snapshot, sixMonths) {
     sixMonths.map { m -> BudgetEngine.totals(BudgetEngine.monthRows(snapshot, m)) }
+  }
+  val trendPoints = remember(snapshot, ym, state.trendRange) {
+    BudgetEngine.spendingTrend(snapshot, ym, state.trendRange)
   }
 
   val monthTitleFmt = remember { DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()) }
@@ -162,12 +177,16 @@ fun DashboardScreen(
               label = "Income",
               value = CurrencyFormatter.formatPaise(incomeActual, currency),
               subtitle = if (incomeSum.budgetPaise > 0L) "expected ${CurrencyFormatter.formatPaise(incomeSum.budgetPaise, currency)}" else "",
+              valueColor = IncomeGreen,
+              accentColor = IncomeGreen,
               modifier = Modifier.weight(1f),
             )
             KpiTile(
               label = "Expense",
               value = CurrencyFormatter.formatPaise(expenseSum.actualPaise, currency),
               subtitle = "${pct(expenseSum.actualPaise, incomeActual)} of income",
+              valueColor = ExpenseRed,
+              accentColor = ExpenseRed,
               modifier = Modifier.weight(1f),
             )
           }
@@ -176,12 +195,16 @@ fun DashboardScreen(
               label = "Invested",
               value = CurrencyFormatter.formatPaise(investSum.actualPaise, currency),
               subtitle = "${pct(investSum.actualPaise, incomeActual)} of income",
+              valueColor = InvestmentYellow,
+              accentColor = InvestmentYellow,
               modifier = Modifier.weight(1f),
             )
             KpiTile(
               label = "Loan paid / given",
               value = CurrencyFormatter.formatPaise(loanSum.actualPaise, currency),
               subtitle = "${pct(loanSum.actualPaise, incomeActual)} of income",
+              valueColor = LoanBlue,
+              accentColor = LoanBlue,
               modifier = Modifier.weight(1f),
             )
           }
@@ -207,15 +230,41 @@ fun DashboardScreen(
         }
       }
 
-      // Donut 1: Spending by category
+      // Donut 1: Expense distribution by category
       item {
+        val activeExpCats = rows.filter { it.category.type == CategoryType.EXPENSE && it.actualPaise > 0L }
+        val dailyAvgPaise = if (ym.lengthOfMonth() > 0) expenseSum.actualPaise / ym.lengthOfMonth() else 0L
         TrackerCard {
-          Text("Spending by category", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = "Expense distribution by category",
+              style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            )
+            if (activeExpCats.isNotEmpty()) {
+              Text(
+                text = "${activeExpCats.size} categories",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+          if (expenseSum.actualPaise > 0L) {
+            Text(
+              text = "Avg ${CurrencyFormatter.formatPaise(dailyAvgPaise, currency)}/day · tap any slice to inspect",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
           Spacer(Modifier.height(10.dp))
           TrackerDonutChart(
             items = rows.filter { it.category.type == CategoryType.EXPENSE }
               .map { DonutSliceItem("${it.category.icon} ${it.category.name}", it.actualPaise) },
             currency = currency,
+            centerLabel = "Expense",
           )
         }
       }
@@ -230,26 +279,159 @@ fun DashboardScreen(
               DonutSliceItem("$catName › ${subRow.sub.icon} ${subRow.sub.name}", subRow.actualPaise)
             },
             currency = currency,
+            centerLabel = "Sub cats",
           )
         }
       }
 
-      // Donut 3: Need vs want
+      // Donut 3: Need vs want spending breakdown
       item {
         TrackerCard {
-          Text("Need vs want", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = "Need vs want spending",
+              style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            )
+            if (needWant.totalExpensePaise > 0L) {
+              Text(
+                text = "${needWant.needPctOfExpense.roundToLong()}% / ${needWant.wantPctOfExpense.roundToLong()}%",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
           Spacer(Modifier.height(10.dp))
           TrackerDonutChart(
             items = listOf(
-              DonutSliceItem(
-                "Need",
-                expSubs.filter { it.second.sub.needWant == NeedWantType.NEED }.sumOf { it.second.actualPaise },
-              ),
-              DonutSliceItem(
-                "Want",
-                expSubs.filter { it.second.sub.needWant == NeedWantType.WANT }.sumOf { it.second.actualPaise },
-              ),
+              DonutSliceItem("Need", needWant.needActualPaise, ElectricMint),
+              DonutSliceItem("Want", needWant.wantActualPaise, WarmAmber),
             ),
+            currency = currency,
+            centerLabel = "Need/Want",
+          )
+
+          if (needWant.totalExpensePaise > 0L) {
+            Spacer(Modifier.height(12.dp))
+            val needRatio = (needWant.needActualPaise.toFloat() / needWant.totalExpensePaise.toFloat()).coerceIn(0f, 1f)
+            val wantRatio = (1f - needRatio).coerceIn(0f, 1f)
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+              if (needRatio > 0f) {
+                Box(
+                  modifier = Modifier
+                    .weight(needRatio)
+                    .height(8.dp)
+                    .background(ElectricMint),
+                )
+              }
+              if (wantRatio > 0f) {
+                Box(
+                  modifier = Modifier
+                    .weight(wantRatio)
+                    .height(8.dp)
+                    .background(WarmAmber),
+                )
+              }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              NeedWantBreakdownTile(
+                title = "Need",
+                amountPaise = needWant.needActualPaise,
+                budgetPaise = needWant.needBudgetPaise,
+                sharePct = needWant.needPctOfExpense,
+                drivers = needWant.topNeeds.map { "${it.subRow.sub.name} (${CurrencyFormatter.formatCompactPaise(it.subRow.actualPaise, currency)})" },
+                accent = ElectricMint,
+                currency = currency,
+                modifier = Modifier.weight(1f),
+              )
+              NeedWantBreakdownTile(
+                title = "Want",
+                amountPaise = needWant.wantActualPaise,
+                budgetPaise = needWant.wantBudgetPaise,
+                sharePct = needWant.wantPctOfExpense,
+                drivers = needWant.topWants.map { "${it.subRow.sub.name} (${CurrencyFormatter.formatCompactPaise(it.subRow.actualPaise, currency)})" },
+                accent = WarmAmber,
+                currency = currency,
+                modifier = Modifier.weight(1f),
+              )
+            }
+          }
+        }
+      }
+
+      // Budget vs spending trend line chart with dynamic range selection
+      item {
+        val firstSpent = trendPoints.firstOrNull()?.spentPaise ?: 0L
+        val lastSpent = trendPoints.lastOrNull()?.spentPaise ?: 0L
+        val deltaBadge = if (firstSpent > 0L && trendPoints.size >= 2) {
+          val deltaPct = (((lastSpent - firstSpent) * 100.0) / firstSpent).roundToLong()
+          if (deltaPct > 0L) "+$deltaPct%" else "$deltaPct%"
+        } else null
+
+        TrackerCard {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "Budget spending trend",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+              )
+              if (deltaBadge != null) {
+                val up = lastSpent > firstSpent
+                Text(
+                  text = "Spending $deltaBadge over ${state.trendRange.label}",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = if (up) CoralCrimson else ElectricMint,
+                )
+              }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+              DashboardTrendRange.entries.forEach { range ->
+                val selected = state.trendRange == range
+                Surface(
+                  shape = RoundedCornerShape(8.dp),
+                  color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                  border = BorderStroke(
+                    1.dp,
+                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                  ),
+                  modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { vm.setTrendRange(range) }
+                    .testTag("trend_range_${range.label.lowercase()}"),
+                ) {
+                  Text(
+                    text = range.label,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                      fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    ),
+                    color = if (selected) androidx.compose.ui.graphics.Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                  )
+                }
+              }
+            }
+          }
+          Spacer(Modifier.height(8.dp))
+          TrackerSpendingTrendLineChart(
+            points = trendPoints,
             currency = currency,
           )
         }
@@ -368,18 +550,23 @@ fun DashboardScreen(
             series = listOf(
               BarSeries(
                 name = "Income",
-                color = ChartSlicePalette[0],
+                color = IncomeGreen,
                 valuesPaise = sixMonthTotals.map { it[CategoryType.INCOME]?.actualPaise ?: 0L },
               ),
               BarSeries(
                 name = "Expense",
-                color = ChartSlicePalette[1],
+                color = ExpenseRed,
                 valuesPaise = sixMonthTotals.map { it[CategoryType.EXPENSE]?.actualPaise ?: 0L },
               ),
               BarSeries(
                 name = "Invested",
-                color = ChartSlicePalette[2],
+                color = InvestmentYellow,
                 valuesPaise = sixMonthTotals.map { it[CategoryType.INVESTMENT]?.actualPaise ?: 0L },
+              ),
+              BarSeries(
+                name = "Loan",
+                color = LoanBlue,
+                valuesPaise = sixMonthTotals.map { it[CategoryType.LOAN]?.actualPaise ?: 0L },
               ),
             ),
             currency = currency,
@@ -438,13 +625,19 @@ private fun CategoryBudgetAccordionRow(
     if (whole > 0L) "${((part * 100.0) / whole).roundToLong()}%" else "—"
 
   val type = row.category.type
+  val typeColor = categoryTypeColor(type) ?: MaterialTheme.colorScheme.onSurface
   Column(modifier = Modifier.fillMaxWidth().clickable { onToggle() }) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-      Text("${row.category.icon} ${row.category.name}", style = MaterialTheme.typography.titleSmall)
+      Text(
+        text = "${row.category.icon} ${row.category.name}",
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.onSurface,
+      )
       Text(
         text = CurrencyFormatter.formatPaise(row.actualPaise, currency) +
           if (row.budgetPaise > 0L) " / ${CurrencyFormatter.formatPaise(row.budgetPaise, currency)}" else "",
         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+        color = typeColor,
       )
     }
     if (row.budgetPaise > 0L) {
@@ -533,5 +726,65 @@ private fun budgetStatusText(
   } else {
     if (diff > 0L) "${CurrencyFormatter.formatPaise(diff, currency)} to go"
     else "Target met"
+  }
+}
+
+@Composable
+private fun NeedWantBreakdownTile(
+  title: String,
+  amountPaise: Long,
+  budgetPaise: Long,
+  sharePct: Double,
+  drivers: List<String>,
+  accent: androidx.compose.ui.graphics.Color,
+  currency: VaultCurrency,
+  modifier: Modifier = Modifier,
+) {
+  Surface(
+    shape = RoundedCornerShape(10.dp),
+    color = MaterialTheme.colorScheme.surfaceVariant,
+    border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
+    modifier = modifier,
+  ) {
+    Column(
+      modifier = Modifier.padding(10.dp),
+      verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = title,
+          style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+          color = accent,
+        )
+        Text(
+          text = "${sharePct.roundToLong()}%",
+          style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+      Text(
+        text = CurrencyFormatter.formatPaise(amountPaise, currency),
+        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+      )
+      if (budgetPaise > 0L) {
+        Text(
+          text = "Plan ${CurrencyFormatter.formatCompactPaise(budgetPaise, currency)}",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+      if (drivers.isNotEmpty()) {
+        Text(
+          text = drivers.joinToString(", "),
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 2,
+        )
+      }
+    }
   }
 }

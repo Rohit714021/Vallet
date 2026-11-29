@@ -50,6 +50,8 @@ import com.example.ui.components.TrackerDonutChart
 import com.example.ui.components.TrackerNetWorthLineChart
 import com.example.ui.theme.CoralCrimson
 import com.example.ui.theme.ElectricMint
+import com.example.ui.theme.InvestmentYellow
+import com.example.ui.theme.LoanBlue
 import com.example.ui.viewmodel.MoneySubTab
 import com.example.ui.viewmodel.TrackerUiState
 import com.example.ui.viewmodel.TrackerViewModel
@@ -66,6 +68,7 @@ fun MoneyScreen(
   vm: TrackerViewModel,
   onOpenAccountEntries: (Long) -> Unit,
   onOpenSettleEntry: (debtorId: Long, creditorId: Long, amountPaise: Long) -> Unit,
+  onOpenCalculators: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val snapshot = state.snapshot
@@ -264,7 +267,11 @@ fun MoneyScreen(
               KeyValRow("Assets", CurrencyFormatter.formatPaise(nw.assetsPaise, currency), bold = true)
               Spacer(Modifier.height(4.dp))
               KeyValRow("Cash and bank", CurrencyFormatter.formatPaise(nw.cashPaise, currency))
-              KeyValRow("Investments", CurrencyFormatter.formatPaise(nw.investmentsPaise, currency))
+              KeyValRow(
+                label = "Investments",
+                value = CurrencyFormatter.formatPaise(nw.investmentsPaise, currency),
+                valueColor = InvestmentYellow,
+              )
               KeyValRow("Owed to you", CurrencyFormatter.formatPaise(nw.receivablePaise, currency))
             }
           }
@@ -274,7 +281,11 @@ fun MoneyScreen(
               KeyValRow("Liabilities", CurrencyFormatter.formatPaise(nw.liabilitiesPaise, currency), bold = true)
               Spacer(Modifier.height(4.dp))
               KeyValRow("Credit cards / overdraft", CurrencyFormatter.formatPaise(nw.cardAndOverdraftPaise, currency))
-              KeyValRow("Loans and dues you owe", CurrencyFormatter.formatPaise(nw.payablePaise, currency))
+              KeyValRow(
+                label = "Loans and dues you owe",
+                value = CurrencyFormatter.formatPaise(nw.payablePaise, currency),
+                valueColor = LoanBlue,
+              )
               nw.dues.filter { it.debtorId == meId }.forEach { d ->
                 val lender = snapshot.personMap[d.creditorId]?.name ?: "?"
                 KeyValRow(
@@ -378,6 +389,21 @@ fun MoneyScreen(
               }
             }
           }
+          item {
+            TrackerCard {
+              Text("Financial calculators", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+              Spacer(Modifier.height(4.dp))
+              Text(
+                text = "Plan investments and repayments with Normal, SIP, and Loan Interest calculators.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              Spacer(Modifier.height(8.dp))
+              OutlinedButton(onClick = onOpenCalculators) {
+                Text("Open Calculators")
+              }
+            }
+          }
         }
       }
     }
@@ -407,6 +433,7 @@ private fun KeyValRow(
   value: String,
   bold: Boolean = false,
   muted: Boolean = false,
+  valueColor: androidx.compose.ui.graphics.Color? = null,
 ) {
   Row(
     modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
@@ -420,7 +447,7 @@ private fun KeyValRow(
     Text(
       text = value,
       style = if (bold) MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold) else MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-      color = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+      color = valueColor ?: if (muted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
     )
   }
 }

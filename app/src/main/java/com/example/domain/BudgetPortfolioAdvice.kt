@@ -10,7 +10,13 @@ import com.example.data.local.TransactionEntity
 import com.example.data.prefs.CurrencyFormatter
 import com.example.data.prefs.VaultCurrency
 import com.example.data.prefs.VaultSettingsState
+import java.time.Instant
+import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
@@ -43,6 +49,23 @@ data class TypeBudgetSummary(
   val budgetPaise: Long,
 )
 
+data class NeedWantSubDriver(
+  val categoryName: String,
+  val subRow: SubBudgetRow,
+)
+
+data class NeedWantSummary(
+  val needActualPaise: Long,
+  val needBudgetPaise: Long,
+  val wantActualPaise: Long,
+  val wantBudgetPaise: Long,
+  val totalExpensePaise: Long,
+  val needPctOfExpense: Double,
+  val wantPctOfExpense: Double,
+  val topNeeds: List<NeedWantSubDriver>,
+  val topWants: List<NeedWantSubDriver>,
+)
+
 data class InvestmentHolding(
   val sub: SubCategoryEntity,
   val investedPaise: Long,
@@ -69,6 +92,28 @@ data class AdviceItem(
   val level: AdviceLevel,
   val title: String,
   val text: String,
+)
+
+enum class DashboardTrendRange(val label: String, val monthCount: Int?) {
+  THREE_MONTHS("3M", 3),
+  SIX_MONTHS("6M", 6),
+  TWELVE_MONTHS("12M", 12),
+  ALL("All", null),
+}
+
+data class BudgetSpendingTrendPoint(
+  val ym: YearMonth,
+  val label: String,
+  val plannedBudgetPaise: Long,
+  val spentPaise: Long,
+  val incomePaise: Long,
+)
+
+data class TodayWidgetMetrics(
+  val dailyBudgetPaise: Long,
+  val spentTodayPaise: Long,
+  val leftTodayPaise: Long,
+  val starredCountThisMonth: Int,
 )
 
 object BudgetEngine {
@@ -168,7 +213,203 @@ object BudgetEngine {
     }
     return sums to total
   }
+
+  fun needWantBreakdown(rows: List<CategoryBudgetRow>): NeedWantSummary {
+    val drivers = rows
+      .filter { it.category.type == CategoryType.EXPENSE }
+      .flatMap { r -> r.subs.map { s -> NeedWantSubDriver(r.category.name, s) } }
+
+    val needs = drivers.filter { it.subRow.sub.needWant == NeedWantType.NEED }
+    val wants = drivers.filter { it.subRow.sub.needWant == NeedWantType.WANT }
+
+    val needActual = needs.sumOf { it.subRow.actualPaise }
+    val needBudget = needs.sumOf { it.subRow.budgetPaise }
+    val wantActual = wants.sumOf { it.subRow.actualPaise }
+    val wantBudget = wants.sumOf { it.subRow.budgetPaise }
+    val total = needActual + wantActual
+
+    return NeedWantSummary(
+      needActualPaise = needActual,
+      needBudgetPaise = needBudget,
+      wantActualPaise = wantActual,
+      wantBudgetPaise = wantBudget,
+      totalExpensePaise = total,
+      needPctOfExpense = if (total > 0L) (needActual * 100.0) / total else 0.0,
+      wantPctOfExpense = if (total > 0L) (wantActual * 100.0) / total else 0.0,
+      topNeeds = needs.filter { it.subRow.actualPaise > 0L }
+        .sortedByDescending { it.subRow.actualPaise }
+        .take(3),
+      topWants = wants.filter { it.subRow.actualPaise > 0L }
+        .sortedByDescending { it.subRow.actualPaise }
+        .take(3),
+    )
+  }
+
+  fun computeEntryLiveMetrics(
+    snapshot: VaultSnapshot,
+    ym: YearMonth,
+    selectedSubId: Long?,
+    draftTx: TransactionEntity?,
+    fallbackAmountPaise: Long,
+    editingTxId: Long?,
+  ): EntryBudgetLiveMetrics {
+    val cleanSnapshot = if (editingTxId != null) {
+      snapshot.copy(transactions = snapshot.transactions.filterNot { it.id == editingTxId })
+    } else {
+      snapshot
+    }
+    val rows = monthRows(cleanSnapshot, ym)
+    val totalsMap = totals(rows)
+    val expSummary = totalsMap[CategoryType.EXPENSE] ?: TypeBudgetSummary(0L, 0L)
+    val loanSummary = totalsMap[CategoryType.LOAN] ?: TypeBudgetSummary(0L, 0L)
+
+    val monthlyBudget = expSummary.budgetPaise + loanSummary.budgetPaise
+    val monthlySpentBefore = expSummary.actualPaise + loanSummary.actualPaise
+    val daysInMonth = ym.lengthOfMonth().coerceAtLeast(1)
+    val dailyBudget = monthlyBudget / daysInMonth
+
+    val selectedSub = selectedSubId?.let { snapshot.subCategoryMap[it] }
+    val selectedCat = selectedSub?.let { snapshot.categoryMap[it.categoryId] }
+    val selectedType = selectedCat?.type
+
+    val txCounted = when {
+      draftTx != null && (selectedType == CategoryType.EXPENSE || selectedType == CategoryType.LOAN) ->
+        runCatching { counted(snapshot, draftTx) }.getOrDefault(fallbackAmountPaise.coerceAtLeast(0L))
+      selectedSub == null -> fallbackAmountPaise.coerceAtLeast(0L)
+      else -> 0L
+    }
+
+    val subPlanned = selectedSub?.monthlyBudgetPaise ?: 0L
+    val subSpentBefore = if (selectedSub != null) {
+      rows.firstOrNull { it.category.id == selectedSub.categoryId }
+        ?.subs?.firstOrNull { it.sub.id == selectedSub.id }
+        ?.actualPaise ?: 0L
+    } else 0L
+
+    val txMonthlyPct = if (monthlyBudget > 0L && txCounted > 0L) {
+      (txCounted * 100.0) / monthlyBudget
+    } else 0.0
+    val projectedMonthlyPct = if (monthlyBudget > 0L) {
+      ((monthlySpentBefore + txCounted) * 100.0) / monthlyBudget
+    } else 0.0
+
+    val txSubPct = if (subPlanned > 0L && txCounted > 0L) {
+      (txCounted * 100.0) / subPlanned
+    } else 0.0
+    val projectedSubPct = if (subPlanned > 0L) {
+      ((subSpentBefore + txCounted) * 100.0) / subPlanned
+    } else 0.0
+
+    val monthlyOver = (monthlySpentBefore + txCounted) - monthlyBudget
+    val subOver = (subSpentBefore + txCounted) - subPlanned
+    val monthlyAlert = level(CategoryType.EXPENSE, monthlyBudget, monthlySpentBefore + txCounted)
+    val subAlert = if (selectedType != null) {
+      level(selectedType, subPlanned, subSpentBefore + txCounted)
+    } else BudgetAlertLevel.NONE
+
+    return EntryBudgetLiveMetrics(
+      monthlyBudgetPaise = monthlyBudget,
+      dailyBudgetPaise = dailyBudget,
+      monthlySpentBeforePaise = monthlySpentBefore,
+      txCountedPaise = txCounted,
+      txMonthlyPct = txMonthlyPct,
+      projectedMonthlyPct = projectedMonthlyPct,
+      monthlyAlert = monthlyAlert,
+      monthlyOverPaise = monthlyOver.coerceAtLeast(0L),
+      selectedSubName = selectedSub?.let { "${it.icon} ${it.name}" },
+      selectedCategoryName = selectedCat?.name,
+      subPlannedPaise = subPlanned,
+      subSpentBeforePaise = subSpentBefore,
+      txSubPct = txSubPct,
+      projectedSubPct = projectedSubPct,
+      subAlert = subAlert,
+      subOverPaise = subOver.coerceAtLeast(0L),
+    )
+  }
+
+  fun spendingTrend(
+    snapshot: VaultSnapshot,
+    endMonth: YearMonth,
+    range: DashboardTrendRange,
+  ): List<BudgetSpendingTrendPoint> {
+    val months: List<YearMonth> = if (range.monthCount != null) {
+      (range.monthCount - 1 downTo 0).map { endMonth.minusMonths(it.toLong()) }
+    } else {
+      val earliest = snapshot.transactions.minOfOrNull { LedgerEngine.yearMonthOf(it.timestamp) }
+      val span = if (earliest != null && !earliest.isAfter(endMonth)) {
+        ChronoUnit.MONTHS.between(earliest, endMonth).toInt().coerceIn(5, 35)
+      } else {
+        5
+      }
+      (span downTo 0).map { endMonth.minusMonths(it.toLong()) }
+    }
+    val fmt = DateTimeFormatter.ofPattern(if (months.size > 6) "MMM yy" else "MMM", Locale.getDefault())
+    return months.map { ym ->
+      val totalsMap = totals(monthRows(snapshot, ym))
+      val exp = totalsMap[CategoryType.EXPENSE] ?: TypeBudgetSummary(0L, 0L)
+      val loan = totalsMap[CategoryType.LOAN] ?: TypeBudgetSummary(0L, 0L)
+      val inc = totalsMap[CategoryType.INCOME] ?: TypeBudgetSummary(0L, 0L)
+      BudgetSpendingTrendPoint(
+        ym = ym,
+        label = ym.format(fmt),
+        plannedBudgetPaise = exp.budgetPaise + loan.budgetPaise,
+        spentPaise = exp.actualPaise + loan.actualPaise,
+        incomePaise = inc.actualPaise,
+      )
+    }
+  }
+
+  fun todayWidgetMetrics(
+    snapshot: VaultSnapshot,
+    nowMillis: Long = System.currentTimeMillis(),
+    zone: ZoneId = ZoneId.systemDefault(),
+  ): TodayWidgetMetrics {
+    val today: LocalDate = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+    val currentYm = YearMonth.from(today)
+    val totalsMap = totals(monthRows(snapshot, currentYm))
+    val expBudget = totalsMap[CategoryType.EXPENSE]?.budgetPaise ?: 0L
+    val loanBudget = totalsMap[CategoryType.LOAN]?.budgetPaise ?: 0L
+    val monthlyBudget = expBudget + loanBudget
+    val dailyBudget = monthlyBudget / currentYm.lengthOfMonth().coerceAtLeast(1)
+
+    val spentToday = snapshot.transactions
+      .filter { tx -> Instant.ofEpochMilli(tx.timestamp).atZone(zone).toLocalDate() == today }
+      .sumOf { tx ->
+        val type = LedgerEngine.typeOf(snapshot, tx.subCategoryId)
+        if (type == CategoryType.EXPENSE || type == CategoryType.LOAN) counted(snapshot, tx) else 0L
+      }
+
+    val starredCount = snapshot.transactions.count { tx ->
+      tx.important && YearMonth.from(Instant.ofEpochMilli(tx.timestamp).atZone(zone)) == currentYm
+    }
+
+    return TodayWidgetMetrics(
+      dailyBudgetPaise = dailyBudget,
+      spentTodayPaise = spentToday,
+      leftTodayPaise = dailyBudget - spentToday,
+      starredCountThisMonth = starredCount,
+    )
+  }
 }
+
+data class EntryBudgetLiveMetrics(
+  val monthlyBudgetPaise: Long,
+  val dailyBudgetPaise: Long,
+  val monthlySpentBeforePaise: Long,
+  val txCountedPaise: Long,
+  val txMonthlyPct: Double,
+  val projectedMonthlyPct: Double,
+  val monthlyAlert: BudgetAlertLevel,
+  val monthlyOverPaise: Long,
+  val selectedSubName: String?,
+  val selectedCategoryName: String?,
+  val subPlannedPaise: Long,
+  val subSpentBeforePaise: Long,
+  val txSubPct: Double,
+  val projectedSubPct: Double,
+  val subAlert: BudgetAlertLevel,
+  val subOverPaise: Long,
+)
 
 object PortfolioEngine {
 

@@ -7,6 +7,7 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
@@ -17,8 +18,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     SubCategoryEntity::class,
     TransactionEntity::class,
     ValuationEntity::class,
+    RecurringRuleEntity::class,
   ],
-  version = 3,
+  version = 4,
   exportSchema = false,
 )
 @TypeConverters(VaultConverters::class)
@@ -29,9 +31,35 @@ abstract class ObsidianDatabase : RoomDatabase() {
   abstract fun subCategoryDao(): SubCategoryDao
   abstract fun transactionDao(): TransactionDao
   abstract fun valuationDao(): ValuationDao
+  abstract fun recurringRuleDao(): RecurringRuleDao
 
   companion object {
     const val DATABASE_NAME = "obsidian_vault.db"
+
+    val MIGRATION_3_4 = object : Migration(3, 4) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE transactions ADD COLUMN recurringRuleId INTEGER")
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS recurring_rules (
+            id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+            title TEXT NOT NULL,
+            amountPaise INTEGER NOT NULL,
+            subCategoryId INTEGER NOT NULL,
+            fromAccountId INTEGER,
+            toAccountId INTEGER,
+            personId INTEGER NOT NULL,
+            important INTEGER NOT NULL,
+            note TEXT NOT NULL,
+            frequency TEXT NOT NULL,
+            nextDueTimestamp INTEGER NOT NULL,
+            lastRunTimestamp INTEGER,
+            isActive INTEGER NOT NULL
+          )
+          """.trimIndent(),
+        )
+      }
+    }
 
     @Volatile
     private var INSTANCE: ObsidianDatabase? = null
@@ -51,6 +79,7 @@ abstract class ObsidianDatabase : RoomDatabase() {
 
     private fun buildDatabase(appContext: Context): ObsidianDatabase {
       return Room.databaseBuilder(appContext, ObsidianDatabase::class.java, DATABASE_NAME)
+        .addMigrations(MIGRATION_3_4)
         .fallbackToDestructiveMigration(dropAllTables = true)
         .addCallback(object : Callback() {
           override fun onCreate(db: SupportSQLiteDatabase) {
@@ -64,6 +93,7 @@ abstract class ObsidianDatabase : RoomDatabase() {
     fun resetToDefaults(db: SupportSQLiteDatabase) {
       db.beginTransaction()
       try {
+        db.execSQL("DELETE FROM recurring_rules")
         db.execSQL("DELETE FROM valuations")
         db.execSQL("DELETE FROM transactions")
         db.execSQL("DELETE FROM sub_categories")

@@ -36,9 +36,9 @@ private val VaultDarkColorScheme = darkColorScheme(
   surfaceContainerLow = VaultSurface,
   surfaceContainer = VaultSurfaceElevated,
   surfaceContainerHigh = VaultCard,
-  surfaceContainerHighest = Color(0xFF2C2C36),
+  surfaceContainerHighest = Color(0xFF1A1A22),
   outline = VaultBorder,
-  outlineVariant = Color(0xFF2A2A34),
+  outlineVariant = Color(0xFF191921),
 )
 
 private val VaultLightColorScheme = lightColorScheme(

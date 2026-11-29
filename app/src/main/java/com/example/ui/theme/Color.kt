@@ -2,14 +2,14 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// High-Contrast Obsidian Dark palette aligned with reference aesthetic
-val ObsidianBg = Color(0xFF121216)
-val VaultSurface = Color(0xFF1B1B21)
-val VaultSurfaceElevated = Color(0xFF23232B)
-val VaultCard = Color(0xFF22222A)
-val VaultFieldBg = Color(0xFF16161B)
-val VaultBorder = Color(0xFF363642)
-val VaultTrack = Color(0xFF33333E)
+// Super-Black AMOLED Dark palette
+val ObsidianBg = Color(0xFF000000)
+val VaultSurface = Color(0xFF09090C)
+val VaultSurfaceElevated = Color(0xFF14141A)
+val VaultCard = Color(0xFF101015)
+val VaultFieldBg = Color(0xFF040406)
+val VaultBorder = Color(0xFF24242E)
+val VaultTrack = Color(0xFF1E1E26)
 
 // Primary Violet Accent (Reference High Dark) + Mint Positive Accent
 val VioletAccent = Color(0xFF7852D9)
@@ -56,3 +56,17 @@ val ChartSlicePalette = listOf(
 )
 
 val ChartOtherSlice = Color(0xFF7A7A7A)
+
+// Semantic category colors requested across charts & ledger UI
+val IncomeGreen = ElectricMint
+val ExpenseRed = CoralCrimson
+val LoanBlue = CoolSapphire
+val InvestmentYellow = Color(0xFFFACC15)
+
+fun categoryTypeColor(type: com.example.data.local.CategoryType?): Color? = when (type) {
+  com.example.data.local.CategoryType.INCOME -> IncomeGreen
+  com.example.data.local.CategoryType.EXPENSE -> ExpenseRed
+  com.example.data.local.CategoryType.LOAN -> LoanBlue
+  com.example.data.local.CategoryType.INVESTMENT -> InvestmentYellow
+  com.example.data.local.CategoryType.TRANSFER, null -> null
+}

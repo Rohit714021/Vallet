@@ -42,8 +42,11 @@ import com.example.data.local.NeedWantType
 import com.example.data.local.PersonEntity
 import com.example.data.local.SubCategoryEntity
 import com.example.data.prefs.CurrencyFormatter
+import com.example.domain.CsvImportPreview
 import com.example.ui.components.EmojiPickerGrid
 import com.example.ui.theme.CoralCrimson
+import com.example.ui.theme.ElectricMint
+import com.example.ui.theme.WarmAmber
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -470,7 +473,7 @@ fun SubCategoryEditorDialog(
       val valid = name.isNotBlank() && budgetPaise != null && budgetPaise >= 0L && openInvPaise != null && openInvPaise >= 0L
       Button(
         onClick = {
-          if (valid && budgetPaise != null && openInvPaise != null) {
+          if (budgetPaise != null && openInvPaise != null) {
             onSave(
               SubCategoryEntity(
                 id = existing?.id ?: 0L,
@@ -552,7 +555,7 @@ fun TargetsEditorDialog(
       val e = emergency.toIntOrNull()
       val ok = s != null && s in 0..100 && w != null && w in 0..100 && e != null && e >= 0
       Button(
-        onClick = { if (ok && s != null && w != null && e != null) onSave(s, w, e) },
+        onClick = { if (s != null && w != null && e != null) onSave(s, w, e) },
         enabled = ok,
       ) { Text("Save") }
     },
@@ -560,9 +563,60 @@ fun TargetsEditorDialog(
   )
 }
 
+enum class BackupMode {
+  UPDATE_SAVED,
+  UPDATE_PICK_FILE,
+  REPLACE_NEW,
+}
+
+@Composable
+fun BackupModeDialog(
+  lastBackupFileName: String,
+  hasSavedBackupUri: Boolean,
+  onDismiss: () -> Unit,
+  onSelectMode: (BackupMode) -> Unit,
+) {
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Update or replace backup?") },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+          text = "Update an existing encrypted .enc backup file in Drive/Storage, or save a new replacement backup file.",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (hasSavedBackupUri && lastBackupFileName.isNotBlank()) {
+          Button(
+            onClick = { onSelectMode(BackupMode.UPDATE_SAVED) },
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Text("Update $lastBackupFileName")
+          }
+        }
+        androidx.compose.material3.OutlinedButton(
+          onClick = { onSelectMode(BackupMode.UPDATE_PICK_FILE) },
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Text("Update existing backup file…")
+        }
+        androidx.compose.material3.OutlinedButton(
+          onClick = { onSelectMode(BackupMode.REPLACE_NEW) },
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Text("Replace with new backup file")
+        }
+      }
+    },
+    confirmButton = {},
+    dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+  )
+}
+
 @Composable
 fun PassphraseDialog(
   isRestore: Boolean,
+  confirmLabel: String? = null,
   onDismiss: () -> Unit,
   onConfirm: (String) -> Unit,
 ) {
@@ -577,7 +631,7 @@ fun PassphraseDialog(
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
           text = if (isRestore) {
-            "Enter the passphrase used when creating your .enc backup."
+            "Enter the passphrase used when creating your .enc backup. Restoring will replace current local data."
           } else {
             "Your local database is encrypted with AES-256-GCM before saving to Google Drive or Storage."
           },
@@ -606,7 +660,7 @@ fun PassphraseDialog(
     },
     confirmButton = {
       Button(onClick = { onConfirm(pass1) }, enabled = valid) {
-        Text(if (isRestore) "Choose Backup File" else "Save to Drive / File")
+        Text(confirmLabel ?: if (isRestore) "Choose Backup File" else "Save to Drive / File")
       }
     },
     dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
@@ -637,5 +691,89 @@ fun PinSetupDialog(
       Button(onClick = { onSave(pin) }, enabled = pin.length >= 4) { Text("Save PIN") }
     },
     dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+  )
+}
+
+@Composable
+fun CsvImportPreviewDialog(
+  preview: CsvImportPreview,
+  onDismiss: () -> Unit,
+  onConfirmImport: (skipDuplicates: Boolean) -> Unit,
+) {
+  var skipDuplicates by remember(preview) { mutableStateOf(true) }
+  val importCount = if (skipDuplicates) preview.newCount else preview.totalValidCount
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Import CSV Transactions") },
+    text = {
+      Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Text(
+          text = "File: ${preview.fileName}",
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+          text = "${preview.totalValidCount} valid ${if (preview.totalValidCount == 1) "entry" else "entries"} parsed across ${preview.totalDataRows} rows.",
+          style = MaterialTheme.typography.bodyMedium,
+          color = ElectricMint,
+        )
+        if (preview.duplicateCount > 0) {
+          Row(
+            modifier = Modifier.fillMaxWidth().clickable { skipDuplicates = !skipDuplicates },
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Checkbox(checked = skipDuplicates, onCheckedChange = { skipDuplicates = it })
+            Text(
+              text = "Skip ${preview.duplicateCount} matching duplicate(s)",
+              style = MaterialTheme.typography.bodySmall,
+            )
+          }
+        }
+        val autoCreated = buildList {
+          if (preview.newAccountNames.isNotEmpty()) {
+            add("Accounts: ${preview.newAccountNames.joinToString(", ")}")
+          }
+          if (preview.newPeopleNames.isNotEmpty()) {
+            add("People: ${preview.newPeopleNames.joinToString(", ")}")
+          }
+          if (preview.newCategorySpecs.isNotEmpty()) {
+            add("Categories: ${preview.newCategorySpecs.joinToString(", ") { "${it.first} (${it.second.label})" }}")
+          }
+          if (preview.newSubCategoryLabels.isNotEmpty()) {
+            add("Sub-categories: ${preview.newSubCategoryLabels.take(6).joinToString(", ")}${if (preview.newSubCategoryLabels.size > 6) "…" else ""}")
+          }
+        }
+        if (autoCreated.isNotEmpty()) {
+          Text(
+            text = "New items that will be added automatically:\n" + autoCreated.joinToString("\n"),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        if (preview.rowErrors.isNotEmpty()) {
+          Text(
+            text = "${preview.rowErrors.size} row(s) skipped due to formatting issues:\n" +
+              preview.rowErrors.take(3).joinToString("\n"),
+            style = MaterialTheme.typography.bodySmall,
+            color = WarmAmber,
+          )
+        }
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = { onConfirmImport(skipDuplicates) },
+        enabled = importCount > 0,
+      ) {
+        Text("Import $importCount ${if (importCount == 1) "entry" else "entries"}")
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) { Text("Cancel") }
+    },
   )
 }

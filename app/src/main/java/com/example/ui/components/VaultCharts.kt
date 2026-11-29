@@ -1,7 +1,12 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,8 +22,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,18 +36,25 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.prefs.CurrencyFormatter
 import com.example.data.prefs.VaultCurrency
+import com.example.domain.BudgetSpendingTrendPoint
 import com.example.ui.theme.ChartOtherSlice
 import com.example.ui.theme.ChartSlicePalette
+import com.example.ui.theme.CoolSapphire
+import com.example.ui.theme.ElectricMint
+import com.example.ui.theme.ExpenseRed
 import kotlin.math.atan2
 import kotlin.math.roundToLong
 import kotlin.math.sqrt
@@ -48,14 +62,15 @@ import kotlin.math.sqrt
 data class DonutSliceItem(
   val name: String,
   val valuePaise: Long,
+  val color: Color? = null,
 )
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TrackerDonutChart(
   items: List<DonutSliceItem>,
   currency: VaultCurrency,
   modifier: Modifier = Modifier,
+  centerLabel: String = "Total",
 ) {
   val sorted = remember(items) {
     items.filter { it.valuePaise > 0L }.sortedByDescending { it.valuePaise }
@@ -73,18 +88,29 @@ fun TrackerDonutChart(
   val slices = remember(sorted) {
     if (sorted.size > 6) {
       val top5 = sorted.take(5).mapIndexed { idx, item ->
-        Triple(item.name, item.valuePaise, ChartSlicePalette[idx % ChartSlicePalette.size])
+        Triple(item.name, item.valuePaise, item.color ?: ChartSlicePalette[idx % ChartSlicePalette.size])
       }
       val otherSum = sorted.drop(5).sumOf { it.valuePaise }
       top5 + Triple("Other (${sorted.size - 5})", otherSum, ChartOtherSlice)
     } else {
       sorted.mapIndexed { idx, item ->
-        Triple(item.name, item.valuePaise, ChartSlicePalette[idx % ChartSlicePalette.size])
+        Triple(item.name, item.valuePaise, item.color ?: ChartSlicePalette[idx % ChartSlicePalette.size])
       }
     }
   }
 
-  var tappedInfo by remember(slices) { mutableStateOf<String?>(null) }
+  var selectedIndex by remember(slices) { mutableStateOf<Int?>(null) }
+  var animateIn by remember(slices) { mutableStateOf(false) }
+  LaunchedEffect(slices) {
+    animateIn = true
+  }
+  val sweepProgress by animateFloatAsState(
+    targetValue = if (animateIn) 1f else 0f,
+    animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+    label = "donut_sweep",
+  )
+
+  val activeSlice = selectedIndex?.let { slices.getOrNull(it) }
 
   Column(modifier = modifier.fillMaxWidth()) {
     Row(
@@ -94,7 +120,7 @@ fun TrackerDonutChart(
     ) {
       Box(
         modifier = Modifier
-          .size(124.dp)
+          .size(134.dp)
           .pointerInput(slices, total) {
             detectTapGestures { offset ->
               val cx = size.width / 2f
@@ -102,19 +128,18 @@ fun TrackerDonutChart(
               val dx = offset.x - cx
               val dy = offset.y - cy
               val dist = sqrt(dx * dx + dy * dy)
-              if (dist < size.width * 0.18f || dist > size.width * 0.5f) {
-                tappedInfo = null
+              if (dist < size.width * 0.22f || dist > size.width * 0.5f) {
+                selectedIndex = null
                 return@detectTapGestures
               }
               var angleDeg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())) + 90.0
               if (angleDeg < 0) angleDeg += 360.0
               var acc = 0.0
-              for ((name, value, _) in slices) {
+              slices.forEachIndexed { idx, (_, value, _) ->
                 val sweep = (value.toDouble() / total.toDouble()) * 360.0
                 if (angleDeg in acc..(acc + sweep)) {
-                  val pct = ((value * 100.0) / total).roundToLong()
-                  tappedInfo = "$name: ${CurrencyFormatter.formatPaise(value, currency)} ($pct%)"
-                  break
+                  selectedIndex = if (selectedIndex == idx) null else idx
+                  return@detectTapGestures
                 }
                 acc += sweep
               }
@@ -122,24 +147,63 @@ fun TrackerDonutChart(
           },
         contentAlignment = Alignment.Center,
       ) {
-        Canvas(modifier = Modifier.size(116.dp)) {
-          val strokeWidth = 22.dp.toPx()
-          val inset = strokeWidth / 2f
-          val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
+        Canvas(modifier = Modifier.size(124.dp)) {
+          val baseStroke = 20.dp.toPx()
+          val activeStroke = 25.dp.toPx()
           var startAngle = -90f
           val gap = if (slices.size > 1) 2.5f else 0f
-          slices.forEach { (_, value, color) ->
-            val sweep = (value.toFloat() / total.toFloat()) * 360f
+          slices.forEachIndexed { idx, (_, value, color) ->
+            val isSelected = selectedIndex == idx
+            val dimmed = selectedIndex != null && !isSelected
+            val strokeWidth = if (isSelected) activeStroke else baseStroke
+            val inset = activeStroke / 2f
+            val arcSize = Size(size.width - activeStroke, size.height - activeStroke)
+            val rawSweep = (value.toFloat() / total.toFloat()) * 360f * sweepProgress
             drawArc(
-              color = color,
+              color = if (dimmed) color.copy(alpha = 0.35f) else color,
               startAngle = startAngle,
-              sweepAngle = (sweep - gap).coerceAtLeast(1f),
+              sweepAngle = (rawSweep - gap).coerceAtLeast(1f),
               useCenter = false,
               topLeft = Offset(inset, inset),
               size = arcSize,
               style = Stroke(width = strokeWidth, cap = StrokeCap.Butt),
             )
-            startAngle += sweep
+            startAngle += (value.toFloat() / total.toFloat()) * 360f
+          }
+        }
+
+        Column(
+          modifier = Modifier.width(72.dp),
+          horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+          if (activeSlice != null) {
+            val pct = ((activeSlice.second * 100.0) / total).roundToLong()
+            Text(
+              text = "$pct%",
+              style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+              color = activeSlice.third,
+            )
+            Text(
+              text = activeSlice.first,
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              textAlign = TextAlign.Center,
+            )
+          } else {
+            Text(
+              text = centerLabel,
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+            )
+            Text(
+              text = CurrencyFormatter.formatCompactPaise(total, currency),
+              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+              color = MaterialTheme.colorScheme.onSurface,
+              maxLines = 1,
+            )
           }
         }
       }
@@ -148,10 +212,18 @@ fun TrackerDonutChart(
         modifier = Modifier.weight(1f),
         verticalArrangement = Arrangement.spacedBy(4.dp),
       ) {
-        slices.forEach { (name, value, color) ->
+        slices.forEachIndexed { idx, (name, value, color) ->
           val pct = ((value * 100.0) / total).roundToLong()
+          val isSelected = selectedIndex == idx
           Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(6.dp))
+              .background(
+                if (isSelected) color.copy(alpha = 0.14f) else Color.Transparent,
+              )
+              .clickable { selectedIndex = if (isSelected) null else idx }
+              .padding(horizontal = 4.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Box(
@@ -163,7 +235,9 @@ fun TrackerDonutChart(
             Spacer(Modifier.width(6.dp))
             Text(
               text = name,
-              style = MaterialTheme.typography.bodySmall,
+              style = MaterialTheme.typography.bodySmall.copy(
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+              ),
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
               modifier = Modifier.weight(1f),
@@ -173,7 +247,7 @@ fun TrackerDonutChart(
               text = CurrencyFormatter.formatPaise(value, currency),
               style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
             Text(
               text = "$pct%",
               style = MaterialTheme.typography.bodySmall,
@@ -184,13 +258,45 @@ fun TrackerDonutChart(
       }
     }
 
-    if (tappedInfo != null) {
-      Spacer(Modifier.height(6.dp))
-      Text(
-        text = tappedInfo!!,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.primary,
-      )
+    if (activeSlice != null) {
+      val pct = ((activeSlice.second * 100.0) / total).roundToLong()
+      Spacer(Modifier.height(8.dp))
+      Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, activeSlice.third.copy(alpha = 0.55f)),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f),
+          ) {
+            Box(
+              modifier = Modifier
+                .size(9.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(activeSlice.third),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+              text = activeSlice.first,
+              style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+          Text(
+            text = "${CurrencyFormatter.formatPaise(activeSlice.second, currency)} ($pct%)",
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+            color = activeSlice.third,
+          )
+        }
+      }
     }
   }
 }
@@ -212,10 +318,11 @@ fun TrackerGroupedBarChart(
     series.flatMap { it.valuesPaise }.maxOrNull()?.coerceAtLeast(1L) ?: 1L
   }
   val lineColor = MaterialTheme.colorScheme.outline
+  var selectedMonthIdx by remember(labels, series) { mutableStateOf<Int?>(null) }
 
   Column(modifier = modifier.fillMaxWidth()) {
     Text(
-      text = "max ${CurrencyFormatter.formatCompactPaise(maxVal, currency)}",
+      text = "max ${CurrencyFormatter.formatCompactPaise(maxVal, currency)} · tap a month for details",
       style = MaterialTheme.typography.labelSmall,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -223,7 +330,14 @@ fun TrackerGroupedBarChart(
     Canvas(
       modifier = Modifier
         .fillMaxWidth()
-        .height(140.dp),
+        .height(140.dp)
+        .pointerInput(labels.size) {
+          detectTapGestures { offset ->
+            val count = labels.size.coerceAtLeast(1)
+            val idx = ((offset.x / size.width) * count).toInt().coerceIn(0, count - 1)
+            selectedMonthIdx = if (selectedMonthIdx == idx) null else idx
+          }
+        },
     ) {
       val slotCount = labels.size.coerceAtLeast(1)
       val slotWidth = size.width / slotCount
@@ -240,6 +354,7 @@ fun TrackerGroupedBarChart(
       )
 
       labels.indices.forEach { idx ->
+        val isDimmed = selectedMonthIdx != null && selectedMonthIdx != idx
         val groupWidth = series.size * barWidth + (series.size - 1).coerceAtLeast(0) * gap
         val startX = idx * slotWidth + (slotWidth - groupWidth) / 2f
         series.forEachIndexed { sIdx, s ->
@@ -248,7 +363,7 @@ fun TrackerGroupedBarChart(
             val h = (value.toFloat() / maxVal.toFloat()) * chartHeight
             val x = startX + sIdx * (barWidth + gap)
             drawRoundRect(
-              color = s.color,
+              color = if (isDimmed) s.color.copy(alpha = 0.35f) else s.color,
               topLeft = Offset(x, baseLineY - h),
               size = Size(barWidth, h),
               cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
@@ -262,17 +377,24 @@ fun TrackerGroupedBarChart(
       modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.SpaceAround,
     ) {
-      labels.forEach { label ->
+      labels.forEachIndexed { idx, label ->
+        val isSel = selectedMonthIdx == idx
         Text(
           text = label,
-          style = MaterialTheme.typography.labelSmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = MaterialTheme.typography.labelSmall.copy(
+            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
+          ),
+          color = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
     }
 
     Spacer(Modifier.height(8.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    @OptIn(ExperimentalLayoutApi::class)
+    FlowRow(
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
       series.forEach { s ->
         Row(verticalAlignment = Alignment.CenterVertically) {
           Box(
@@ -284,6 +406,28 @@ fun TrackerGroupedBarChart(
           Spacer(Modifier.width(5.dp))
           Text(s.name, style = MaterialTheme.typography.bodySmall)
         }
+      }
+    }
+
+    val selIdx = selectedMonthIdx
+    if (selIdx != null && selIdx in labels.indices) {
+      Spacer(Modifier.height(8.dp))
+      Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        val summary = series.joinToString(" · ") { s ->
+          val v = s.valuesPaise.getOrElse(selIdx) { 0L }
+          "${s.name}: ${CurrencyFormatter.formatPaise(v, currency)}"
+        }
+        Text(
+          text = "${labels[selIdx]} — $summary",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurface,
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+        )
       }
     }
   }
@@ -356,6 +500,238 @@ fun TrackerNetWorthLineChart(
           text = label,
           style = MaterialTheme.typography.labelSmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+fun TrackerSpendingTrendLineChart(
+  points: List<BudgetSpendingTrendPoint>,
+  currency: VaultCurrency,
+  modifier: Modifier = Modifier,
+) {
+  if (points.isEmpty()) return
+
+  val maxVal = remember(points) {
+    points.maxOfOrNull { maxOf(it.plannedBudgetPaise, it.spentPaise) }?.coerceAtLeast(1L) ?: 1L
+  }
+  val hasBudget = remember(points) { points.any { it.plannedBudgetPaise > 0L } }
+  val hasSpending = remember(points) { points.any { it.spentPaise > 0L } }
+
+  var selectedIdx by remember(points) { mutableStateOf<Int?>(null) }
+  val lineColor = MaterialTheme.colorScheme.outline
+  val spentColor = ExpenseRed
+  val budgetColor = CoolSapphire
+  val cardColor = MaterialTheme.colorScheme.surface
+
+  val labelIndices = remember(points) {
+    if (points.size <= 7) {
+      points.indices.toList()
+    } else {
+      val step = ((points.size - 1) / 5.0).coerceAtLeast(1.0)
+      val picked = (0..5).map { (it * step).roundToLong().toInt().coerceIn(0, points.lastIndex) }.distinct()
+      if (picked.lastOrNull() == points.lastIndex) picked else (picked + points.lastIndex).distinct()
+    }
+  }
+
+  Column(modifier = modifier.fillMaxWidth()) {
+    Text(
+      text = if (hasSpending || hasBudget) {
+        "max ${CurrencyFormatter.formatCompactPaise(maxVal, currency)} · tap any point to inspect"
+      } else {
+        "No spending recorded in this range yet."
+      },
+      style = MaterialTheme.typography.labelSmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(6.dp))
+
+    Canvas(
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(156.dp)
+        .pointerInput(points.size) {
+          detectTapGestures { offset ->
+            val padX = 14.dp.toPx()
+            val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
+            val norm = ((offset.x - padX) / usableW).coerceIn(0f, 1f)
+            val idx = if (points.size <= 1) 0 else (norm * (points.size - 1)).roundToLong().toInt().coerceIn(0, points.lastIndex)
+            selectedIdx = if (selectedIdx == idx) null else idx
+          }
+        },
+    ) {
+      val padX = 14.dp.toPx()
+      val topPad = 10.dp.toPx()
+      val bottomPad = 10.dp.toPx()
+      val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
+      val usableH = (size.height - topPad - bottomPad).coerceAtLeast(1f)
+
+      fun xAt(i: Int): Float = if (points.size <= 1) padX + usableW / 2f else padX + i * usableW / (points.size - 1)
+      fun yAt(v: Long): Float = topPad + (1f - (v.coerceAtLeast(0L).toFloat() / maxVal.toFloat())) * usableH
+
+      // Horizontal reference lines (0%, 50%, 100%)
+      val gridDash = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
+      listOf(0L, maxVal / 2L, maxVal).forEachIndexed { idx, v ->
+        val y = yAt(v)
+        drawLine(
+          color = lineColor.copy(alpha = if (idx == 0) 0.9f else 0.45f),
+          start = Offset(padX, y),
+          end = Offset(size.width - padX, y),
+          strokeWidth = 1.dp.toPx(),
+          pathEffect = if (idx == 0) null else gridDash,
+        )
+      }
+
+      // Vertical highlight if a point is selected
+      selectedIdx?.let { idx ->
+        val x = xAt(idx)
+        drawLine(
+          color = lineColor,
+          start = Offset(x, topPad),
+          end = Offset(x, topPad + usableH),
+          strokeWidth = 1.dp.toPx(),
+        )
+      }
+
+      // Shaded area under Actual Spending curve
+      if (points.size >= 2) {
+        val fillPath = Path().apply {
+          moveTo(xAt(0), yAt(0L))
+          points.forEachIndexed { idx, p -> lineTo(xAt(idx), yAt(p.spentPaise)) }
+          lineTo(xAt(points.lastIndex), yAt(0L))
+          close()
+        }
+        drawPath(
+          path = fillPath,
+          brush = Brush.verticalGradient(
+            colors = listOf(spentColor.copy(alpha = 0.24f), spentColor.copy(alpha = 0.02f)),
+            startY = topPad,
+            endY = topPad + usableH,
+          ),
+        )
+      }
+
+      // Planned budget dashed line
+      if (hasBudget) {
+        val budgetPath = Path()
+        points.forEachIndexed { idx, p ->
+          val pt = Offset(xAt(idx), yAt(p.plannedBudgetPaise))
+          if (idx == 0) budgetPath.moveTo(pt.x, pt.y) else budgetPath.lineTo(pt.x, pt.y)
+        }
+        drawPath(
+          path = budgetPath,
+          color = budgetColor,
+          style = Stroke(
+            width = 2.dp.toPx(),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f),
+            cap = StrokeCap.Round,
+          ),
+        )
+      }
+
+      // Actual spending solid line
+      val spentPath = Path()
+      points.forEachIndexed { idx, p ->
+        val pt = Offset(xAt(idx), yAt(p.spentPaise))
+        if (idx == 0) spentPath.moveTo(pt.x, pt.y) else spentPath.lineTo(pt.x, pt.y)
+      }
+      drawPath(
+        path = spentPath,
+        color = spentColor,
+        style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round),
+      )
+
+      // Data point markers
+      points.forEachIndexed { idx, p ->
+        val isSel = selectedIdx == idx
+        if (hasBudget) {
+          val bPt = Offset(xAt(idx), yAt(p.plannedBudgetPaise))
+          drawCircle(color = cardColor, radius = if (isSel) 5.dp.toPx() else 3.5.dp.toPx(), center = bPt)
+          drawCircle(color = budgetColor, radius = if (isSel) 3.5.dp.toPx() else 2.2.dp.toPx(), center = bPt)
+        }
+        val sPt = Offset(xAt(idx), yAt(p.spentPaise))
+        drawCircle(color = cardColor, radius = if (isSel) 6.5.dp.toPx() else 4.5.dp.toPx(), center = sPt)
+        drawCircle(color = spentColor, radius = if (isSel) 4.5.dp.toPx() else 3.dp.toPx(), center = sPt)
+      }
+    }
+
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      labelIndices.forEach { idx ->
+        val isSel = selectedIdx == idx
+        Text(
+          text = points[idx].label,
+          style = MaterialTheme.typography.labelSmall.copy(
+            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
+          ),
+          color = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+    }
+
+    Spacer(Modifier.height(8.dp))
+    Row(
+      horizontalArrangement = Arrangement.spacedBy(14.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+          modifier = Modifier
+            .size(10.dp)
+            .clip(RoundedCornerShape(3.dp))
+            .background(spentColor),
+        )
+        Spacer(Modifier.width(5.dp))
+        Text("Actual spending", style = MaterialTheme.typography.bodySmall)
+      }
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+          modifier = Modifier
+            .size(10.dp)
+            .clip(RoundedCornerShape(3.dp))
+            .background(budgetColor),
+        )
+        Spacer(Modifier.width(5.dp))
+        Text("Planned budget", style = MaterialTheme.typography.bodySmall)
+      }
+    }
+
+    val sel = selectedIdx?.let { points.getOrNull(it) }
+    if (sel != null) {
+      val prev = selectedIdx?.let { if (it > 0) points[it - 1] else null }
+      val momDelta = if (prev != null && prev.spentPaise > 0L) {
+        val pct = (((sel.spentPaise - prev.spentPaise) * 100.0) / prev.spentPaise).roundToLong()
+        if (pct >= 0L) " · +$pct% vs ${prev.label}" else " · $pct% vs ${prev.label}"
+      } else ""
+      val diff = sel.plannedBudgetPaise - sel.spentPaise
+      val status = when {
+        sel.plannedBudgetPaise <= 0L -> ""
+        diff < 0L -> " · Over by ${CurrencyFormatter.formatPaise(-diff, currency)}"
+        else -> " · Under by ${CurrencyFormatter.formatPaise(diff, currency)}"
+      }
+      Spacer(Modifier.height(8.dp))
+      Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(
+          1.dp,
+          if (sel.plannedBudgetPaise > 0L && sel.spentPaise > sel.plannedBudgetPaise) {
+            spentColor.copy(alpha = 0.55f)
+          } else {
+            ElectricMint.copy(alpha = 0.4f)
+          },
+        ),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Text(
+          text = "${sel.label} — Spent: ${CurrencyFormatter.formatPaise(sel.spentPaise, currency)} · Budget: ${CurrencyFormatter.formatPaise(sel.plannedBudgetPaise, currency)}$status$momDelta",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurface,
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
         )
       }
     }

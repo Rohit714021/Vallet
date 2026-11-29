@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,29 +10,38 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +49,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -49,11 +61,14 @@ import com.example.data.prefs.CurrencyFormatter
 import com.example.domain.LedgerEngine
 import com.example.ui.components.EmojiAvatar
 import com.example.ui.components.EmptyTrackerState
-import com.example.ui.theme.ElectricMint
+import com.example.ui.theme.WarmAmber
+import com.example.ui.theme.categoryTypeColor
 import com.example.ui.viewmodel.TrackerUiState
 import com.example.ui.viewmodel.TrackerViewModel
 import java.text.SimpleDateFormat
-import java.time.YearMonth
+import java.time.Instant
+import java.time.LocalTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
@@ -69,16 +84,16 @@ fun EntriesScreen(
   val snapshot = state.snapshot
   val filter = state.entriesFilter
 
-  val availableMonths = remember(snapshot.transactions) {
-    snapshot.transactions.map { LedgerEngine.yearMonthOf(it.timestamp) }
-      .distinct()
-      .sortedDescending()
-  }
-
   val filteredRows = remember(snapshot, filter) {
     val q = filter.query.trim().lowercase()
+    val zone = ZoneId.systemDefault()
+    val fromStartMillis = filter.fromDateMillis
+    val toEndMillis = filter.toDateMillis
     snapshot.transactions.filter { tx ->
-      if (filter.monthFilter != null && LedgerEngine.yearMonthOf(tx.timestamp) != filter.monthFilter) {
+      if (fromStartMillis != null && tx.timestamp < fromStartMillis) {
+        return@filter false
+      }
+      if (toEndMillis != null && tx.timestamp > toEndMillis) {
         return@filter false
       }
       if (filter.importantOnly && !tx.important) return@filter false
@@ -97,10 +112,10 @@ fun EntriesScreen(
   }
 
   val dateLabelFmt = remember { SimpleDateFormat("dd MMM yyyy, h:mm a", Locale.getDefault()) }
-  val monthFmt = remember { DateTimeFormatter.ofPattern("MMM yyyy", Locale.getDefault()) }
+  val rangeDateFmt = remember { SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()) }
 
-  var monthExpanded by remember { mutableStateOf(false) }
   var accountExpanded by remember { mutableStateOf(false) }
+  var pickingDateTarget by remember { mutableStateOf<String?>(null) } // "from" or "to"
 
   Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
@@ -120,50 +135,38 @@ fun EntriesScreen(
             focusedContainerColor = MaterialTheme.colorScheme.surface,
             unfocusedContainerColor = MaterialTheme.colorScheme.surface,
           ),
-          modifier = Modifier.fillMaxWidth(),
+          modifier = Modifier.fillMaxWidth().testTag("entries_search_input"),
         )
       }
 
       item {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          ExposedDropdownMenuBox(
-            expanded = monthExpanded,
-            onExpandedChange = { monthExpanded = !monthExpanded },
-            modifier = Modifier.weight(1f),
-          ) {
-            OutlinedTextField(
-              value = filter.monthFilter?.format(monthFmt) ?: "All months",
-              onValueChange = {},
-              readOnly = true,
-              singleLine = true,
-              trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = monthExpanded) },
-              shape = RoundedCornerShape(10.dp),
-              colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surface,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-              ),
-              modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
-            )
-            ExposedDropdownMenu(expanded = monthExpanded, onDismissRequest = { monthExpanded = false }) {
-              DropdownMenuItem(
-                text = { Text("All months") },
-                onClick = {
-                  vm.updateEntriesFilter { it.copy(monthFilter = null) }
-                  monthExpanded = false
-                },
-              )
-              availableMonths.forEach { ym ->
-                DropdownMenuItem(
-                  text = { Text(ym.format(monthFmt)) },
-                  onClick = {
-                    vm.updateEntriesFilter { it.copy(monthFilter = ym) }
-                    monthExpanded = false
-                  },
-                )
-              }
-            }
-          }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          DateRangeFilterButton(
+            label = "From date",
+            dateText = filter.fromDateMillis?.let { rangeDateFmt.format(Date(it)) },
+            onClick = { pickingDateTarget = "from" },
+            onClear = { vm.updateEntriesFilter { it.copy(fromDateMillis = null) } },
+            modifier = Modifier.weight(1f).testTag("entries_from_date"),
+          )
+          DateRangeFilterButton(
+            label = "To date",
+            dateText = filter.toDateMillis?.let { rangeDateFmt.format(Date(it)) },
+            onClick = { pickingDateTarget = "to" },
+            onClear = { vm.updateEntriesFilter { it.copy(toDateMillis = null) } },
+            modifier = Modifier.weight(1f).testTag("entries_to_date"),
+          )
+        }
+      }
 
+      item {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
           ExposedDropdownMenuBox(
             expanded = accountExpanded,
             onExpandedChange = { accountExpanded = !accountExpanded },
@@ -181,7 +184,9 @@ fun EntriesScreen(
                 focusedContainerColor = MaterialTheme.colorScheme.surface,
                 unfocusedContainerColor = MaterialTheme.colorScheme.surface,
               ),
-              modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+              modifier = Modifier
+                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                .fillMaxWidth(),
             )
             ExposedDropdownMenu(expanded = accountExpanded, onDismissRequest = { accountExpanded = false }) {
               DropdownMenuItem(
@@ -202,21 +207,38 @@ fun EntriesScreen(
               }
             }
           }
-        }
-      }
 
-      item {
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .clickable { vm.updateEntriesFilter { it.copy(importantOnly = !it.importantOnly) } },
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Checkbox(
-            checked = filter.importantOnly,
-            onCheckedChange = { checked -> vm.updateEntriesFilter { it.copy(importantOnly = checked) } },
-          )
-          Text("Important only", style = MaterialTheme.typography.bodyMedium)
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = if (filter.importantOnly) WarmAmber.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface,
+            border = BorderStroke(
+              1.dp,
+              if (filter.importantOnly) WarmAmber else MaterialTheme.colorScheme.outline,
+            ),
+            modifier = Modifier
+              .heightIn(min = 48.dp)
+              .clip(RoundedCornerShape(10.dp))
+              .clickable { vm.updateEntriesFilter { it.copy(importantOnly = !it.importantOnly) } }
+              .testTag("entries_starred_filter"),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+              Icon(
+                imageVector = if (filter.importantOnly) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                contentDescription = "Filter starred entries",
+                tint = if (filter.importantOnly) WarmAmber else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+              )
+              Text(
+                text = "Starred",
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (filter.importantOnly) WarmAmber else MaterialTheme.colorScheme.onSurface,
+              )
+            }
+          }
         }
       }
 
@@ -225,7 +247,7 @@ fun EntriesScreen(
           EmptyTrackerState(
             icon = Icons.AutoMirrored.Filled.ReceiptLong,
             title = "No entries match",
-            subtitle = "Tap + or switch to Add to record your first entry.",
+            subtitle = "Tap + at the bottom right to record an entry.",
           )
         }
       } else {
@@ -256,6 +278,7 @@ fun EntriesScreen(
                 val personName = snapshot.personMap[tx.personId]?.name ?: ""
                 val splits = SplitCodec.decode(tx.splitJson)
                 val splitTag = if (splits.isNotEmpty()) " · split ${splits.size}" else ""
+                val autoTag = if (tx.recurringRuleId != null) " · ↻ Auto" else ""
                 val title = (if (tx.important) "★ " else "") + tx.note.ifBlank { sub?.name ?: "Entry" }
 
                 Row(
@@ -282,16 +305,17 @@ fun EntriesScreen(
                       overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                      text = "${dateLabelFmt.format(Date(tx.timestamp))} · $personName$splitTag",
+                      text = "${dateLabelFmt.format(Date(tx.timestamp))} · $personName$splitTag$autoTag",
                       style = MaterialTheme.typography.labelSmall,
                       color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                   }
                   Spacer(Modifier.width(8.dp))
+                  val amountColor = categoryTypeColor(cat?.type) ?: MaterialTheme.colorScheme.onSurface
                   Text(
                     text = "$sign${CurrencyFormatter.formatPaise(tx.amountPaise, state.settings.currency)}",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = if (sign == "+") ElectricMint else MaterialTheme.colorScheme.onSurface,
+                    color = amountColor,
                   )
                 }
                 if (idx < filteredRows.lastIndex) {
@@ -301,6 +325,104 @@ fun EntriesScreen(
             }
           }
         }
+      }
+    }
+  }
+
+  pickingDateTarget?.let { target ->
+    val initial = if (target == "from") filter.fromDateMillis else filter.toDateMillis
+    val datePickerState = rememberDatePickerState(
+      initialSelectedDateMillis = initial ?: System.currentTimeMillis(),
+    )
+    DatePickerDialog(
+      onDismissRequest = { pickingDateTarget = null },
+      confirmButton = {
+        TextButton(onClick = {
+          datePickerState.selectedDateMillis?.let { pickedUtcMillis ->
+            val zone = ZoneId.systemDefault()
+            val localDate = Instant.ofEpochMilli(pickedUtcMillis).atZone(ZoneId.of("UTC")).toLocalDate()
+            val localMillis = if (target == "from") {
+              localDate.atStartOfDay(zone).toInstant().toEpochMilli()
+            } else {
+              localDate.atTime(23, 59, 59).atZone(zone).toInstant().toEpochMilli()
+            }
+            vm.updateEntriesFilter { cur ->
+              if (target == "from") cur.copy(fromDateMillis = localMillis)
+              else cur.copy(toDateMillis = localMillis)
+            }
+          }
+          pickingDateTarget = null
+        }) { Text("OK") }
+      },
+      dismissButton = {
+        TextButton(onClick = { pickingDateTarget = null }) { Text("Cancel") }
+      },
+    ) {
+      DatePicker(state = datePickerState)
+    }
+  }
+}
+
+@Composable
+private fun DateRangeFilterButton(
+  label: String,
+  dateText: String?,
+  onClick: () -> Unit,
+  onClear: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Surface(
+    shape = RoundedCornerShape(10.dp),
+    color = MaterialTheme.colorScheme.surface,
+    border = BorderStroke(
+      1.dp,
+      if (dateText != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+    ),
+    modifier = modifier
+      .heightIn(min = 48.dp)
+      .clip(RoundedCornerShape(10.dp))
+      .clickable(onClick = onClick),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = label,
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+          text = dateText ?: "Any",
+          style = MaterialTheme.typography.bodySmall.copy(
+            fontWeight = if (dateText != null) FontWeight.SemiBold else FontWeight.Normal,
+          ),
+          color = if (dateText != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+      if (dateText != null) {
+        IconButton(
+          onClick = onClear,
+          modifier = Modifier.size(36.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Default.Close,
+            contentDescription = "Clear $label",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(16.dp),
+          )
+        }
+      } else {
+        Icon(
+          imageVector = Icons.Default.CalendarMonth,
+          contentDescription = "Pick $label",
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.padding(end = 6.dp).size(18.dp),
+        )
       }
     }
   }

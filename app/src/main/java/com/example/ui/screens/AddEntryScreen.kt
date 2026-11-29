@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,7 +13,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -21,6 +24,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -38,6 +43,7 @@ import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -60,15 +66,19 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.CategoryType
 import com.example.data.local.LoanDirection
 import com.example.data.local.PersonEntity
+import com.example.data.local.RecurrenceFrequency
 import com.example.data.prefs.CurrencyFormatter
 import com.example.domain.BudgetAlertLevel
+import com.example.domain.BudgetEngine
 import com.example.domain.LedgerEngine
 import com.example.ui.components.BannerTone
 import com.example.ui.components.EmojiStrip
+import com.example.ui.components.EntryBudgetPanel
 import com.example.ui.components.SegmentedOption
 import com.example.ui.components.SegmentedToggle
 import com.example.ui.components.TrackerBanner
 import com.example.ui.theme.CoralCrimson
+import com.example.ui.theme.WarmAmber
 import com.example.ui.viewmodel.TrackerUiState
 import com.example.ui.viewmodel.TrackerViewModel
 import java.text.SimpleDateFormat
@@ -114,18 +124,41 @@ fun AddEntryScreen(
       LedgerEngine.effect(snapshot, draftTx)
     } else null
   }
+  val liveMetrics = remember(draft, snapshot, draftTx) {
+    val entryYm = LedgerEngine.yearMonthOf(draft.timestampMillis)
+    val fallbackPaise = CurrencyFormatter.parseToPaise(draft.amountInput) ?: 0L
+    BudgetEngine.computeEntryLiveMetrics(
+      snapshot = snapshot,
+      ym = entryYm,
+      selectedSubId = draft.subCategoryId,
+      draftTx = draftTx,
+      fallbackAmountPaise = fallbackPaise,
+      editingTxId = draft.editingId,
+    )
+  }
 
   Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-    LazyColumn(
-      modifier = Modifier.widthIn(max = 600.dp).fillMaxSize(),
-      contentPadding = PaddingValues(14.dp, 12.dp, 14.dp, 96.dp),
-      verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-      if (draft.editingId != null) {
-        item {
-          TrackerBanner(tone = BannerTone.INFO, body = "Editing a saved entry")
+    Column(modifier = Modifier.widthIn(max = 600.dp).fillMaxSize()) {
+      // 1/4 Screen: Live Monthly, Daily & Sub-Category Budget HUD
+      EntryBudgetPanel(
+        metrics = liveMetrics,
+        currency = state.settings.currency,
+        modifier = Modifier.weight(0.25f),
+      )
+
+      HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+      // 3/4 Screen: Log Entry Form
+      LazyColumn(
+        modifier = Modifier.weight(0.75f).fillMaxWidth(),
+        contentPadding = PaddingValues(14.dp, 10.dp, 14.dp, 96.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        if (draft.editingId != null) {
+          item {
+            TrackerBanner(tone = BannerTone.INFO, body = "Editing a saved entry")
+          }
         }
-      }
 
       // 1. Date & Time (current date by default)
       item {
@@ -163,18 +196,63 @@ fun AddEntryScreen(
         }
       }
 
-      // 2. Self transfer checkbox + account selector(s)
+      // 2. Self + Starred toggles side-by-side
       item {
         Row(
-          modifier = Modifier.fillMaxWidth().clickable { vm.toggleSelfTransfer(!draft.selfTransfer) },
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Checkbox(
-            checked = draft.selfTransfer,
-            onCheckedChange = vm::toggleSelfTransfer,
-            modifier = Modifier.testTag("self_transfer_checkbox"),
-          )
-          Text("Self transfer between accounts", style = MaterialTheme.typography.bodyMedium)
+          Row(
+            modifier = Modifier
+              .weight(1f)
+              .heightIn(min = 48.dp)
+              .clip(RoundedCornerShape(10.dp))
+              .clickable { vm.toggleSelfTransfer(!draft.selfTransfer) }
+              .padding(end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Checkbox(
+              checked = draft.selfTransfer,
+              onCheckedChange = vm::toggleSelfTransfer,
+              modifier = Modifier.testTag("self_transfer_checkbox"),
+            )
+            Text("Self", style = MaterialTheme.typography.bodyMedium)
+          }
+
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = if (draft.important) WarmAmber.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface,
+            border = BorderStroke(
+              1.dp,
+              if (draft.important) WarmAmber else MaterialTheme.colorScheme.outline,
+            ),
+            modifier = Modifier
+              .heightIn(min = 48.dp)
+              .clip(RoundedCornerShape(10.dp))
+              .clickable { vm.setImportant(!draft.important) }
+              .testTag("starred_checkbox"),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Icon(
+                imageVector = if (draft.important) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                contentDescription = if (draft.important) "Starred" else "Not starred",
+                tint = if (draft.important) WarmAmber else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+              )
+              Text(
+                text = "Starred",
+                style = MaterialTheme.typography.bodyMedium.copy(
+                  fontWeight = if (draft.important) FontWeight.SemiBold else FontWeight.Normal,
+                ),
+                color = if (draft.important) WarmAmber else MaterialTheme.colorScheme.onSurface,
+              )
+            }
+          }
         }
       }
 
@@ -271,20 +349,6 @@ fun AddEntryScreen(
             selectedSubId = draft.subCategoryId,
             onSelect = vm::selectSubCategory,
             modifier = Modifier.weight(1f),
-          )
-        }
-      }
-
-      // 4. Important transaction? ("No" by default)
-      item {
-        FieldLabel("Important transaction?") {
-          SegmentedToggle(
-            options = listOf(
-              SegmentedOption(false, "No"),
-              SegmentedOption(true, "Yes"),
-            ),
-            selected = draft.important,
-            onSelect = vm::setImportant,
           )
         }
       }
@@ -467,6 +531,39 @@ fun AddEntryScreen(
         }
       }
 
+      // Optional Recurring Schedule on new fixed entries (Expense, Income, Investment, Transfer)
+      if (draft.editingId == null && txType != CategoryType.LOAN && !draft.splitEnabled) {
+        item {
+          Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                  val next = if (draft.repeatFrequency == null) RecurrenceFrequency.MONTHLY else null
+                  vm.setRepeatFrequency(next)
+                },
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Checkbox(
+                checked = draft.repeatFrequency != null,
+                onCheckedChange = { checked ->
+                  vm.setRepeatFrequency(if (checked) RecurrenceFrequency.MONTHLY else null)
+                },
+                modifier = Modifier.testTag("repeat_checkbox"),
+              )
+              Text("Repeat automatically", style = MaterialTheme.typography.bodyMedium)
+            }
+            if (draft.repeatFrequency != null) {
+              SegmentedToggle(
+                options = RecurrenceFrequency.entries.map { SegmentedOption(it, it.label) },
+                selected = draft.repeatFrequency,
+                onSelect = vm::setRepeatFrequency,
+              )
+            }
+          }
+        }
+      }
+
       // Save / Update / Delete / Cancel buttons
       item {
         Row(
@@ -504,6 +601,7 @@ fun AddEntryScreen(
             )
           }
         }
+      }
       }
     }
   }

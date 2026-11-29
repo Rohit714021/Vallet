@@ -8,8 +8,10 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.security.MessageDigest
 
@@ -26,6 +28,7 @@ data class VaultSettingsState(
   val hasPinConfigured: Boolean = false,
   val lastBackupTimestamp: Long = 0L,
   val lastBackupFileName: String = "",
+  val lastBackupUri: String = "",
 )
 
 class VaultPreferences(private val context: Context) {
@@ -41,6 +44,8 @@ class VaultPreferences(private val context: Context) {
     val PIN_HASH = stringPreferencesKey("pin_hash")
     val LAST_BACKUP_TS = longPreferencesKey("last_backup_ts")
     val LAST_BACKUP_NAME = stringPreferencesKey("last_backup_name")
+    val LAST_BACKUP_URI = stringPreferencesKey("last_backup_uri")
+    val NOTIFIED_BUDGET_ALERTS = stringSetPreferencesKey("notified_budget_alerts")
   }
 
   val settingsFlow: Flow<VaultSettingsState> = context.vaultDataStore.data.map { prefs ->
@@ -55,7 +60,18 @@ class VaultPreferences(private val context: Context) {
       hasPinConfigured = !prefs[Keys.PIN_HASH].isNullOrBlank(),
       lastBackupTimestamp = prefs[Keys.LAST_BACKUP_TS] ?: 0L,
       lastBackupFileName = prefs[Keys.LAST_BACKUP_NAME] ?: "",
+      lastBackupUri = prefs[Keys.LAST_BACKUP_URI] ?: "",
     )
+  }
+
+  suspend fun getCurrentSettings(): VaultSettingsState = settingsFlow.first()
+
+  suspend fun getNotifiedBudgetAlerts(): Set<String> {
+    return context.vaultDataStore.data.map { it[Keys.NOTIFIED_BUDGET_ALERTS] ?: emptySet() }.first()
+  }
+
+  suspend fun setNotifiedBudgetAlerts(keys: Set<String>) {
+    context.vaultDataStore.edit { it[Keys.NOTIFIED_BUDGET_ALERTS] = keys }
   }
 
   suspend fun setCurrency(currency: VaultCurrency) {
@@ -100,10 +116,13 @@ class VaultPreferences(private val context: Context) {
       stored == hashPin(pin)
     }
 
-  suspend fun recordBackup(timestamp: Long, fileName: String) {
+  suspend fun recordBackup(timestamp: Long, fileName: String, uriString: String = "") {
     context.vaultDataStore.edit {
       it[Keys.LAST_BACKUP_TS] = timestamp
       it[Keys.LAST_BACKUP_NAME] = fileName
+      if (uriString.isNotBlank()) {
+        it[Keys.LAST_BACKUP_URI] = uriString
+      }
     }
   }
 

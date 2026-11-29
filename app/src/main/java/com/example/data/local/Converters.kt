@@ -32,6 +32,13 @@ class VaultConverters {
   @TypeConverter
   fun toLoanDirection(value: String?): LoanDirection? =
     value?.let { runCatching { LoanDirection.valueOf(it) }.getOrNull() }
+
+  @TypeConverter
+  fun fromRecurrenceFrequency(value: RecurrenceFrequency): String = value.name
+
+  @TypeConverter
+  fun toRecurrenceFrequency(value: String): RecurrenceFrequency =
+    runCatching { RecurrenceFrequency.valueOf(value) }.getOrDefault(RecurrenceFrequency.MONTHLY)
 }
 
 object SplitCodec {

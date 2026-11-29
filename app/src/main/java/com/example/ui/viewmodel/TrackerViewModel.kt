@@ -12,6 +12,8 @@ import com.example.data.local.CategoryType
 import com.example.data.local.LoanDirection
 import com.example.data.local.NeedWantType
 import com.example.data.local.PersonEntity
+import com.example.data.local.RecurrenceFrequency
+import com.example.data.local.RecurringRuleEntity
 import com.example.data.local.SplitCodec
 import com.example.data.local.SplitShare
 import com.example.data.local.SubCategoryEntity
@@ -22,10 +24,14 @@ import com.example.data.prefs.VaultPreferences
 import com.example.data.prefs.VaultSettingsState
 import com.example.data.local.VaultRepository
 import com.example.data.security.BackupResult
+import com.example.data.security.CsvImportPreviewResult
 import com.example.data.security.RestoreResult
 import com.example.domain.BudgetAlertLevel
 import com.example.domain.BudgetEngine
+import com.example.domain.CsvImportPreview
+import com.example.domain.DashboardTrendRange
 import com.example.domain.LedgerEngine
+import com.example.domain.RecurringScheduler
 import com.example.domain.VaultSnapshot
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -59,12 +65,14 @@ data class EntryDraft(
   val personId: Long? = null,
   val splitEnabled: Boolean = false,
   val shares: List<SplitShareDraft> = emptyList(),
+  val repeatFrequency: RecurrenceFrequency? = null,
   val initialized: Boolean = false,
 )
 
 data class EntriesFilterState(
   val query: String = "",
-  val monthFilter: YearMonth? = null,
+  val fromDateMillis: Long? = null,
+  val toDateMillis: Long? = null,
   val accountId: Long? = null,
   val importantOnly: Boolean = false,
 )
@@ -88,7 +96,9 @@ data class TrackerUiState(
   val draft: EntryDraft = EntryDraft(),
   val entriesFilter: EntriesFilterState = EntriesFilterState(),
   val dashboardMonth: YearMonth = YearMonth.now(),
+  val trendRange: DashboardTrendRange = DashboardTrendRange.SIX_MONTHS,
   val moneySubTab: MoneySubTab = MoneySubTab.ACCOUNTS,
+  val csvImportPreview: CsvImportPreview? = null,
   val toastMessage: String? = null,
 )
 
@@ -100,8 +110,14 @@ class TrackerViewModel(
   private val draftFlow = MutableStateFlow(EntryDraft())
   private val entriesFilterFlow = MutableStateFlow(EntriesFilterState())
   private val dashboardMonthFlow = MutableStateFlow(YearMonth.now())
+  private val trendRangeFlow = MutableStateFlow(DashboardTrendRange.SIX_MONTHS)
   private val moneySubTabFlow = MutableStateFlow(MoneySubTab.ACCOUNTS)
+  private val csvImportPreviewFlow = MutableStateFlow<CsvImportPreview?>(null)
   private val toastFlow = MutableStateFlow<String?>(null)
+
+  init {
+    processDueRecurringRules(silentIfZero = true)
+  }
 
   val uiState: StateFlow<TrackerUiState> = combine(
     repository.snapshotFlow,
@@ -109,7 +125,9 @@ class TrackerViewModel(
     draftFlow,
     entriesFilterFlow,
     dashboardMonthFlow,
+    trendRangeFlow,
     moneySubTabFlow,
+    csvImportPreviewFlow,
     toastFlow,
   ) { values ->
     val snapshot = values[0] as VaultSnapshot
@@ -117,8 +135,10 @@ class TrackerViewModel(
     val rawDraft = values[2] as EntryDraft
     val filter = values[3] as EntriesFilterState
     val month = values[4] as YearMonth
-    val moneyTab = values[5] as MoneySubTab
-    val toast = values[6] as String?
+    val range = values[5] as DashboardTrendRange
+    val moneyTab = values[6] as MoneySubTab
+    val csvPreview = values[7] as CsvImportPreview?
+    val toast = values[8] as String?
 
     val hydratedDraft = if (!rawDraft.initialized && snapshot.persons.isNotEmpty()) {
       freshDraft(snapshot, settings)
@@ -132,7 +152,9 @@ class TrackerViewModel(
       draft = hydratedDraft,
       entriesFilter = filter,
       dashboardMonth = month,
+      trendRange = range,
       moneySubTab = moneyTab,
+      csvImportPreview = csvPreview,
       toastMessage = toast,
     )
   }.stateIn(
@@ -144,7 +166,9 @@ class TrackerViewModel(
   private fun freshDraft(snapshot: VaultSnapshot, settings: VaultSettingsState): EntryDraft {
     val meId = snapshot.selfPerson?.id
     val liveAccounts = snapshot.accounts.filter { !it.archived }
-    val defaultAcc = liveAccounts.firstOrNull { it.id == settings.lastAccountId }
+    val sliceAcc = liveAccounts.firstOrNull { it.name.equals("Slice", ignoreCase = true) || it.name.contains("slice", ignoreCase = true) }
+    val defaultAcc = sliceAcc
+      ?: liveAccounts.firstOrNull { it.id == settings.lastAccountId }
       ?: liveAccounts.firstOrNull { it.ownerPersonId == meId }
       ?: liveAccounts.firstOrNull()
     return EntryDraft(
@@ -354,6 +378,10 @@ class TrackerViewModel(
     draftFlow.update { it.copy(personId = personId) }
   }
 
+  fun setRepeatFrequency(frequency: RecurrenceFrequency?) {
+    draftFlow.update { it.copy(repeatFrequency = frequency) }
+  }
+
   fun toggleSplit(enabled: Boolean) {
     val meId = uiState.value.snapshot.selfPerson?.id
     draftFlow.update { current ->
@@ -368,7 +396,7 @@ class TrackerViewModel(
             SplitShareDraft(personId = null, amountInput = "", manual = false),
           )
         }
-        redistributeShares(current.copy(splitEnabled = true, shares = baseShares))
+        redistributeShares(current.copy(splitEnabled = true, repeatFrequency = null, shares = baseShares))
       }
     }
   }
@@ -516,13 +544,41 @@ class TrackerViewModel(
     }
 
     val wasEditing = d.editingId != null
+    val repeatFreq = if (!wasEditing && catType != CategoryType.LOAN && !d.splitEnabled) d.repeatFrequency else null
     viewModelScope.launch {
-      repository.saveTransaction(tx)
+      val savedTxId = repository.saveTransaction(tx)
+      if (repeatFreq != null) {
+        val subName = state.snapshot.subCategoryMap[tx.subCategoryId]?.name ?: "Recurring"
+        val nextDue = RecurringScheduler.advanceTimestamp(tx.timestamp, repeatFreq)
+        val ruleId = repository.saveRecurringRule(
+          RecurringRuleEntity(
+            title = tx.note.ifBlank { subName },
+            amountPaise = tx.amountPaise,
+            subCategoryId = tx.subCategoryId,
+            fromAccountId = tx.fromAccountId,
+            toAccountId = tx.toAccountId,
+            personId = tx.personId,
+            important = tx.important,
+            note = tx.note,
+            frequency = repeatFreq,
+            nextDueTimestamp = nextDue,
+            lastRunTimestamp = tx.timestamp,
+            isActive = true,
+          ),
+        )
+        repository.saveTransaction(tx.copy(id = savedTxId, recurringRuleId = ruleId))
+        repository.processDueRecurringRules()
+      }
       val rememberAcc = tx.fromAccountId ?: tx.toAccountId
       if (rememberAcc != null) preferences.setLastAccountId(rememberAcc)
       val moneyText = CurrencyFormatter.formatPaise(tx.amountPaise, state.settings.currency)
       resetDraftToFresh()
-      showToast(if (wasEditing) "Entry updated" else "Saved $moneyText")
+      val msg = when {
+        wasEditing -> "Entry updated"
+        repeatFreq != null -> "Saved $moneyText · Repeats ${repeatFreq.label}"
+        else -> "Saved $moneyText"
+      }
+      showToast(msg)
       if (wasEditing) onSavedNavigateToEntries()
     }
   }
@@ -543,6 +599,10 @@ class TrackerViewModel(
 
   fun shiftDashboardMonth(delta: Long) {
     dashboardMonthFlow.update { it.plusMonths(delta) }
+  }
+
+  fun setTrendRange(range: DashboardTrendRange) {
+    trendRangeFlow.value = range
   }
 
   fun setMoneySubTab(tab: MoneySubTab) {
@@ -617,6 +677,58 @@ class TrackerViewModel(
     }
   }
 
+  fun processDueRecurringRules(silentIfZero: Boolean = true) {
+    viewModelScope.launch {
+      val count = repository.processDueRecurringRules()
+      if (count > 0) {
+        showToast("Auto-logged $count recurring ${if (count == 1) "entry" else "entries"}")
+      } else if (!silentIfZero) {
+        showToast("All recurring rules are up to date")
+      }
+    }
+  }
+
+  fun saveRecurringRule(rule: RecurringRuleEntity) {
+    viewModelScope.launch {
+      repository.saveRecurringRule(rule)
+      val autoLogged = if (rule.isActive) repository.processDueRecurringRules() else 0
+      val msg = if (autoLogged > 0) {
+        "Saved ${rule.title} · auto-logged $autoLogged ${if (autoLogged == 1) "entry" else "entries"}"
+      } else {
+        "Saved ${rule.title} (${rule.frequency.label})"
+      }
+      showToast(msg)
+    }
+  }
+
+  fun toggleRecurringRuleActive(rule: RecurringRuleEntity, active: Boolean) {
+    viewModelScope.launch {
+      val updated = rule.copy(isActive = active)
+      repository.saveRecurringRule(updated)
+      val autoLogged = if (active) repository.processDueRecurringRules() else 0
+      val msg = when {
+        !active -> "Paused ${rule.title}"
+        autoLogged > 0 -> "Resumed ${rule.title} · auto-logged $autoLogged"
+        else -> "Resumed ${rule.title}"
+      }
+      showToast(msg)
+    }
+  }
+
+  fun runRecurringRuleNow(rule: RecurringRuleEntity) {
+    viewModelScope.launch {
+      repository.runRecurringRuleNow(rule)
+      showToast("Logged ${rule.title}")
+    }
+  }
+
+  fun deleteRecurringRule(id: Long) {
+    viewModelScope.launch {
+      repository.deleteRecurringRule(id)
+      showToast("Removed recurring rule")
+    }
+  }
+
   fun setCurrency(currency: VaultCurrency) {
     viewModelScope.launch { preferences.setCurrency(currency) }
   }
@@ -654,7 +766,7 @@ class TrackerViewModel(
     viewModelScope.launch {
       when (val res = repository.exportEncryptedBackup(uri, passphrase)) {
         is BackupResult.Success -> {
-          preferences.recordBackup(System.currentTimeMillis(), res.fileName)
+          preferences.recordBackup(System.currentTimeMillis(), res.fileName, uri.toString())
           showToast("Saved encrypted backup: ${res.fileName}")
         }
         is BackupResult.Failure -> showToast(res.message)
@@ -677,10 +789,55 @@ class TrackerViewModel(
   fun exportCsv(uri: Uri) {
     viewModelScope.launch {
       when (val res = repository.exportCsv(uri, uiState.value.snapshot)) {
-        is BackupResult.Success -> showToast("Exported CSV: ${res.fileName}")
+        is BackupResult.Success -> showToast("Exported ${uiState.value.snapshot.transactions.size} entries to ${res.fileName}")
         is BackupResult.Failure -> showToast(res.message)
       }
     }
+  }
+
+  fun exportSampleCsv(uri: Uri) {
+    viewModelScope.launch {
+      when (val res = repository.exportSampleCsv(uri, uiState.value.snapshot)) {
+        is BackupResult.Success -> showToast("Sample CSV template exported to ${res.fileName}")
+        is BackupResult.Failure -> showToast(res.message)
+      }
+    }
+  }
+
+  fun previewCsvImport(uri: Uri) {
+    viewModelScope.launch {
+      when (val res = repository.previewCsvImport(uri, uiState.value.snapshot)) {
+        is CsvImportPreviewResult.Ready -> {
+          val preview = res.preview
+          if (preview.totalValidCount == 0 && preview.rowErrors.isNotEmpty()) {
+            showToast(preview.rowErrors.first())
+          } else {
+            csvImportPreviewFlow.value = preview
+          }
+        }
+        is CsvImportPreviewResult.Failure -> showToast(res.message)
+      }
+    }
+  }
+
+  fun confirmCsvImport(skipDuplicates: Boolean) {
+    val preview = csvImportPreviewFlow.value ?: return
+    csvImportPreviewFlow.value = null
+    viewModelScope.launch {
+      val imported = repository.commitCsvImport(preview, skipDuplicates)
+      val skippedDup = if (skipDuplicates) preview.duplicateCount else 0
+      val msg = when {
+        imported > 0 && skippedDup > 0 -> "Imported $imported entries (skipped $skippedDup duplicates)"
+        imported > 0 -> "Imported $imported historical ${if (imported == 1) "entry" else "entries"}"
+        skippedDup > 0 -> "No new entries imported ($skippedDup duplicates skipped)"
+        else -> "No entries imported"
+      }
+      showToast(msg)
+    }
+  }
+
+  fun dismissCsvImport() {
+    csvImportPreviewFlow.value = null
   }
 
   fun resetAllData() {

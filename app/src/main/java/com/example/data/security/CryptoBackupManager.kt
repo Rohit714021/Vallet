@@ -4,15 +4,13 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.example.data.local.ObsidianDatabase
-import com.example.data.local.SplitCodec
+import com.example.domain.CsvImportPreview
+import com.example.domain.CsvLedgerCodec
 import com.example.domain.VaultSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.SecureRandom
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import javax.crypto.Cipher
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
@@ -27,6 +25,11 @@ sealed class BackupResult {
 sealed class RestoreResult {
   data class Success(val sizeBytes: Long, val fileName: String) : RestoreResult()
   data class Failure(val message: String) : RestoreResult()
+}
+
+sealed class CsvImportPreviewResult {
+  data class Ready(val preview: CsvImportPreview) : CsvImportPreviewResult()
+  data class Failure(val message: String) : CsvImportPreviewResult()
 }
 
 class CryptoBackupManager(private val context: Context) {
@@ -69,7 +72,11 @@ class CryptoBackupManager(private val context: Context) {
       cipher.updateAAD(MAGIC_HEADER)
       val cipherBytes = cipher.doFinal(rawDbBytes)
 
-      val outputStream = context.contentResolver.openOutputStream(targetUri, "wt")
+      val outputStream = runCatching {
+        context.contentResolver.openOutputStream(targetUri, "wt")
+      }.getOrNull() ?: runCatching {
+        context.contentResolver.openOutputStream(targetUri, "w")
+      }.getOrNull() ?: context.contentResolver.openOutputStream(targetUri)
         ?: return@withContext BackupResult.Failure("Unable to open destination file in Drive/Storage.")
 
       outputStream.use { out ->
@@ -176,41 +183,37 @@ class CryptoBackupManager(private val context: Context) {
     }
   }
 
-  fun buildCsvContent(snapshot: VaultSnapshot): String {
-    fun cell(v: String?): String {
-      var s = v ?: ""
-      if (s.startsWith("=") || s.startsWith("+") || s.startsWith("-") || s.startsWith("@") || s.startsWith("\t") || s.startsWith("\r")) {
-        s = "'$s"
+  suspend fun exportSampleCsv(targetUri: Uri, snapshot: VaultSnapshot): BackupResult = withContext(Dispatchers.IO) {
+    try {
+      val csvContent = CsvLedgerCodec.buildSampleCsv(snapshot)
+      val out = context.contentResolver.openOutputStream(targetUri, "wt")
+        ?: return@withContext BackupResult.Failure("Unable to open destination sample CSV file.")
+      out.use {
+        it.write(csvContent.toByteArray(Charsets.UTF_8))
+        it.flush()
       }
-      return "\"${s.replace("\"", "\"\"")}\""
+      val name = resolveDisplayName(targetUri) ?: "tracker-sample-template.csv"
+      BackupResult.Success(name, csvContent.length.toLong())
+    } catch (e: Exception) {
+      BackupResult.Failure(e.localizedMessage ?: "Failed to export sample CSV.")
     }
-    val dateFmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
-    val head = listOf("Date", "Amount", "Person", "From", "To", "Category", "Sub category", "Type", "Description", "Important", "Split", "Loan with")
-    val rows = snapshot.transactions.sortedBy { it.timestamp }.map { tx ->
-      val sub = snapshot.subCategoryMap[tx.subCategoryId]
-      val cat = sub?.let { snapshot.categoryMap[it.categoryId] }
-      val shares = SplitCodec.decode(tx.splitJson)
-      val splitStr = shares.joinToString("; ") { share ->
-        val pName = snapshot.personMap[share.personId]?.name ?: "?"
-        "$pName: ${share.amountPaise / 100.0}"
-      }
-      listOf(
-        dateFmt.format(Date(tx.timestamp)),
-        (tx.amountPaise / 100.0).toString(),
-        snapshot.personMap[tx.personId]?.name ?: "",
-        tx.fromAccountId?.let { snapshot.accountMap[it]?.name } ?: "",
-        tx.toAccountId?.let { snapshot.accountMap[it]?.name } ?: "",
-        cat?.name ?: "",
-        sub?.name ?: "",
-        cat?.type?.label ?: "",
-        tx.note,
-        if (tx.important) "Yes" else "No",
-        splitStr,
-        tx.loanPersonId?.let { snapshot.personMap[it]?.name } ?: "",
-      )
-    }
-    return "\uFEFF" + (listOf(head) + rows).joinToString("\r\n") { row -> row.joinToString(",") { cell(it) } }
   }
+
+  fun buildCsvContent(snapshot: VaultSnapshot): String = CsvLedgerCodec.buildCsv(snapshot)
+
+  suspend fun readCsvPreview(sourceUri: Uri, snapshot: VaultSnapshot): CsvImportPreviewResult =
+    withContext(Dispatchers.IO) {
+      try {
+        val inputStream = context.contentResolver.openInputStream(sourceUri)
+          ?: return@withContext CsvImportPreviewResult.Failure("Unable to open selected CSV file.")
+        val rawText = inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val fileName = resolveDisplayName(sourceUri) ?: "import.csv"
+        val preview = CsvLedgerCodec.prepareImport(rawText, snapshot, fileName = fileName)
+        CsvImportPreviewResult.Ready(preview)
+      } catch (e: Exception) {
+        CsvImportPreviewResult.Failure(e.localizedMessage ?: "Failed to read CSV file.")
+      }
+    }
 
   private fun deriveKey(passphrase: String, salt: ByteArray): SecretKeySpec {
     val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")

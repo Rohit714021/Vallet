@@ -16,3 +16,6 @@ data object MoneyRoute
 
 @Serializable
 data object SetupRoute
+
+@Serializable
+data object CalculatorsRoute
