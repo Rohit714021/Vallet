@@ -188,6 +188,10 @@ data class LoanCalculationResult(
   val totalInterestPaise: Long,
   val totalPaymentPaise: Long,
   val interestSharePct: Double,
+  val actualMonths: Int = 0,
+  val monthsSaved: Int = 0,
+  val interestSavedPaise: Long = 0L,
+  val effectiveMonthlyPayPaise: Long = 0L,
 )
 
 object LoanCalculator {
@@ -214,7 +218,6 @@ object LoanCalculator {
 
     var balance = principal
     var actualMonths = 0
-    var totalInterest = 0.0
     var totalPaid = 0.0
 
     while (balance > 1.0 && actualMonths < 1200) {
@@ -226,7 +229,6 @@ object LoanCalculator {
       if (principalForMonth < 0.0) principalForMonth = 0.0
 
       val paymentThisMonth = interestForMonth + principalForMonth
-      totalInterest += interestForMonth
       totalPaid += paymentThisMonth
       balance -= principalForMonth
       actualMonths++
@@ -235,9 +237,15 @@ object LoanCalculator {
 
     val principalPaise = (principal * 100.0).roundToLong()
     val emiPaise = (baseEmi * 100.0).roundToLong()
+    val effectivePayPaise = (effectiveMonthlyPayment * 100.0).roundToLong()
     val totalPaise = (totalPaid * 100.0).roundToLong().coerceAtLeast(principalPaise)
     val interestPaise = (totalPaise - principalPaise).coerceAtLeast(0L)
     val interestShare = if (totalPaise > 0L) (interestPaise * 100.0) / totalPaise.toDouble() else 0.0
+
+    val baselineTotalPaise = ((baseEmi * months) * 100.0).roundToLong().coerceAtLeast(principalPaise)
+    val baselineInterestPaise = (baselineTotalPaise - principalPaise).coerceAtLeast(0L)
+    val interestSaved = if (extra > 0.0) (baselineInterestPaise - interestPaise).coerceAtLeast(0L) else 0L
+    val monthsSaved = if (extra > 0.0) (months - actualMonths).coerceAtLeast(0) else 0
 
     return LoanCalculationResult(
       monthlyEmiPaise = emiPaise,
@@ -245,6 +253,10 @@ object LoanCalculator {
       totalInterestPaise = interestPaise,
       totalPaymentPaise = totalPaise,
       interestSharePct = interestShare,
+      actualMonths = actualMonths,
+      monthsSaved = monthsSaved,
+      interestSavedPaise = interestSaved,
+      effectiveMonthlyPayPaise = effectivePayPaise,
     )
   }
 }

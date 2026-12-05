@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
@@ -28,6 +30,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
@@ -81,7 +84,7 @@ fun SetupScreen(
   val currency = settings.currency
   val meId = snapshot.selfPerson?.id ?: 0L
 
-  var openPanels by remember { mutableStateOf(setOf("rec", "cat", "bak")) }
+  var openPanels by remember { mutableStateOf(setOf("rec", "acc", "ppl", "cat", "bak")) }
   var openCategoryIds by remember { mutableStateOf(setOf<Long>()) }
 
   var editAccount by remember { mutableStateOf<AccountEntity?>(null) }
@@ -384,9 +387,21 @@ fun SetupScreen(
                     color = categoryTypeColor(cat.type) ?: MaterialTheme.colorScheme.onSurfaceVariant,
                   )
                 }
+                IconButton(
+                  onClick = { editCategory = cat },
+                  modifier = Modifier
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .testTag("edit_category_${cat.id}"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.Edit,
+                    contentDescription = "Edit ${cat.name}",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
                 Icon(
                   imageVector = if (isCatOpen) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                  contentDescription = null,
+                  contentDescription = if (isCatOpen) "Collapse ${cat.name}" else "Expand ${cat.name}",
                   tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
               }
@@ -855,6 +870,7 @@ private fun SetupItemRow(
   Row(
     modifier = Modifier
       .fillMaxWidth()
+      .heightIn(min = 48.dp)
       .clickable { onClick() }
       .padding(vertical = 8.dp),
     horizontalArrangement = Arrangement.SpaceBetween,

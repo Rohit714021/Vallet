@@ -72,11 +72,7 @@ class CryptoBackupManager(private val context: Context) {
       cipher.updateAAD(MAGIC_HEADER)
       val cipherBytes = cipher.doFinal(rawDbBytes)
 
-      val outputStream = runCatching {
-        context.contentResolver.openOutputStream(targetUri, "wt")
-      }.getOrNull() ?: runCatching {
-        context.contentResolver.openOutputStream(targetUri, "w")
-      }.getOrNull() ?: context.contentResolver.openOutputStream(targetUri)
+      val outputStream = openWritableStream(targetUri)
         ?: return@withContext BackupResult.Failure("Unable to open destination file in Drive/Storage.")
 
       outputStream.use { out ->
@@ -170,7 +166,7 @@ class CryptoBackupManager(private val context: Context) {
   suspend fun exportCsv(targetUri: Uri, snapshot: VaultSnapshot): BackupResult = withContext(Dispatchers.IO) {
     try {
       val csvContent = buildCsvContent(snapshot)
-      val out = context.contentResolver.openOutputStream(targetUri, "wt")
+      val out = openWritableStream(targetUri)
         ?: return@withContext BackupResult.Failure("Unable to open destination CSV file.")
       out.use {
         it.write(csvContent.toByteArray(Charsets.UTF_8))
@@ -186,7 +182,7 @@ class CryptoBackupManager(private val context: Context) {
   suspend fun exportSampleCsv(targetUri: Uri, snapshot: VaultSnapshot): BackupResult = withContext(Dispatchers.IO) {
     try {
       val csvContent = CsvLedgerCodec.buildSampleCsv(snapshot)
-      val out = context.contentResolver.openOutputStream(targetUri, "wt")
+      val out = openWritableStream(targetUri)
         ?: return@withContext BackupResult.Failure("Unable to open destination sample CSV file.")
       out.use {
         it.write(csvContent.toByteArray(Charsets.UTF_8))
@@ -198,6 +194,14 @@ class CryptoBackupManager(private val context: Context) {
       BackupResult.Failure(e.localizedMessage ?: "Failed to export sample CSV.")
     }
   }
+
+  private fun openWritableStream(uri: Uri) = runCatching {
+    context.contentResolver.openOutputStream(uri, "wt")
+  }.getOrNull() ?: runCatching {
+    context.contentResolver.openOutputStream(uri, "w")
+  }.getOrNull() ?: runCatching {
+    context.contentResolver.openOutputStream(uri)
+  }.getOrNull()
 
   fun buildCsvContent(snapshot: VaultSnapshot): String = CsvLedgerCodec.buildCsv(snapshot)
 

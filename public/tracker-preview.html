@@ -169,7 +169,8 @@ const U = {
   uid: () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
   esc: s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
   paise(text) {
-    const t = String(text ?? '').replace(/[,₹$€£\s]/g, '').replace(/^(Rs\.?|INR)/i, '');
+    let t = String(text ?? '').replace(/\u2212/g, '-').replace(/[,₹$€£¥\s]/g, '').replace(/^(Rs\.?|INR)/i, '');
+    if (t.startsWith('+')) t = t.slice(1);
     if (!/^-?(\d+(\.\d{0,2})?|\.\d{1,2})$/.test(t)) return NaN;
     return Math.round(Number(t) * 100);
   },
@@ -988,7 +989,7 @@ const Money = {
   click(act, el) {
     const db = Store.data, me = Ledger.selfId(db);
     if (act === 'tab') { Money.tab = el.dataset.v; App.render(); }
-    if (act === 'account') { History_.accountId = el.dataset.id; History_.month = ''; History_.year = ''; History_.q = ''; App.go('entries'); }
+    if (act === 'account') { History_.accountId = el.dataset.id; History_.fromDate = ''; History_.toDate = ''; History_.important = false; History_.q = ''; App.go('entries'); }
     if (act === 'settle') {
       const due = Ledger.dues(db).find(d => d.debtor === el.dataset.a && d.creditor === el.dataset.b);
       const sub = Object.values(db.subs).find(s => db.categories[s.categoryId].type === 'loan');
@@ -1019,25 +1020,17 @@ const Calculators = {
   loan: { principal: '500000', rate: '9.5', months: '60', extra: '0' },
   evalExpr(s) {
     try {
-      const clean = s.replace(/×/g, '*').replace(/÷/g, '/').replace(/(\d+(?:\.\d+)?)%/g, '($1/100)');
+      const clean = s.replace(/×/g, '*').replace(/÷/g, '/').replace(/\u2212/g, '-').replace(/(\d+(?:\.\d+)?)%/g, '($1/100)');
       if (!/^[0-9+\-*/.() ]+$/.test(clean) || !clean.trim()) return '';
       const val = Function('"use strict";return (' + clean + ')')();
       return Number.isFinite(val) ? String(Math.round(val * 10000) / 10000) : 'Error';
     } catch { return 'Error'; }
   },
-  render() {
-    const seg = `<div class="seg">${[['normal', 'Normal'], ['sip', 'SIP'], ['loan', 'Loan Interest']].map(([k, l]) =>
-      `<button data-act="ctab" data-v="${k}" class="${Calculators.tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
-    if (Calculators.tab === 'normal') {
-      const res = Calculators.evalExpr(Calculators.expr);
-      const keys = ['C', '⌫', '%', '÷', '7', '8', '9', '×', '4', '5', '6', '-', '1', '2', '3', '+', '0', '.', '(', '='];
-      return `${seg}<section><div class="calc-screen"><small>${U.esc(Calculators.expr || '0')}</small><b>${U.esc(res || '0')}</b></div>
-        <div class="calc-pad">${keys.map(k => `<button type="button" class="${k === '=' ? 'eq' : ['C','⌫','%','÷','×','-','+'].includes(k) ? 'op' : ''}" data-act="key" data-k="${k}">${k}</button>`).join('')}</div></section>`;
-    }
+  resultHtml() {
     if (Calculators.tab === 'sip') {
       const p = Math.max(0, Number(Calculators.sip.monthly) || 0);
       const r = Math.max(0, Number(Calculators.sip.rate) || 0) / 100 / 12;
-      const years = Math.max(0, parseInt(Calculators.sip.years, 10) || 0);
+      const years = Math.min(80, Math.max(0, parseInt(Calculators.sip.years, 10) || 0));
       const stepup = Math.max(0, Number(Calculators.sip.stepup) || 0) / 100;
       let totInv = 0, totVal = 0, curM = p;
       for (let y = 0; y < years; y++) {
@@ -1049,48 +1042,73 @@ const Calculators = {
         curM *= (1 + stepup);
       }
       const invested = totInv, total = Math.max(invested, totVal), returns = Math.max(0, total - invested);
+      const gainPct = invested > 0 ? Math.round((returns / invested) * 100) : 0;
+      return `<div class="kv"><span>Invested</span><b>${U.money(Math.round(invested * 100))}</b></div>
+        <div class="kv"><span>Estimated returns (+${gainPct}%)</span><b class="c-income">${U.money(Math.round(returns * 100))}</b></div>
+        <div class="kv"><span>Total maturity wealth</span><b class="c-investment">${U.money(Math.round(total * 100))}</b></div>`;
+    }
+    if (Calculators.tab === 'loan') {
+      const P = Math.max(0, Number(Calculators.loan.principal) || 0);
+      const R = Math.max(0, Number(Calculators.loan.rate) || 0) / 100 / 12;
+      const N = Math.min(600, Math.max(1, parseInt(Calculators.loan.months, 10) || 1));
+      const extra = Math.max(0, Number(Calculators.loan.extra) || 0);
+      const baseEmi = R > 0 ? (P * R * Math.pow(1 + R, N)) / (Math.pow(1 + R, N) - 1) : P / N;
+      const eff = baseEmi + extra;
+      let bal = P, totPaid = 0, monthsCount = 0;
+      while (bal > 1 && monthsCount < 1200) {
+        const interestM = bal * R;
+        let prin = eff - interestM;
+        if (prin > bal) prin = bal;
+        if (prin < 0) prin = 0;
+        totPaid += interestM + prin;
+        bal -= prin;
+        monthsCount++;
+        if ((interestM + prin) <= interestM && R > 0) break;
+      }
+      const totalPay = Math.max(P, totPaid), interest = Math.max(0, totalPay - P);
+      const baseInterest = Math.max(0, (baseEmi * N) - P);
+      const savedInterest = extra > 0 ? Math.max(0, baseInterest - interest) : 0;
+      const savedMonths = extra > 0 ? Math.max(0, N - monthsCount) : 0;
+      return `<div class="kv"><span>Monthly EMI (base)</span><b class="c-loan">${U.money(Math.round(baseEmi * 100))}</b></div>
+        ${extra > 0 ? `<div class="kv"><span>Effective pay (EMI + extra)</span><b class="c-investment">${U.money(Math.round(eff * 100))}</b></div>
+          <div class="kv"><span>New payoff duration</span><b class="c-income">${monthsCount} mo${savedMonths > 0 ? ` (${savedMonths} saved)` : ''}</b></div>
+          <div class="kv"><span>Interest saved</span><b class="c-income">${U.money(Math.round(savedInterest * 100))}</b></div>` : ''}
+        <div class="kv"><span>Total interest</span><b class="c-expense">${U.money(Math.round(interest * 100))}</b></div>
+        <div class="kv"><span>Total payable</span><b>${U.money(Math.round(totalPay * 100))}</b></div>`;
+    }
+    return '';
+  },
+  render() {
+    const seg = `<div class="seg">${[['normal', 'Normal'], ['sip', 'SIP'], ['loan', 'Loan Interest']].map(([k, l]) =>
+      `<button data-act="ctab" data-v="${k}" class="${Calculators.tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+    if (Calculators.tab === 'normal') {
+      const res = Calculators.evalExpr(Calculators.expr);
+      const keys = ['C', '⌫', '%', '÷', '7', '8', '9', '×', '4', '5', '6', '-', '1', '2', '3', '+', '0', '.', '(', '='];
+      return `${seg}<section><div class="calc-screen"><small>${U.esc(Calculators.expr || '0')}</small><b>${U.esc(res || '0')}</b></div>
+        <div class="calc-pad">${keys.map(k => `<button type="button" class="${k === '=' ? 'eq' : ['C','⌫','%','÷','×','-','+'].includes(k) ? 'op' : ''}" data-act="key" data-k="${k}">${k}</button>`).join('')}</div></section>`;
+    }
+    if (Calculators.tab === 'sip') {
       return `${seg}<section>
         <label class="field"><span>Monthly SIP (₹)</span><input inputmode="decimal" data-calc="sip.monthly" value="${U.esc(Calculators.sip.monthly)}"></label>
         <label class="field"><span>Expected annual return (%)</span><input inputmode="decimal" data-calc="sip.rate" value="${U.esc(Calculators.sip.rate)}"></label>
         <label class="field"><span>Duration (years)</span><input inputmode="numeric" data-calc="sip.years" value="${U.esc(Calculators.sip.years)}"></label>
         <label class="field"><span>Annual Step-up (%) [0 for normal SIP]</span><input inputmode="decimal" data-calc="sip.stepup" value="${U.esc(Calculators.sip.stepup)}"></label>
-        <div class="kv"><span>Invested</span><b>${U.money(Math.round(invested * 100))}</b></div>
-        <div class="kv"><span>Estimated returns</span><b class="c-income">${U.money(Math.round(returns * 100))}</b></div>
-        <div class="kv"><span>Total wealth</span><b class="c-investment">${U.money(Math.round(total * 100))}</b></div>
+        <div id="calcResult">${Calculators.resultHtml()}</div>
       </section>`;
     }
-    const P = Math.max(0, Number(Calculators.loan.principal) || 0);
-    const R = Math.max(0, Number(Calculators.loan.rate) || 0) / 100 / 12;
-    const N = Math.max(1, parseInt(Calculators.loan.months, 10) || 1);
-    const extra = Math.max(0, Number(Calculators.loan.extra) || 0);
-    const baseEmi = R > 0 ? (P * R * Math.pow(1 + R, N)) / (Math.pow(1 + R, N) - 1) : P / N;
-    const eff = baseEmi + extra;
-    let bal = P, totInt = 0, totPaid = 0, monthsCount = 0;
-    while (bal > 1 && monthsCount < 1200) {
-      const interest = bal * R;
-      let prin = eff - interest;
-      if (prin > bal) prin = bal;
-      if (prin < 0) prin = 0;
-      totInt += interest;
-      totPaid += interest + prin;
-      bal -= prin;
-      monthsCount++;
-      if ((interest + prin) <= interest && R > 0) break;
-    }
-    const totalPay = Math.max(P, totPaid), interest = Math.max(0, totalPay - P);
     return `${seg}<section>
       <label class="field"><span>Loan Principal (₹)</span><input inputmode="decimal" data-calc="loan.principal" value="${U.esc(Calculators.loan.principal)}"></label>
       <label class="field"><span>Annual interest rate (%)</span><input inputmode="decimal" data-calc="loan.rate" value="${U.esc(Calculators.loan.rate)}"></label>
       <label class="field"><span>Tenure (months)</span><input inputmode="numeric" data-calc="loan.months" value="${U.esc(Calculators.loan.months)}"></label>
       <label class="field"><span>Extra monthly principal prepayment (₹) [0 if none]</span><input inputmode="decimal" data-calc="loan.extra" value="${U.esc(Calculators.loan.extra)}"></label>
-      <div class="kv"><span>Monthly EMI (base)</span><b class="c-loan">${U.money(Math.round(baseEmi * 100))}</b></div>
-      <div class="kv"><span>Total interest</span><b class="c-expense">${U.money(Math.round(interest * 100))}</b></div>
-      <div class="kv"><span>Total payable</span><b>${U.money(Math.round(totalPay * 100))}</b></div>
+      <div id="calcResult">${Calculators.resultHtml()}</div>
     </section>`;
   },
   input(el) {
     if (!el.dataset.calc) return;
-    const [g, k] = el.dataset.calc.split('.'); Calculators[g][k] = el.value; App.render();
+    const [g, k] = el.dataset.calc.split('.'); Calculators[g][k] = el.value;
+    const box = document.getElementById('calcResult');
+    if (box) box.innerHTML = Calculators.resultHtml(); else App.render();
   },
   click(act, el) {
     if (act === 'ctab') { Calculators.tab = el.dataset.v; App.render(); }
@@ -1122,17 +1140,36 @@ const Csv = {
   },
   sampleExport() {
     const db = Store.data, me = Ledger.selfId(db), meName = db.people[me].name;
-    const defaultAcc = Object.values(db.accounts)[0] || { name: 'Slice' };
+    const liveAccs = Object.values(db.accounts).filter(a => !a.archived);
+    const accPool = liveAccs.length ? liveAccs : Object.values(db.accounts);
+    const primaryAcc = (accPool.find(a => a.name.toLowerCase().includes('slice')) || accPool[0] || { name: 'Slice' }).name;
+    const secondaryAcc = (accPool.find(a => a.name.toLowerCase() !== primaryAcc.toLowerCase()) || { name: primaryAcc.toLowerCase() === 'cash' ? 'ICICI Bank' : 'Cash' }).name;
+    const loanPartner = (Object.values(db.people).find(p => !p.self) || { name: 'Sample Friend' }).name;
     const now = new Date();
     const head = ['Date', 'Amount', 'Person', 'From', 'To', 'Category', 'Sub category', 'Type', 'Description', 'Important', 'Split', 'Loan with', 'Loan direction'];
-    const subs = Object.values(db.subs);
+    const subs = Object.values(db.subs).sort((a, b) => {
+      const ca = db.categories[a.categoryId]?.order ?? 999, cb = db.categories[b.categoryId]?.order ?? 999;
+      return ca - cb || a.order - b.order;
+    });
+    let loanIdx = 0;
     const rows = subs.map((sub, i) => {
       const c = db.categories[sub.categoryId];
       const d = new Date(now.getTime() - i * 86400000);
-      const amt = 500 + (i * 150) % 5000;
-      const from = c.type === 'income' ? '' : defaultAcc.name;
-      const to = c.type === 'income' || c.type === 'investment' ? defaultAcc.name : '';
-      return [U.toIsoLocal(d).replace('T', ' '), amt, meName, from, to, c.name, sub.name, c.type, `Sample ${sub.name}`, i === 0 ? 'Yes' : 'No', '', '', ''];
+      const amt = 250 + ((i % 12) * 125);
+      let from = '', to = '', loanWith = '', loanDir = '';
+      if (c.type === 'transfer') { from = primaryAcc; to = secondaryAcc; }
+      else if (c.type === 'income') { to = primaryAcc; }
+      else if (c.type === 'investment') { from = primaryAcc; }
+      else if (c.type === 'loan') {
+        const isGot = (loanIdx++ % 2 === 1);
+        loanWith = loanPartner;
+        if (isGot) { to = primaryAcc; loanDir = 'I got'; }
+        else { from = primaryAcc; loanDir = 'I gave'; }
+      } else {
+        from = primaryAcc;
+        if (sub.paysLoan) loanWith = loanPartner;
+      }
+      return [U.toIsoLocal(d).replace('T', ' '), amt, meName, from, to, c.name, sub.name, App.TYPES[c.type] || c.type, `Sample ${sub.name}`, i % 7 === 0 ? 'Yes' : 'No', '', loanWith, loanDir];
     });
     const cell = v => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
     return '\uFEFF' + [head, ...rows].map(r => r.map(cell).join(',')).join('\r\n');
@@ -1234,35 +1271,297 @@ const Backup = {
 };
 
 const Setup = {
-  open: new Set(['rec', 'bak']),
+  open: new Set(['rec', 'acc', 'ppl', 'cat', 'bak']),
+  usedIds(db) {
+    const accounts = new Set(), people = new Set(), subs = new Set();
+    for (const a of Object.values(db.accounts)) people.add(a.ownerId);
+    for (const t of Object.values(db.txns)) {
+      if (t.fromId) accounts.add(t.fromId);
+      if (t.toId) accounts.add(t.toId);
+      people.add(t.personId);
+      if (t.loanPersonId) people.add(t.loanPersonId);
+      if (t.split) t.split.shares.forEach(s => people.add(s.personId));
+      subs.add(t.subId);
+    }
+    return { accounts, people, subs };
+  },
+  subOptions(db) {
+    return Object.values(db.categories)
+      .filter(c => c.type !== 'loan')
+      .sort((a, b) => a.order - b.order)
+      .flatMap(c => Object.values(db.subs).filter(s => s.categoryId === c.id).sort((a, b) => a.order - b.order)
+        .map(s => [s.id, `${s.icon || c.icon || '•'} ${s.name} (${App.TYPES[c.type]} · ${c.name})`]));
+  },
   render() {
     const db = Store.data, me = Ledger.selfId(db), s = db.settings.main;
     const panel = (key, title, body) => `<details class="panel" data-panel="${U.esc(key)}" ${Setup.open.has(key) ? 'open' : ''}><summary><b>${title}</b></summary>${body}</details>`;
-    const row = (kind, id, title, sub) => `<button class="row" data-act="edit" data-kind="${kind}" data-id="${U.esc(id)}"><span><b>${U.esc(title)}</b><small>${U.esc(sub)}</small></span><span>✎</span></button>`;
-    const recList = Object.values(db.recurring).map(r => row('rec', r.id, `${r.title} (${r.freq})`, `${r.active ? 'Next ' + r.nextDue.replace('T', ' ') : 'Paused'} · ${U.money(r.amount)}`)).join('');
-    const accounts = Object.values(db.accounts).map(a => row('account', a.id, U.label(a), `${db.people[a.ownerId].name} · opening ${U.money(a.opening)}`)).join('');
-    const people = Object.values(db.people).map(p => row('person', p.id, U.label(p), p.id === me ? 'This is you' : `Opening ${U.money(p.opening)}`)).join('');
-    const cats = Object.values(db.categories).sort((a, b) => a.order - b.order).map(c => {
-      const subs = Object.values(db.subs).filter(x => x.categoryId === c.id);
-      return panel('c-' + c.id, `${U.esc(U.label(c))} <small>${App.TYPES[c.type]} · ${subs.length} sub</small>`,
-        subs.map(x => row('sub', x.id, U.label(x), `${x.need} · ${x.budget ? U.money(x.budget) + '/mo' : 'no budget'}`)).join(''));
+    const row = (kind, id, title, sub) => `<button class="row" type="button" data-act="edit" data-kind="${kind}" data-id="${U.esc(id)}"><span><b>${U.esc(title)}</b><small>${U.esc(sub)}</small></span><span>✎</span></button>`;
+
+    const recs = Object.values(db.recurring);
+    const recList = recs.map(r => {
+      const sub = db.subs[r.subId], cat = sub && db.categories[sub.categoryId];
+      const acc = db.accounts[r.fromId || r.toId];
+      return `<div class="row" style="align-items:flex-start">
+        <button type="button" style="flex:1;background:none;border:0;text-align:left;padding:0;cursor:pointer" data-act="edit" data-kind="rec" data-id="${U.esc(r.id)}">
+          <b>${U.esc((sub?.icon || cat?.icon || '↻') + ' ' + r.title)} · ${U.esc(r.freq)}</b>
+          <small>${U.esc((cat?.name || '') + ' › ' + (sub?.name || '') + (acc ? ' · ' + acc.name : ''))}</small>
+          <small>${r.active ? 'Next ' + U.esc(r.nextDue.replace('T', ' ')) : 'Paused'} · <b>${U.money(r.amount)}</b></small>
+        </button>
+        <div style="display:flex;gap:4px;align-items:center">
+          <button type="button" class="btn small" data-act="runRec" data-id="${U.esc(r.id)}">Log</button>
+          <button type="button" class="btn small" data-act="edit" data-kind="rec" data-id="${U.esc(r.id)}">✎</button>
+        </div>
+      </div>`;
     }).join('');
-    return `${panel('rec', 'Recurring transactions', (recList || '<p class="empty">No recurring rules yet.</p>') + '<button class="btn" data-act="checkRec">Check due now</button>')}
-      ${panel('acc', 'Banks and accounts', accounts)}
-      ${panel('ppl', 'Persons', people)}
-      ${panel('cat', 'Categories, sub categories & budgets', cats)}
+
+    const accounts = Object.values(db.accounts).map(a =>
+      row('account', a.id, U.label(a) + (a.archived ? ' (hidden)' : ''), `${db.people[a.ownerId]?.name || 'Me'} · opening ${U.money(a.opening)}`)).join('');
+    const people = Object.values(db.people).map(p => {
+      const sub = p.id === me ? 'This is you'
+        : p.opening > 0 ? `owed you ${U.money(p.opening)} at start`
+        : p.opening < 0 ? `you owed ${U.money(-p.opening)} at start`
+        : 'No opening due';
+      return row('person', p.id, U.label(p), sub);
+    }).join('');
+
+    const cats = Object.values(db.categories).sort((a, b) => a.order - b.order).map(c => {
+      const subs = Object.values(db.subs).filter(x => x.categoryId === c.id).sort((a, b) => a.order - b.order);
+      const catBudget = U.sum(subs, x => x.budget || 0);
+      const cKey = 'c-' + c.id;
+      const body = subs.map(x => row('sub', x.id, U.label(x), `${x.need} · ${x.budget ? U.money(x.budget) + '/mo' : 'no budget'}`)).join('') +
+        `<div style="margin-top:6px"><button type="button" class="btn small" data-act="addSub" data-cat="${U.esc(c.id)}">+ Sub category</button>
+        <button type="button" class="btn small" data-act="edit" data-kind="category" data-id="${U.esc(c.id)}">Edit category</button></div>`;
+      return `<details class="panel" data-panel="${U.esc(cKey)}" ${Setup.open.has(cKey) ? 'open' : ''}>
+        <summary><div class="line"><span><b>${U.esc(U.label(c))}</b><small>${App.TYPES[c.type]} · ${subs.length} sub${catBudget ? ' · ' + U.money(catBudget) + '/mo' : ''}</small></span>
+          <button type="button" class="btn small" data-act="edit" data-kind="category" data-id="${U.esc(c.id)}">✎</button></div></summary>
+        ${body}</details>`;
+    }).join('');
+
+    return `${panel('rec', `Recurring transactions (${recs.filter(r => r.active).length} active)`,
+        `<p class="note">Automated Daily, Weekly, Monthly, or Quarterly entries.</p>` +
+        (recList || '<p class="empty">No recurring rules yet.</p>') +
+        `<div style="margin-top:6px"><button type="button" class="btn" data-act="add" data-kind="rec">+ Recurring rule</button><button type="button" class="btn" data-act="checkRec">Check due now</button></div>`)}
+      ${panel('acc', `Banks and accounts (${Object.keys(db.accounts).length})`, accounts + '<button type="button" class="btn" data-act="add" data-kind="account">+ Account</button>')}
+      ${panel('ppl', `Persons (${Object.keys(db.people).length})`, people + '<button type="button" class="btn" data-act="add" data-kind="person">+ Person</button>')}
+      ${panel('cat', `Categories, sub categories & budgets (${Object.keys(db.categories).length})`, cats + '<button type="button" class="btn" data-act="add" data-kind="category">+ Category</button>')}
       ${panel('look', 'Appearance', `<div class="seg">${[['dark', 'Super Black'], ['light', 'Light']].map(([v, l]) =>
-        `<button data-act="theme" data-v="${v}" class="${(s.theme || 'dark') === v ? 'on' : ''}">${l}</button>`).join('')}</div>`)}
-      ${panel('bak', 'Backup and CSV data migration', `<p class="note">Export all transactions to CSV or import historical CSV entries.</p>
-        <button class="btn primary" data-act="csvExport">Export all to CSV</button>
-        <button class="btn" data-act="csvSample">Download sample CSV</button>
-        <button class="btn" data-act="csvImport">Import CSV</button>
-        <button class="btn danger" data-act="reset">Erase all data</button>`)}`;
+        `<button type="button" data-act="theme" data-v="${v}" class="${(s.theme || 'dark') === v ? 'on' : ''}">${l}</button>`).join('')}</div>`)}
+      ${panel('tgt', 'Targets for suggestions', `<p class="note">Save at least ${s.savingsTarget}% · wants under ${s.wantsLimit}% · emergency fund ${s.emergencyMonths} months.</p>
+        <button type="button" class="btn" data-act="targets">Change targets</button>`)}
+      ${panel('bak', 'Backup and CSV data migration', `<p class="note">Export all transactions to CSV, download a sample CSV covering every sub category, or import historical CSV entries.</p>
+        <button type="button" class="btn primary" data-act="csvExport">Export all to CSV</button>
+        <button type="button" class="btn" data-act="csvSample">Download sample CSV</button>
+        <button type="button" class="btn" data-act="csvImport">Import CSV</button>
+        <button type="button" class="btn danger" data-act="reset">Erase all data</button>`)}`;
+  },
+  openRecForm(existing) {
+    const db = Store.data, me = Ledger.selfId(db);
+    const subOpts = Setup.subOptions(db);
+    if (!subOpts.length) return App.toast('Create a category & sub category first.');
+    const accOpts = Object.values(db.accounts).map(a => [a.id, U.label(a)]);
+    const pplOpts = Object.values(db.people).map(p => [p.id, U.label(p)]);
+    const defaultSub = existing ? existing.subId : subOpts[0][0];
+    const defaultAcc = existing ? (existing.fromId || existing.toId || '') : (accOpts[0]?.[0] || '');
+    App.form(existing ? 'Edit recurring rule' : 'New recurring rule', [
+      { key: 'title', label: 'Rule name', type: 'text' },
+      { key: 'freq', label: 'Frequency', type: 'select', options: [['daily', 'Daily'], ['weekly', 'Weekly'], ['monthly', 'Monthly'], ['quarterly', 'Quarterly']] },
+      { key: 'subId', label: 'Sub category', type: 'select', options: subOpts },
+      { key: 'fromId', label: 'Account', type: 'select', options: accOpts },
+      { key: 'toId', label: 'Destination account (for Self transfer only)', type: 'select', options: [['', 'None'], ...accOpts] },
+      { key: 'amount', label: 'Amount (₹)', type: 'money' },
+      { key: 'nextDue', label: 'Next due date & time', type: 'datetime-local' },
+      { key: 'personId', label: 'Person', type: 'select', options: pplOpts },
+      { key: 'note', label: 'Description / note', type: 'text' },
+      { key: 'important', label: 'Star auto-logged entries', type: 'checkbox' },
+      { key: 'active', label: 'Schedule active', type: 'checkbox' }
+    ], existing ? {
+      title: existing.title, freq: existing.freq, subId: existing.subId,
+      fromId: existing.fromId || existing.toId || defaultAcc, toId: existing.toId || '',
+      amount: existing.amount, nextDue: existing.nextDue, personId: existing.personId || me,
+      note: existing.note || '', important: !!existing.important, active: !!existing.active
+    } : {
+      freq: 'monthly', subId: defaultSub, fromId: defaultAcc, toId: '',
+      nextDue: U.now(), personId: me, important: false, active: true
+    }, v => {
+      if (!(v.amount > 0)) return 'Enter an amount above zero.';
+      const sub = db.subs[v.subId], cat = sub && db.categories[sub.categoryId];
+      if (!sub || !cat) return 'Choose a sub category.';
+      if (cat.type === 'transfer' && (!v.toId || v.toId === v.fromId)) return 'Self transfer needs a different destination account.';
+      const fromId = cat.type === 'income' ? null : v.fromId;
+      const toId = cat.type === 'income' ? v.fromId : (cat.type === 'transfer' ? v.toId : null);
+      const id = existing ? existing.id : U.uid();
+      Store.put('recurring', {
+        id, title: v.title || sub.name, freq: v.freq, subId: v.subId, fromId, toId,
+        amount: v.amount, nextDue: v.nextDue || U.now(), lastRun: existing?.lastRun || null,
+        personId: v.personId || me, note: v.note, important: !!v.important, active: !!v.active
+      });
+      if (v.active) Recurring.processDue(true);
+      App.toast('Saved recurring rule');
+    }, existing ? () => { Store.del('recurring', existing.id); App.toast('Removed recurring rule'); } : null);
+  },
+  openAccountForm(existing) {
+    const db = Store.data, me = Ledger.selfId(db), used = Setup.usedIds(db);
+    const pplOpts = Object.values(db.people).map(p => [p.id, U.label(p)]);
+    const kinds = [['bank', 'Bank'], ['cash', 'Cash'], ['wallet', 'Wallet'], ['card', 'Credit card']];
+    const inUse = existing && used.accounts.has(existing.id);
+    App.form(existing ? 'Edit account' : 'New account', [
+      { key: 'name', label: 'Name', type: 'text' },
+      { key: 'icon', label: 'Icon (emoji)', type: 'text' },
+      { key: 'kind', label: 'Type', type: 'select', options: kinds },
+      { key: 'ownerId', label: 'Belongs to', type: 'select', options: pplOpts },
+      { key: 'opening', label: 'Opening balance (₹, negative for card dues)', type: 'money' },
+      { key: 'archived', label: 'Hide from entry form', type: 'checkbox' }
+    ], existing ? {
+      name: existing.name, icon: existing.icon || '🏦', kind: existing.kind || 'bank',
+      ownerId: existing.ownerId || me, opening: existing.opening || 0, archived: !!existing.archived
+    } : { icon: '🏦', kind: 'bank', ownerId: me, opening: 0, archived: false }, v => {
+      if (!v.name) return 'Enter a name.';
+      if (!Number.isFinite(v.opening)) return 'Enter a valid opening balance.';
+      Store.put('accounts', {
+        id: existing ? existing.id : U.uid(), name: v.name, icon: v.icon || '🏦',
+        kind: v.kind, ownerId: v.ownerId || me, opening: v.opening, archived: !!v.archived
+      });
+      App.toast(`Saved ${v.name}`);
+    }, existing ? () => {
+      if (inUse) return 'This account has entries. Check "Hide from entry form" instead.';
+      Store.del('accounts', existing.id);
+      App.toast('Removed account');
+    } : null);
+  },
+  openPersonForm(existing) {
+    const db = Store.data, used = Setup.usedIds(db);
+    const isSelf = existing && existing.self;
+    const inUse = existing && used.people.has(existing.id);
+    const fields = [
+      { key: 'name', label: 'Name (a person or a lender)', type: 'text' },
+      { key: 'icon', label: 'Icon (emoji)', type: 'text' }
+    ];
+    if (!isSelf) fields.push({ key: 'opening', label: 'Already due at start (₹, + they owe you, − you owe)', type: 'money' });
+    App.form(existing ? 'Edit person' : 'New person', fields, existing ? {
+      name: existing.name, icon: existing.icon || '👤', opening: existing.opening || 0
+    } : { icon: '👤', opening: 0 }, v => {
+      if (!v.name) return 'Enter a name.';
+      if (!isSelf && !Number.isFinite(v.opening)) return 'Enter a valid amount.';
+      Store.put('people', {
+        id: existing ? existing.id : U.uid(), name: v.name, icon: v.icon || '👤',
+        self: !!isSelf, opening: isSelf ? 0 : v.opening
+      });
+      App.toast(`Saved ${v.name}`);
+    }, (existing && !isSelf) ? () => {
+      if (inUse) return 'This person has accounts or entries and cannot be deleted.';
+      Store.del('people', existing.id);
+      App.toast('Removed person');
+    } : null);
+  },
+  openCategoryForm(existing) {
+    const db = Store.data, used = Setup.usedIds(db);
+    const childSubs = existing ? Object.values(db.subs).filter(s => s.categoryId === existing.id) : [];
+    const inUse = existing && childSubs.some(s => used.subs.has(s.id));
+    const fields = [
+      { key: 'name', label: 'Name', type: 'text' },
+      { key: 'icon', label: 'Icon (emoji)', type: 'text' }
+    ];
+    if (!inUse) fields.push({ key: 'type', label: 'Type', type: 'select', options: Object.entries(App.TYPES) });
+    App.form(existing ? 'Edit category' : 'New category', fields, existing ? {
+      name: existing.name, icon: existing.icon || '📁', type: existing.type
+    } : { icon: '📁', type: 'expense' }, v => {
+      if (!v.name) return 'Enter a name.';
+      const id = existing ? existing.id : U.uid();
+      Store.put('categories', {
+        id, name: v.name, icon: v.icon || '📁',
+        type: inUse ? existing.type : v.type,
+        order: existing ? existing.order : Object.keys(db.categories).length
+      });
+      App.toast(`Saved ${v.name}`);
+    }, existing ? () => {
+      if (inUse) return 'Category is used by entries and cannot be deleted.';
+      const ops = [{ op: 'del', c: 'categories', id: existing.id }];
+      childSubs.forEach(s => ops.push({ op: 'del', c: 'subs', id: s.id }));
+      Store.commit(ops);
+      App.toast('Removed category');
+    } : null);
+  },
+  openSubForm(parentCat, existing) {
+    const db = Store.data, used = Setup.usedIds(db);
+    const inUse = existing && used.subs.has(existing.id);
+    const siblingCount = Object.values(db.subs).filter(s => s.categoryId === parentCat.id).length;
+    const fields = [
+      { key: 'name', label: 'Name', type: 'text' },
+      { key: 'icon', label: 'Icon (emoji)', type: 'text' },
+      { key: 'budget', label: parentCat.type === 'income' ? 'Expected per month (₹)' : 'Monthly budget (₹)', type: 'money' },
+      { key: 'need', label: 'Need or want', type: 'select', options: [['need', 'Need'], ['want', 'Want']] }
+    ];
+    if (parentCat.type === 'expense') fields.push({ key: 'paysLoan', label: 'Pays down a loan', type: 'checkbox' });
+    if (parentCat.type === 'investment') fields.push({ key: 'opening', label: 'Already invested before app (₹)', type: 'money' });
+    App.form(existing ? 'Edit sub category' : `New sub category in ${parentCat.name}`, fields, existing ? {
+      name: existing.name, icon: existing.icon || '⭐', budget: existing.budget || 0,
+      need: existing.need || 'need', paysLoan: !!existing.paysLoan, opening: existing.opening || 0
+    } : { icon: '⭐', budget: 0, need: 'need', paysLoan: false, opening: 0 }, v => {
+      if (!v.name) return 'Enter a name.';
+      if (!Number.isFinite(v.budget) || v.budget < 0) return 'Enter a valid monthly budget.';
+      if (parentCat.type === 'investment' && (!Number.isFinite(v.opening) || v.opening < 0)) return 'Enter a valid opening investment.';
+      Store.put('subs', {
+        id: existing ? existing.id : U.uid(), categoryId: parentCat.id, name: v.name,
+        icon: v.icon || '•', budget: v.budget || 0, need: v.need || 'need',
+        paysLoan: parentCat.type === 'expense' ? !!v.paysLoan : false,
+        opening: parentCat.type === 'investment' ? (v.opening || 0) : 0,
+        order: existing ? existing.order : siblingCount
+      });
+      App.toast(`Saved ${v.name}`);
+    }, existing ? () => {
+      if (inUse) return 'Sub category is used by entries and cannot be deleted.';
+      Store.del('subs', existing.id);
+      App.toast('Removed sub category');
+    } : null);
   },
   click(act, el) {
     const db = Store.data;
     if (act === 'theme') { Store.put('settings', { ...db.settings.main, theme: el.dataset.v }); App.applyTheme(); App.render(); }
     if (act === 'checkRec') { Recurring.processDue(false); App.render(); }
+    if (act === 'runRec') {
+      const r = db.recurring[el.dataset.id]; if (!r) return;
+      Store.put('txns', {
+        id: U.uid(), at: U.now(), amount: r.amount, subId: r.subId, fromId: r.fromId || null, toId: r.toId || null,
+        personId: r.personId, important: !!r.important, note: r.note || r.title, direction: null, loanPersonId: null, split: null, recurringId: r.id
+      });
+      App.toast(`Logged ${r.title}`);
+      App.render();
+    }
+    if (act === 'add') {
+      const k = el.dataset.kind;
+      if (k === 'rec') Setup.openRecForm(null);
+      if (k === 'account') Setup.openAccountForm(null);
+      if (k === 'person') Setup.openPersonForm(null);
+      if (k === 'category') Setup.openCategoryForm(null);
+    }
+    if (act === 'addSub') {
+      const cat = db.categories[el.dataset.cat];
+      if (cat) Setup.openSubForm(cat, null);
+    }
+    if (act === 'edit') {
+      const k = el.dataset.kind, id = el.dataset.id;
+      if (k === 'rec') Setup.openRecForm(db.recurring[id]);
+      if (k === 'account') Setup.openAccountForm(db.accounts[id]);
+      if (k === 'person') Setup.openPersonForm(db.people[id]);
+      if (k === 'category') Setup.openCategoryForm(db.categories[id]);
+      if (k === 'sub') {
+        const sub = db.subs[id], cat = sub && db.categories[sub.categoryId];
+        if (sub && cat) Setup.openSubForm(cat, sub);
+      }
+    }
+    if (act === 'targets') {
+      const s = db.settings.main;
+      App.form('Targets', [
+        { key: 'savingsTarget', label: 'Save at least (% of income)', type: 'number' },
+        { key: 'wantsLimit', label: 'Wants at most (% of income)', type: 'number' },
+        { key: 'emergencyMonths', label: 'Emergency fund (months of needs)', type: 'number' }
+      ], s, v => {
+        const st = parseInt(v.savingsTarget, 10), wl = parseInt(v.wantsLimit, 10), em = parseInt(v.emergencyMonths, 10);
+        if (!(st >= 0 && st <= 100 && wl >= 0 && wl <= 100 && em >= 0)) return 'Enter valid target percentages.';
+        Store.put('settings', { ...s, savingsTarget: st, wantsLimit: wl, emergencyMonths: em });
+        App.toast('Targets updated');
+      });
+    }
     if (act === 'csvExport') Backup.deliver(`tracker-${U.now().slice(0, 10)}.csv`, 'text/csv', Csv.exportAll());
     if (act === 'csvSample') Backup.deliver(`tracker-sample-template-${U.now().slice(0, 10)}.csv`, 'text/csv', Csv.sampleExport());
     if (act === 'csvImport') {
@@ -1305,18 +1604,31 @@ Object.assign(App, {
     const input = f => {
       const v = values[f.key];
       if (f.type === 'select') return `<select name="${f.key}">${f.options.map(([k, l]) => `<option value="${U.esc(k)}"${k === v ? ' selected' : ''}>${U.esc(l)}</option>`).join('')}</select>`;
+      if (f.type === 'checkbox') return `<label class="check"><input name="${f.key}" type="checkbox" ${v ? 'checked' : ''}> ${U.esc(f.label)}</label>`;
+      if (f.type === 'datetime-local') return `<input name="${f.key}" type="datetime-local" value="${U.esc(v ?? '')}">`;
+      if (f.type === 'number') return `<input name="${f.key}" type="number" inputmode="numeric" value="${U.esc(v ?? '')}">`;
       return `<input name="${f.key}" type="text" value="${U.esc(f.type === 'money' ? (v ? v / 100 : '') : (v ?? ''))}">`;
     };
     App.dialog = {
       cancel: onCancel,
+      del: () => {
+        if (!onDelete) return;
+        const res = onDelete();
+        if (typeof res === 'string') return App.toast(res);
+        App.done(); App.render();
+      },
       ok: () => {
         const el = App.$('dform').elements, out = {};
-        for (const f of fields) out[f.key] = f.type === 'money' ? (el[f.key].value.trim() === '' ? 0 : U.paise(el[f.key].value)) : el[f.key].value.trim();
+        for (const f of fields) {
+          if (f.type === 'checkbox') out[f.key] = !!el[f.key].checked;
+          else if (f.type === 'money') out[f.key] = el[f.key].value.trim() === '' ? 0 : U.paise(el[f.key].value);
+          else out[f.key] = el[f.key].value.trim();
+        }
         const err = onSave(out); if (err) return App.toast(err); App.done(); App.render();
       }
     };
-    App.show(`<h3>${U.esc(title)}</h3><form id="dform" autocomplete="off">${fields.map(f => `<label class="field"><span>${U.esc(f.label)}</span>${input(f)}</label>`).join('')}
-      <div class="actions"><button type="button" class="btn" data-dialog="cancel">Cancel</button><button type="submit" class="btn primary">Save</button></div></form>`);
+    App.show(`<h3>${U.esc(title)}</h3><form id="dform" autocomplete="off">${fields.map(f => f.type === 'checkbox' ? input(f) : `<label class="field"><span>${U.esc(f.label)}</span>${input(f)}</label>`).join('')}
+      <div class="actions">${onDelete ? '<button type="button" class="btn danger" data-dialog="del">Delete</button>' : ''}<button type="button" class="btn" data-dialog="cancel">Cancel</button><button type="submit" class="btn primary">Save</button></div></form>`);
   },
   newPerson(done, cancel) {
     App.form('New person', [{ key: 'name', label: 'Name', type: 'text' }], {}, v => {
@@ -1330,6 +1642,15 @@ Object.assign(App, {
     Recurring.processDue(true);
     App.$('backBtn').addEventListener('click', () => App.go(App.prevTab || 'dashboard'));
     App.$('calcBtn').addEventListener('click', () => App.go(App.tab === 'calculators' ? (App.prevTab || 'dashboard') : 'calculators'));
+    document.addEventListener('toggle', ev => {
+      const el = ev.target;
+      if (el.dataset && el.dataset.panel) {
+        if (el.open) Setup.open.add(el.dataset.panel); else Setup.open.delete(el.dataset.panel);
+      }
+      if (el.dataset && el.dataset.cat) {
+        if (el.open) Dashboard.open.add(el.dataset.cat); else Dashboard.open.delete(el.dataset.cat);
+      }
+    }, true);
     document.addEventListener('click', ev => {
       const t = ev.target;
       const emoji = t.closest('[data-emoji]'); if (emoji) return Entry.insert(emoji.dataset.emoji);
@@ -1337,7 +1658,11 @@ Object.assign(App, {
       if (t.id === 'fab') { Entry.draft = null; return App.go('add'); }
       const d = t.closest('[data-dialog]'); if (d && App.dialog) return d.dataset.dialog === 'cancel' ? App.close() : App.dialog[d.dataset.dialog]();
       if (t.id === 'modal') return App.close();
-      const a = t.closest('[data-act]'); if (a && App.views[App.tab].click) App.views[App.tab].click(a.dataset.act, a);
+      const a = t.closest('[data-act]');
+      if (a && App.views[App.tab].click) {
+        if (a.closest('summary')) ev.preventDefault();
+        App.views[App.tab].click(a.dataset.act, a);
+      }
     });
     const route = committed => ev => { const v = App.views[App.tab]; if (v.input && ev.target.closest('#view')) v.input(ev.target, committed); };
     document.addEventListener('input', route(false));

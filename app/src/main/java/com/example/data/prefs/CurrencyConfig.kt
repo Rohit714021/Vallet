@@ -26,7 +26,22 @@ enum class VaultCurrency(
 
 object CurrencyFormatter {
   fun parseToPaise(input: String): Long? {
-    val cleaned = input.replace(",", "").replace("₹", "").trim()
+    var cleaned = input
+      .replace("\u2212", "-")
+      .replace(",", "")
+      .replace("₹", "")
+      .replace("$", "")
+      .replace("€", "")
+      .replace("£", "")
+      .replace("¥", "")
+      .replace("INR", "", ignoreCase = true)
+      .replace("Rs.", "", ignoreCase = true)
+      .replace("Rs", "", ignoreCase = true)
+      .replace(" ", "")
+      .trim()
+    if (cleaned.startsWith("+")) {
+      cleaned = cleaned.substring(1)
+    }
     if (cleaned.isEmpty()) return null
     val regex = Regex("^-?(\\d+(\\.\\d{0,2})?|\\.\\d{1,2})$")
     if (!regex.matches(cleaned)) return null

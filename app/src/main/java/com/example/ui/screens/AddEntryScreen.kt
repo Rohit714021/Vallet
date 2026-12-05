@@ -7,9 +7,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -116,15 +118,43 @@ fun AddEntryScreen(
   var newPersonCallback by remember { mutableStateOf<((Long) -> Unit)?>(null) }
 
   val dateTimeFmt = remember { SimpleDateFormat("dd/MM/yyyy, hh:mm a", Locale.getDefault()) }
-  val budgetWarnings = remember(draft, snapshot) { vm.checkDraftBudgetWarnings() }
+  val budgetWarnings = remember(
+    snapshot,
+    draft.editingId,
+    draft.timestampMillis,
+    draft.accountId,
+    draft.externalAccountSelected,
+    draft.toAccountId,
+    draft.subCategoryId,
+    draft.direction,
+    draft.loanPersonId,
+    draft.amountInput,
+    draft.personId,
+    draft.splitEnabled,
+    draft.shares,
+  ) { vm.checkDraftBudgetWarnings() }
 
-  val draftTx = remember(draft, snapshot) { vm.buildTransactionFromDraft() }
+  val draftTx = remember(
+    snapshot,
+    draft.editingId,
+    draft.timestampMillis,
+    draft.accountId,
+    draft.externalAccountSelected,
+    draft.toAccountId,
+    draft.subCategoryId,
+    draft.direction,
+    draft.loanPersonId,
+    draft.amountInput,
+    draft.personId,
+    draft.splitEnabled,
+    draft.shares,
+  ) { vm.buildTransactionFromDraft() }
   val draftEffect = remember(draftTx, snapshot) {
     if (draftTx != null && LedgerEngine.validate(snapshot, draftTx) == null) {
       LedgerEngine.effect(snapshot, draftTx)
     } else null
   }
-  val liveMetrics = remember(draft, snapshot, draftTx) {
+  val liveMetrics = remember(snapshot, draft.timestampMillis, draft.subCategoryId, draftTx, draft.amountInput, draft.editingId) {
     val entryYm = LedgerEngine.yearMonthOf(draft.timestampMillis)
     val fallbackPaise = CurrencyFormatter.parseToPaise(draft.amountInput) ?: 0L
     BudgetEngine.computeEntryLiveMetrics(
@@ -452,11 +482,11 @@ fun AddEntryScreen(
 
         if (draft.splitEnabled) {
           item {
-            Row(modifier = Modifier.fillMaxWidth()) {
+            Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
               Box(
                 modifier = Modifier
                   .width(3.dp)
-                  .height((110 + draft.shares.size * 58).dp)
+                  .fillMaxHeight()
                   .background(MaterialTheme.colorScheme.outline),
               )
               Spacer(Modifier.width(10.dp))

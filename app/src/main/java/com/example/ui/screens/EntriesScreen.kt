@@ -21,9 +21,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -41,7 +43,9 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,9 +71,10 @@ import com.example.ui.viewmodel.TrackerUiState
 import com.example.ui.viewmodel.TrackerViewModel
 import java.text.SimpleDateFormat
 import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
 
@@ -116,6 +121,7 @@ fun EntriesScreen(
 
   var accountExpanded by remember { mutableStateOf(false) }
   var pickingDateTarget by remember { mutableStateOf<String?>(null) } // "from" or "to"
+  var pickingTimeTarget by remember { mutableStateOf<String?>(null) } // "from" or "to"
 
   Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
@@ -148,6 +154,7 @@ fun EntriesScreen(
             label = "From date",
             dateText = filter.fromDateMillis?.let { rangeDateFmt.format(Date(it)) },
             onClick = { pickingDateTarget = "from" },
+            onPickTime = { pickingTimeTarget = "from" },
             onClear = { vm.updateEntriesFilter { it.copy(fromDateMillis = null) } },
             modifier = Modifier.weight(1f).testTag("entries_from_date"),
           )
@@ -155,6 +162,7 @@ fun EntriesScreen(
             label = "To date",
             dateText = filter.toDateMillis?.let { rangeDateFmt.format(Date(it)) },
             onClick = { pickingDateTarget = "to" },
+            onPickTime = { pickingTimeTarget = "to" },
             onClear = { vm.updateEntriesFilter { it.copy(toDateMillis = null) } },
             modifier = Modifier.weight(1f).testTag("entries_to_date"),
           )
@@ -341,18 +349,23 @@ fun EntriesScreen(
           datePickerState.selectedDateMillis?.let { pickedUtcMillis ->
             val zone = ZoneId.systemDefault()
             val localDate = Instant.ofEpochMilli(pickedUtcMillis).atZone(ZoneId.of("UTC")).toLocalDate()
+            val existingTime = initial?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalTime() }
             val localMillis = if (target == "from") {
-              localDate.atStartOfDay(zone).toInstant().toEpochMilli()
+              val t = existingTime ?: LocalTime.of(0, 0)
+              LocalDateTime.of(localDate, t).atZone(zone).toInstant().toEpochMilli()
             } else {
-              localDate.atTime(23, 59, 59).atZone(zone).toInstant().toEpochMilli()
+              val t = existingTime ?: LocalTime.of(23, 59)
+              LocalDateTime.of(localDate, LocalTime.of(t.hour, t.minute, 59, 999_000_000))
+                .atZone(zone).toInstant().toEpochMilli()
             }
             vm.updateEntriesFilter { cur ->
               if (target == "from") cur.copy(fromDateMillis = localMillis)
               else cur.copy(toDateMillis = localMillis)
             }
-          }
-          pickingDateTarget = null
-        }) { Text("OK") }
+            pickingDateTarget = null
+            pickingTimeTarget = target
+          } ?: run { pickingDateTarget = null }
+        }) { Text("Next: Time") }
       },
       dismissButton = {
         TextButton(onClick = { pickingDateTarget = null }) { Text("Cancel") }
@@ -361,6 +374,70 @@ fun EntriesScreen(
       DatePicker(state = datePickerState)
     }
   }
+
+  pickingTimeTarget?.let { target ->
+    val zone = ZoneId.systemDefault()
+    val currentMillis = (if (target == "from") filter.fromDateMillis else filter.toDateMillis)
+      ?: System.currentTimeMillis()
+    val zdt = Instant.ofEpochMilli(currentMillis).atZone(zone)
+    val defaultHour = if (target == "from") 0 else 23
+    val defaultMinute = if (target == "from") 0 else 59
+    val initialTime = if ((if (target == "from") filter.fromDateMillis else filter.toDateMillis) != null) {
+      zdt.toLocalTime()
+    } else {
+      LocalTime.of(defaultHour, defaultMinute)
+    }
+    val timeState = rememberTimePickerState(
+      initialHour = initialTime.hour,
+      initialMinute = initialTime.minute,
+    )
+    val localDate = if ((if (target == "from") filter.fromDateMillis else filter.toDateMillis) != null) {
+      zdt.toLocalDate()
+    } else {
+      LocalDate.now(zone)
+    }
+
+    AlertDialog(
+      onDismissRequest = { pickingTimeTarget = null },
+      title = { Text(if (target == "from") "From time (default 00:00)" else "To time (default 23:59)") },
+      text = { TimePicker(state = timeState) },
+      confirmButton = {
+        TextButton(onClick = {
+          val updatedMillis = if (target == "from") {
+            LocalDateTime.of(localDate, LocalTime.of(timeState.hour, timeState.minute, 0))
+              .atZone(zone).toInstant().toEpochMilli()
+          } else {
+            LocalDateTime.of(localDate, LocalTime.of(timeState.hour, timeState.minute, 59, 999_000_000))
+              .atZone(zone).toInstant().toEpochMilli()
+          }
+          vm.updateEntriesFilter { cur ->
+            if (target == "from") cur.copy(fromDateMillis = updatedMillis)
+            else cur.copy(toDateMillis = updatedMillis)
+          }
+          pickingTimeTarget = null
+        }) { Text("Apply") }
+      },
+      dismissButton = {
+        Row {
+          TextButton(onClick = {
+            val defaultMillis = if (target == "from") {
+              LocalDateTime.of(localDate, LocalTime.of(0, 0, 0))
+                .atZone(zone).toInstant().toEpochMilli()
+            } else {
+              LocalDateTime.of(localDate, LocalTime.of(23, 59, 59, 999_000_000))
+                .atZone(zone).toInstant().toEpochMilli()
+            }
+            vm.updateEntriesFilter { cur ->
+              if (target == "from") cur.copy(fromDateMillis = defaultMillis)
+              else cur.copy(toDateMillis = defaultMillis)
+            }
+            pickingTimeTarget = null
+          }) { Text(if (target == "from") "00:00" else "23:59") }
+          TextButton(onClick = { pickingTimeTarget = null }) { Text("Cancel") }
+        }
+      },
+    )
+  }
 }
 
 @Composable
@@ -368,6 +445,7 @@ private fun DateRangeFilterButton(
   label: String,
   dateText: String?,
   onClick: () -> Unit,
+  onPickTime: () -> Unit,
   onClear: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -406,8 +484,19 @@ private fun DateRangeFilterButton(
       }
       if (dateText != null) {
         IconButton(
+          onClick = onPickTime,
+          modifier = Modifier.size(34.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Default.Schedule,
+            contentDescription = "Edit $label time",
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(16.dp),
+          )
+        }
+        IconButton(
           onClick = onClear,
-          modifier = Modifier.size(36.dp),
+          modifier = Modifier.size(34.dp),
         ) {
           Icon(
             imageVector = Icons.Default.Close,

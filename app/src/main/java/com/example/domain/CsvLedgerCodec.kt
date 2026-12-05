@@ -766,21 +766,66 @@ object CsvLedgerCodec {
 
     val dateFmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
     val meName = snapshot.selfPerson?.name ?: "Me"
-    val defaultAccName = snapshot.accounts.firstOrNull()?.name ?: "Slice"
+    val liveAccounts = snapshot.accounts.filter { !it.archived }.ifEmpty { snapshot.accounts }
+    val primaryAcc = liveAccounts.firstOrNull { it.name.contains("slice", ignoreCase = true) }?.name
+      ?: liveAccounts.firstOrNull()?.name
+      ?: "Slice"
+    val secondaryAcc = liveAccounts.firstOrNull { !it.name.equals(primaryAcc, ignoreCase = true) }?.name
+      ?: if (primaryAcc.equals("Cash", ignoreCase = true)) "ICICI Bank" else "Cash"
+    val loanPartner = snapshot.persons.firstOrNull { !it.isSelf }?.name ?: "Sample Friend"
     val now = System.currentTimeMillis()
 
-    val rows = snapshot.subCategories.mapIndexed { idx, sub ->
+    val sortedSubs = snapshot.subCategories.sortedWith(
+      compareBy<SubCategoryEntity> { snapshot.categoryMap[it.categoryId]?.sortOrder ?: Int.MAX_VALUE }
+        .thenBy { it.sortOrder },
+    )
+
+    var loanToggle = 0
+    val rows = sortedSubs.mapIndexed { idx, sub ->
       val cat = snapshot.categoryMap[sub.categoryId]
       val type = cat?.type ?: CategoryType.EXPENSE
-      val amount = 1000L + (idx * 250L)
-      val fromAcc = if (type == CategoryType.INCOME) "" else defaultAccName
-      val toAcc = if (type == CategoryType.INCOME || type == CategoryType.INVESTMENT) defaultAccName else ""
+      val amountPaise = 250_00L + ((idx % 12) * 125_00L)
+      var fromAcc = ""
+      var toAcc = ""
+      var loanWith = ""
+      var loanDir = ""
+
+      when (type) {
+        CategoryType.TRANSFER -> {
+          fromAcc = primaryAcc
+          toAcc = secondaryAcc
+        }
+        CategoryType.INCOME -> {
+          toAcc = primaryAcc
+        }
+        CategoryType.INVESTMENT -> {
+          fromAcc = primaryAcc
+        }
+        CategoryType.LOAN -> {
+          val isBorrow = (loanToggle++ % 2 == 1)
+          loanWith = loanPartner
+          if (isBorrow) {
+            toAcc = primaryAcc
+            loanDir = LoanDirection.GET.label
+          } else {
+            fromAcc = primaryAcc
+            loanDir = LoanDirection.GIVE.label
+          }
+        }
+        CategoryType.EXPENSE -> {
+          fromAcc = primaryAcc
+          if (sub.paysLoan) {
+            loanWith = loanPartner
+          }
+        }
+      }
+
       val note = "Sample ${sub.name}"
-      val dateStr = dateFmt.format(Date(now - (idx * 86400000L)))
+      val dateStr = dateFmt.format(Date(now - (idx * 86_400_000L)))
 
       listOf(
         dateStr,
-        formatAmountForCsv(amount),
+        formatAmountForCsv(amountPaise),
         meName,
         fromAcc,
         toAcc,
@@ -788,10 +833,10 @@ object CsvLedgerCodec {
         sub.name,
         type.label,
         note,
-        if (idx == 0) "Yes" else "No",
+        if (idx % 7 == 0) "Yes" else "No",
         "",
-        "",
-        "",
+        loanWith,
+        loanDir,
       )
     }
     return "\uFEFF" + (listOf(CSV_HEADERS) + rows).joinToString("\r\n") { row ->

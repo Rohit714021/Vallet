@@ -92,29 +92,29 @@ fun RecurringRuleEditorDialog(
     existing?.fromAccountId ?: existing?.toAccountId ?: liveAccounts.firstOrNull()?.id
   }
 
-  var selectedSubId by remember { mutableStateOf(defaultSub?.id) }
+  var selectedSubId by remember(existing?.id) { mutableStateOf(defaultSub?.id) }
   val selectedSub = selectedSubId?.let { snapshot.subCategoryMap[it] }
   val selectedCat = selectedSub?.let { snapshot.categoryMap[it.categoryId] }
   val txType = selectedCat?.type ?: CategoryType.EXPENSE
 
-  var title by remember { mutableStateOf(existing?.title ?: "") }
-  var amountText by remember {
+  var title by remember(existing?.id) { mutableStateOf(existing?.title ?: "") }
+  var amountText by remember(existing?.id) {
     mutableStateOf(existing?.let { CurrencyFormatter.paiseToInputString(it.amountPaise) } ?: "")
   }
-  var frequency by remember { mutableStateOf(existing?.frequency ?: RecurrenceFrequency.MONTHLY) }
-  var primaryAccountId by remember { mutableStateOf(defaultAccount) }
-  var toAccountId by remember {
+  var frequency by remember(existing?.id) { mutableStateOf(existing?.frequency ?: RecurrenceFrequency.MONTHLY) }
+  var primaryAccountId by remember(existing?.id) { mutableStateOf(defaultAccount) }
+  var toAccountId by remember(existing?.id) {
     mutableStateOf(
       existing?.toAccountId ?: liveAccounts.firstOrNull { it.id != defaultAccount }?.id,
     )
   }
-  var personId by remember {
+  var personId by remember(existing?.id) {
     mutableStateOf(existing?.personId ?: snapshot.selfPerson?.id ?: snapshot.persons.firstOrNull()?.id)
   }
-  var note by remember { mutableStateOf(existing?.note ?: "") }
-  var important by remember { mutableStateOf(existing?.important ?: false) }
-  var isActive by remember { mutableStateOf(existing?.isActive ?: true) }
-  var nextDueMillis by remember {
+  var note by remember(existing?.id) { mutableStateOf(existing?.note ?: "") }
+  var important by remember(existing?.id) { mutableStateOf(existing?.important ?: false) }
+  var isActive by remember(existing?.id) { mutableStateOf(existing?.isActive ?: true) }
+  var nextDueMillis by remember(existing?.id) {
     mutableLongStateOf(existing?.nextDueTimestamp ?: System.currentTimeMillis())
   }
 

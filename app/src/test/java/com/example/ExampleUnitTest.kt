@@ -32,6 +32,7 @@ import com.example.domain.RecurringScheduler
 import com.example.domain.SipCalculator
 import com.example.domain.VaultSnapshot
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDateTime
@@ -493,5 +494,81 @@ class ExampleUnitTest {
     assertEquals(1_300_00L, overMetrics.spentTodayPaise)
     assertEquals(-300_00L, overMetrics.leftTodayPaise)
     assertEquals(3, overMetrics.starredCountThisMonth)
+  }
+
+  @Test
+  fun `currency parser accepts signed unicode symbols and rejects invalid strings`() {
+    assertEquals(50_000L, CurrencyFormatter.parseToPaise("+500"))
+    assertEquals(-20_050L, CurrencyFormatter.parseToPaise("\u2212200.50"))
+    assertEquals(125_025L, CurrencyFormatter.parseToPaise("$1,250.25"))
+    assertEquals(9_900L, CurrencyFormatter.parseToPaise("₹ 99"))
+    assertEquals(1_500_75L, CurrencyFormatter.parseToPaise("INR 1,500.75"))
+    assertNull(CurrencyFormatter.parseToPaise("abc"))
+    assertNull(CurrencyFormatter.parseToPaise(""))
+  }
+
+  @Test
+  fun `loan calculator prepayment reduces tenure and saves interest`() {
+    val baseline = LoanCalculator.calculate(principalAmount = 500_000.0, annualInterestRatePct = 9.5, tenureMonths = 60)
+    val prepaid = LoanCalculator.calculate(
+      principalAmount = 500_000.0,
+      annualInterestRatePct = 9.5,
+      tenureMonths = 60,
+      extraMonthlyPrincipal = 5000.0,
+    )
+    assertEquals(60, baseline.actualMonths)
+    assertEquals(0, baseline.monthsSaved)
+    assertEquals(0L, baseline.interestSavedPaise)
+    assertTrue(prepaid.actualMonths < 60)
+    assertTrue(prepaid.monthsSaved > 0)
+    assertTrue(prepaid.interestSavedPaise > 0L)
+    assertTrue(prepaid.effectiveMonthlyPayPaise > baseline.monthlyEmiPaise)
+  }
+
+  @Test
+  fun `sample csv emits valid rows for every sub category and imports cleanly`() {
+    val me = PersonEntity(id = 1L, name = "Me", isSelf = true)
+    val alex = PersonEntity(id = 2L, name = "Alex", isSelf = false)
+    val slice = AccountEntity(id = 10L, name = "Slice", kind = AccountKind.BANK, ownerPersonId = 1L)
+    val icici = AccountEntity(id = 11L, name = "ICICI Bank", kind = AccountKind.BANK, ownerPersonId = 1L)
+
+    val catTransfer = CategoryEntity(id = 100L, name = "Self Transfer", type = CategoryType.TRANSFER, sortOrder = 1)
+    val catExpense = CategoryEntity(id = 101L, name = "EMI & Food", type = CategoryType.EXPENSE, sortOrder = 2)
+    val catIncome = CategoryEntity(id = 102L, name = "Salary", type = CategoryType.INCOME, sortOrder = 3)
+    val catInvest = CategoryEntity(id = 103L, name = "Investment", type = CategoryType.INVESTMENT, sortOrder = 4)
+    val catLoan = CategoryEntity(id = 104L, name = "Loans", type = CategoryType.LOAN, sortOrder = 5)
+
+    val subs = listOf(
+      SubCategoryEntity(id = 1000L, categoryId = 100L, name = "Bank to Bank", sortOrder = 1),
+      SubCategoryEntity(id = 1001L, categoryId = 101L, name = "Groceries", sortOrder = 1),
+      SubCategoryEntity(id = 1002L, categoryId = 101L, name = "Home EMI", paysLoan = true, sortOrder = 2),
+      SubCategoryEntity(id = 1003L, categoryId = 102L, name = "Corporate", sortOrder = 1),
+      SubCategoryEntity(id = 1004L, categoryId = 103L, name = "Mutual Fund SIP", sortOrder = 1),
+      SubCategoryEntity(id = 1005L, categoryId = 104L, name = "Friend Loan", sortOrder = 1),
+      SubCategoryEntity(id = 1006L, categoryId = 104L, name = "Emergency Borrow", sortOrder = 2),
+    )
+
+    val snapshot = VaultSnapshot(
+      persons = listOf(me, alex),
+      accounts = listOf(slice, icici),
+      categories = listOf(catTransfer, catExpense, catIncome, catInvest, catLoan),
+      subCategories = subs,
+      transactions = emptyList(),
+    )
+
+    val sampleCsv = CsvLedgerCodec.buildSampleCsv(snapshot)
+    subs.forEach { sub ->
+      assertTrue("Missing sub-category ${sub.name} in sample CSV", sampleCsv.contains(sub.name))
+    }
+
+    val preview = CsvLedgerCodec.prepareImport(sampleCsv, snapshot, fileName = "vault_sample_all_subcategories.csv")
+    assertTrue("Expected zero import errors, got: ${preview.rowErrors}", preview.rowErrors.isEmpty())
+    assertEquals(subs.size, preview.totalValidCount)
+    assertEquals(subs.size, preview.newCount)
+    assertTrue(preview.parsedEntries.any { it.categoryType == CategoryType.TRANSFER && it.fromAccountName != it.toAccountName })
+    assertTrue(preview.parsedEntries.any { it.categoryType == CategoryType.INCOME && it.toAccountName != null })
+    assertTrue(preview.parsedEntries.any { it.categoryType == CategoryType.INVESTMENT && it.fromAccountName != null })
+    assertTrue(preview.parsedEntries.any { it.categoryType == CategoryType.LOAN && it.loanDirection == LoanDirection.GIVE })
+    assertTrue(preview.parsedEntries.any { it.categoryType == CategoryType.LOAN && it.loanDirection == LoanDirection.GET })
   }
 }

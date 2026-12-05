@@ -60,15 +60,18 @@ fun AccountEditorDialog(
   onSave: (AccountEntity) -> Unit,
   onDelete: (() -> Unit)?,
 ) {
-  var name by remember { mutableStateOf(existing?.name ?: "") }
-  var icon by remember { mutableStateOf(existing?.icon ?: "🏦") }
-  var kind by remember { mutableStateOf(existing?.kind ?: AccountKind.BANK) }
-  var ownerId by remember { mutableStateOf(existing?.ownerPersonId ?: defaultOwnerId) }
-  var openingText by remember { mutableStateOf(existing?.let { CurrencyFormatter.paiseToInputString(it.openingBalancePaise) } ?: "") }
-  var archived by remember { mutableStateOf(existing?.archived ?: false) }
+  var name by remember(existing?.id) { mutableStateOf(existing?.name ?: "") }
+  var icon by remember(existing?.id) { mutableStateOf(existing?.icon ?: "🏦") }
+  var kind by remember(existing?.id) { mutableStateOf(existing?.kind ?: AccountKind.BANK) }
+  var ownerId by remember(existing?.id, defaultOwnerId) { mutableStateOf(existing?.ownerPersonId ?: defaultOwnerId) }
+  var openingText by remember(existing?.id) { mutableStateOf(existing?.let { CurrencyFormatter.paiseToInputString(it.openingBalancePaise) } ?: "") }
+  var archived by remember(existing?.id) { mutableStateOf(existing?.archived ?: false) }
 
   var kindExpanded by remember { mutableStateOf(false) }
   var ownerExpanded by remember { mutableStateOf(false) }
+
+  val openingPaise = if (openingText.isBlank()) 0L else CurrencyFormatter.parseToPaise(openingText)
+  val openingError = openingText.isNotBlank() && openingPaise == null
 
   AlertDialog(
     onDismissRequest = onDismiss,
@@ -143,6 +146,10 @@ fun AccountEditorDialog(
           value = openingText,
           onValueChange = { openingText = it },
           label = { Text("Opening balance $currencySymbol (negative for card dues)") },
+          isError = openingError,
+          supportingText = if (openingError) {
+            { Text("Enter a valid number (e.g. 5000 or -1200)") }
+          } else null,
           singleLine = true,
           keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
           modifier = Modifier.fillMaxWidth(),
@@ -155,10 +162,16 @@ fun AccountEditorDialog(
           Checkbox(checked = archived, onCheckedChange = { archived = it })
           Text("Hide from entry form", style = MaterialTheme.typography.bodyMedium)
         }
+        if (existing != null && !canDelete) {
+          Text(
+            text = "Delete is disabled because entries reference this account. You can hide it above.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
       }
     },
     confirmButton = {
-      val openingPaise = if (openingText.isBlank()) 0L else CurrencyFormatter.parseToPaise(openingText)
       Button(
         onClick = {
           if (name.isNotBlank() && openingPaise != null) {
@@ -201,9 +214,12 @@ fun PersonEditorDialog(
   onSave: (PersonEntity) -> Unit,
   onDelete: (() -> Unit)?,
 ) {
-  var name by remember { mutableStateOf(existing?.name ?: "") }
-  var icon by remember { mutableStateOf(existing?.icon ?: "👤") }
-  var dueText by remember { mutableStateOf(existing?.let { CurrencyFormatter.paiseToInputString(it.openingDuePaise) } ?: "") }
+  var name by remember(existing?.id) { mutableStateOf(existing?.name ?: "") }
+  var icon by remember(existing?.id) { mutableStateOf(existing?.icon ?: "👤") }
+  var dueText by remember(existing?.id) { mutableStateOf(existing?.let { CurrencyFormatter.paiseToInputString(it.openingDuePaise) } ?: "") }
+
+  val duePaise = if (dueText.isBlank()) 0L else CurrencyFormatter.parseToPaise(dueText)
+  val dueError = dueText.isNotBlank() && duePaise == null
 
   AlertDialog(
     onDismissRequest = onDismiss,
@@ -234,15 +250,25 @@ fun PersonEditorDialog(
             value = dueText,
             onValueChange = { dueText = it },
             label = { Text("Already due at start $currencySymbol (+ they owe you, − you owe)") },
+            isError = dueError,
+            supportingText = if (dueError) {
+              { Text("Enter a valid number (e.g. +500 or -200)") }
+            } else null,
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
             modifier = Modifier.fillMaxWidth(),
           )
+          if (existing != null && !canDelete) {
+            Text(
+              text = "Delete is disabled while this person is linked to accounts or entries.",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
         }
       }
     },
     confirmButton = {
-      val duePaise = if (dueText.isBlank()) 0L else CurrencyFormatter.parseToPaise(dueText)
       Button(
         onClick = {
           if (name.isNotBlank() && duePaise != null) {
@@ -284,9 +310,9 @@ fun CategoryEditorDialog(
   onSave: (CategoryEntity) -> Unit,
   onDelete: (() -> Unit)?,
 ) {
-  var name by remember { mutableStateOf(existing?.name ?: "") }
-  var icon by remember { mutableStateOf(existing?.icon ?: "📁") }
-  var type by remember { mutableStateOf(existing?.type ?: CategoryType.EXPENSE) }
+  var name by remember(existing?.id) { mutableStateOf(existing?.name ?: "") }
+  var icon by remember(existing?.id) { mutableStateOf(existing?.icon ?: "📁") }
+  var type by remember(existing?.id) { mutableStateOf(existing?.type ?: CategoryType.EXPENSE) }
   var typeExpanded by remember { mutableStateOf(false) }
 
   AlertDialog(
@@ -335,6 +361,12 @@ fun CategoryEditorDialog(
               }
             }
           }
+        } else {
+          Text(
+            text = "Type (${type.label}) & Delete are locked because entries already use this category.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
         }
       }
     },
@@ -382,13 +414,18 @@ fun SubCategoryEditorDialog(
   onSave: (SubCategoryEntity) -> Unit,
   onDelete: (() -> Unit)?,
 ) {
-  var name by remember { mutableStateOf(existing?.name ?: "") }
-  var icon by remember { mutableStateOf(existing?.icon ?: "⭐") }
-  var budgetText by remember { mutableStateOf(existing?.let { CurrencyFormatter.paiseToInputString(it.monthlyBudgetPaise) } ?: "") }
-  var needWant by remember { mutableStateOf(existing?.needWant ?: NeedWantType.NEED) }
-  var paysLoan by remember { mutableStateOf(existing?.paysLoan ?: false) }
-  var openingInvText by remember { mutableStateOf(existing?.let { CurrencyFormatter.paiseToInputString(it.openingInvestedPaise) } ?: "") }
+  var name by remember(existing?.id, parentCategory.id) { mutableStateOf(existing?.name ?: "") }
+  var icon by remember(existing?.id, parentCategory.id) { mutableStateOf(existing?.icon ?: "⭐") }
+  var budgetText by remember(existing?.id, parentCategory.id) { mutableStateOf(existing?.let { CurrencyFormatter.paiseToInputString(it.monthlyBudgetPaise) } ?: "") }
+  var needWant by remember(existing?.id, parentCategory.id) { mutableStateOf(existing?.needWant ?: NeedWantType.NEED) }
+  var paysLoan by remember(existing?.id, parentCategory.id) { mutableStateOf(existing?.paysLoan ?: false) }
+  var openingInvText by remember(existing?.id, parentCategory.id) { mutableStateOf(existing?.let { CurrencyFormatter.paiseToInputString(it.openingInvestedPaise) } ?: "") }
   var nwExpanded by remember { mutableStateOf(false) }
+
+  val budgetPaise = if (budgetText.isBlank()) 0L else CurrencyFormatter.parseToPaise(budgetText)
+  val openInvPaise = if (openingInvText.isBlank()) 0L else CurrencyFormatter.parseToPaise(openingInvText)
+  val budgetError = budgetText.isNotBlank() && (budgetPaise == null || budgetPaise < 0L)
+  val openInvError = openingInvText.isNotBlank() && (openInvPaise == null || openInvPaise < 0L)
 
   AlertDialog(
     onDismissRequest = onDismiss,
@@ -418,6 +455,10 @@ fun SubCategoryEditorDialog(
           value = budgetText,
           onValueChange = { budgetText = it },
           label = { Text(if (parentCategory.type == CategoryType.INCOME) "Expected per month $currencySymbol" else "Monthly budget $currencySymbol") },
+          isError = budgetError,
+          supportingText = if (budgetError) {
+            { Text("Enter a valid positive amount") }
+          } else null,
           singleLine = true,
           keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
           modifier = Modifier.fillMaxWidth(),
@@ -460,16 +501,26 @@ fun SubCategoryEditorDialog(
             value = openingInvText,
             onValueChange = { openingInvText = it },
             label = { Text("Already invested before using app $currencySymbol") },
+            isError = openInvError,
+            supportingText = if (openInvError) {
+              { Text("Enter a valid positive amount") }
+            } else null,
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             modifier = Modifier.fillMaxWidth(),
           )
         }
+
+        if (existing != null && !canDelete) {
+          Text(
+            text = "Delete is disabled because entries already use this sub category.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
       }
     },
     confirmButton = {
-      val budgetPaise = if (budgetText.isBlank()) 0L else CurrencyFormatter.parseToPaise(budgetText)
-      val openInvPaise = if (openingInvText.isBlank()) 0L else CurrencyFormatter.parseToPaise(openingInvText)
       val valid = name.isNotBlank() && budgetPaise != null && budgetPaise >= 0L && openInvPaise != null && openInvPaise >= 0L
       Button(
         onClick = {

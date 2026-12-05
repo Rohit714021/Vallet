@@ -479,6 +479,26 @@ private fun LoanInterestCalculatorPanel(currency: VaultCurrency) {
         valueColor = LoanBlue,
         bold = true,
       )
+      if (extraPrepayment > 0.0) {
+        CalcMetricRow(
+          label = "Effective payment (EMI + extra)",
+          value = CurrencyFormatter.formatPaise(result.effectiveMonthlyPayPaise, currency),
+          valueColor = InvestmentYellow,
+        )
+        CalcMetricRow(
+          label = "New payoff duration",
+          value = "${result.actualMonths} months" + if (result.monthsSaved > 0) " (${result.monthsSaved} saved)" else "",
+          valueColor = IncomeGreen,
+        )
+        if (result.interestSavedPaise > 0L) {
+          CalcMetricRow(
+            label = "Interest saved by prepayment",
+            value = CurrencyFormatter.formatPaise(result.interestSavedPaise, currency),
+            valueColor = IncomeGreen,
+            bold = true,
+          )
+        }
+      }
       HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outline)
       CalcMetricRow(
         label = "Principal amount",
