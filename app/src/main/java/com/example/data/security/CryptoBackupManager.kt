@@ -4,8 +4,11 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.example.data.local.ObsidianDatabase
+import com.example.data.prefs.VaultSettingsState
 import com.example.domain.CsvImportPreview
 import com.example.domain.CsvLedgerCodec
+import com.example.domain.SetupConfigBackup
+import com.example.domain.SetupConfigCodec
 import com.example.domain.VaultSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -30,6 +33,11 @@ sealed class RestoreResult {
 sealed class CsvImportPreviewResult {
   data class Ready(val preview: CsvImportPreview) : CsvImportPreviewResult()
   data class Failure(val message: String) : CsvImportPreviewResult()
+}
+
+sealed class SetupConfigReadResult {
+  data class Ready(val backup: SetupConfigBackup, val fileName: String) : SetupConfigReadResult()
+  data class Failure(val message: String) : SetupConfigReadResult()
 }
 
 class CryptoBackupManager(private val context: Context) {
@@ -163,9 +171,14 @@ class CryptoBackupManager(private val context: Context) {
     }
   }
 
-  suspend fun exportCsv(targetUri: Uri, snapshot: VaultSnapshot): BackupResult = withContext(Dispatchers.IO) {
+  suspend fun exportCsv(
+    targetUri: Uri,
+    snapshot: VaultSnapshot,
+    fromMillis: Long? = null,
+    toMillis: Long? = null,
+  ): BackupResult = withContext(Dispatchers.IO) {
     try {
-      val csvContent = buildCsvContent(snapshot)
+      val csvContent = buildCsvContent(snapshot, fromMillis, toMillis)
       val out = openWritableStream(targetUri)
         ?: return@withContext BackupResult.Failure("Unable to open destination CSV file.")
       out.use {
@@ -176,6 +189,40 @@ class CryptoBackupManager(private val context: Context) {
       BackupResult.Success(name, csvContent.length.toLong())
     } catch (e: Exception) {
       BackupResult.Failure(e.localizedMessage ?: "Failed to export CSV.")
+    }
+  }
+
+  suspend fun exportSetupConfig(
+    targetUri: Uri,
+    snapshot: VaultSnapshot,
+    settings: VaultSettingsState,
+  ): BackupResult = withContext(Dispatchers.IO) {
+    try {
+      val jsonText = SetupConfigCodec.encode(snapshot, settings)
+      val out = openWritableStream(targetUri)
+        ?: return@withContext BackupResult.Failure("Unable to open destination setup config file.")
+      out.use {
+        it.write(jsonText.toByteArray(Charsets.UTF_8))
+        it.flush()
+      }
+      val name = resolveDisplayName(targetUri) ?: "tracker-setup.json"
+      BackupResult.Success(name, jsonText.length.toLong())
+    } catch (e: Exception) {
+      BackupResult.Failure(e.localizedMessage ?: "Failed to export setup configuration.")
+    }
+  }
+
+  suspend fun readSetupConfig(sourceUri: Uri): SetupConfigReadResult = withContext(Dispatchers.IO) {
+    try {
+      val inputStream = context.contentResolver.openInputStream(sourceUri)
+        ?: return@withContext SetupConfigReadResult.Failure("Unable to open selected setup config file.")
+      val rawText = inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+      val parsed = SetupConfigCodec.decode(rawText)
+        ?: return@withContext SetupConfigReadResult.Failure("Invalid setup configuration JSON file.")
+      val fileName = resolveDisplayName(sourceUri) ?: "setup.json"
+      SetupConfigReadResult.Ready(parsed, fileName)
+    } catch (e: Exception) {
+      SetupConfigReadResult.Failure(e.localizedMessage ?: "Failed to read setup configuration file.")
     }
   }
 
@@ -203,7 +250,11 @@ class CryptoBackupManager(private val context: Context) {
     context.contentResolver.openOutputStream(uri)
   }.getOrNull()
 
-  fun buildCsvContent(snapshot: VaultSnapshot): String = CsvLedgerCodec.buildCsv(snapshot)
+  fun buildCsvContent(
+    snapshot: VaultSnapshot,
+    fromMillis: Long? = null,
+    toMillis: Long? = null,
+  ): String = CsvLedgerCodec.buildCsv(snapshot, fromMillis, toMillis)
 
   suspend fun readCsvPreview(sourceUri: Uri, snapshot: VaultSnapshot): CsvImportPreviewResult =
     withContext(Dispatchers.IO) {

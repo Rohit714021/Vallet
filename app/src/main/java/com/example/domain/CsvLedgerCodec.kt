@@ -7,10 +7,16 @@ import com.example.data.local.CategoryType
 import com.example.data.local.LoanDirection
 import com.example.data.local.NeedWantType
 import com.example.data.local.PersonEntity
+import com.example.data.local.RecurrenceFrequency
+import com.example.data.local.RecurringRuleEntity
 import com.example.data.local.SplitCodec
 import com.example.data.local.SplitShare
 import com.example.data.local.SubCategoryEntity
 import com.example.data.local.TransactionEntity
+import com.example.data.prefs.VaultSettingsState
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.SimpleDateFormat
@@ -127,7 +133,11 @@ object CsvLedgerCodec {
     return if (rem == 0) "$sign$whole" else "$sign$whole.${rem.toString().padStart(2, '0')}"
   }
 
-  fun buildCsv(snapshot: VaultSnapshot): String {
+  fun buildCsv(
+    snapshot: VaultSnapshot,
+    fromMillis: Long? = null,
+    toMillis: Long? = null,
+  ): String {
     fun cell(v: String?): String {
       var s = v ?: ""
       if (s.startsWith("=") || s.startsWith("+") || s.startsWith("-") ||
@@ -139,7 +149,11 @@ object CsvLedgerCodec {
     }
 
     val dateFmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
-    val rows = snapshot.transactions.sortedBy { it.timestamp }.map { tx ->
+    val filteredTxns = snapshot.transactions.filter { tx ->
+      (fromMillis == null || tx.timestamp >= fromMillis) &&
+        (toMillis == null || tx.timestamp <= toMillis)
+    }
+    val rows = filteredTxns.sortedBy { it.timestamp }.map { tx ->
       val sub = snapshot.subCategoryMap[tx.subCategoryId]
       val cat = sub?.let { snapshot.categoryMap[it.categoryId] }
       val shares = SplitCodec.decode(tx.splitJson)
@@ -842,5 +856,151 @@ object CsvLedgerCodec {
     return "\uFEFF" + (listOf(CSV_HEADERS) + rows).joinToString("\r\n") { row ->
       row.joinToString(",") { cell(it) }
     }
+  }
+}
+
+@Serializable
+data class SetupPersonDto(
+  val id: Long,
+  val name: String,
+  val icon: String = "👤",
+  val isSelf: Boolean = false,
+  val openingDuePaise: Long = 0L,
+)
+
+@Serializable
+data class SetupAccountDto(
+  val id: Long,
+  val name: String,
+  val icon: String = "🏦",
+  val kind: AccountKind = AccountKind.BANK,
+  val ownerPersonId: Long,
+  val openingBalancePaise: Long = 0L,
+  val archived: Boolean = false,
+)
+
+@Serializable
+data class SetupCategoryDto(
+  val id: Long,
+  val name: String,
+  val icon: String = "📁",
+  val type: CategoryType = CategoryType.EXPENSE,
+  val sortOrder: Int = 0,
+  val monthlyBudgetPaise: Long = 0L,
+  val allocationUsesPercent: Boolean = false,
+  val budgetPercent: Double = 0.0,
+)
+
+@Serializable
+data class SetupSubCategoryDto(
+  val id: Long,
+  val categoryId: Long,
+  val name: String,
+  val icon: String = "•",
+  val monthlyBudgetPaise: Long = 0L,
+  val needWant: NeedWantType = NeedWantType.NEED,
+  val paysLoan: Boolean = false,
+  val openingInvestedPaise: Long = 0L,
+  val sortOrder: Int = 0,
+)
+
+@Serializable
+data class SetupRecurringRuleDto(
+  val title: String,
+  val amountPaise: Long,
+  val subCategoryId: Long,
+  val fromAccountId: Long? = null,
+  val toAccountId: Long? = null,
+  val personId: Long,
+  val important: Boolean = false,
+  val note: String = "",
+  val frequency: RecurrenceFrequency = RecurrenceFrequency.MONTHLY,
+  val nextDueTimestamp: Long,
+  val isActive: Boolean = true,
+)
+
+@Serializable
+data class SetupConfigBackup(
+  val version: Int = 1,
+  val exportedAtMillis: Long = System.currentTimeMillis(),
+  val persons: List<SetupPersonDto> = emptyList(),
+  val accounts: List<SetupAccountDto> = emptyList(),
+  val categories: List<SetupCategoryDto> = emptyList(),
+  val subCategories: List<SetupSubCategoryDto> = emptyList(),
+  val recurringRules: List<SetupRecurringRuleDto> = emptyList(),
+  val savingsTargetPct: Int = 20,
+  val wantsLimitPct: Int = 30,
+  val emergencyMonths: Int = 6,
+)
+
+object SetupConfigCodec {
+  private val json = Json {
+    prettyPrint = true
+    ignoreUnknownKeys = true
+    encodeDefaults = true
+  }
+
+  fun encode(snapshot: VaultSnapshot, settings: VaultSettingsState): String {
+    val payload = SetupConfigBackup(
+      version = 1,
+      exportedAtMillis = System.currentTimeMillis(),
+      persons = snapshot.persons.map {
+        SetupPersonDto(it.id, it.name, it.icon, it.isSelf, it.openingDuePaise)
+      },
+      accounts = snapshot.accounts.map {
+        SetupAccountDto(it.id, it.name, it.icon, it.kind, it.ownerPersonId, it.openingBalancePaise, it.archived)
+      },
+      categories = snapshot.categories.sortedBy { it.sortOrder }.map {
+        SetupCategoryDto(
+          id = it.id,
+          name = it.name,
+          icon = it.icon,
+          type = it.type,
+          sortOrder = it.sortOrder,
+          monthlyBudgetPaise = it.monthlyBudgetPaise,
+          allocationUsesPercent = it.allocationUsesPercent,
+          budgetPercent = it.budgetPercent,
+        )
+      },
+      subCategories = snapshot.subCategories.sortedBy { it.sortOrder }.map {
+        SetupSubCategoryDto(
+          id = it.id,
+          categoryId = it.categoryId,
+          name = it.name,
+          icon = it.icon,
+          monthlyBudgetPaise = it.monthlyBudgetPaise,
+          needWant = it.needWant,
+          paysLoan = it.paysLoan,
+          openingInvestedPaise = it.openingInvestedPaise,
+          sortOrder = it.sortOrder,
+        )
+      },
+      recurringRules = snapshot.recurringRules.map {
+        SetupRecurringRuleDto(
+          title = it.title,
+          amountPaise = it.amountPaise,
+          subCategoryId = it.subCategoryId,
+          fromAccountId = it.fromAccountId,
+          toAccountId = it.toAccountId,
+          personId = it.personId,
+          important = it.important,
+          note = it.note,
+          frequency = it.frequency,
+          nextDueTimestamp = it.nextDueTimestamp,
+          isActive = it.isActive,
+        )
+      },
+      savingsTargetPct = settings.savingsTargetPct,
+      wantsLimitPct = settings.wantsLimitPct,
+      emergencyMonths = settings.emergencyMonths,
+    )
+    return json.encodeToString(payload)
+  }
+
+  fun decode(rawJson: String): SetupConfigBackup? {
+    return runCatching {
+      val parsed = json.decodeFromString<SetupConfigBackup>(rawJson)
+      if (parsed.persons.isEmpty() && parsed.accounts.isEmpty() && parsed.categories.isEmpty()) null else parsed
+    }.getOrNull()
   }
 }

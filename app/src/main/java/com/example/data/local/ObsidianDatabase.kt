@@ -20,7 +20,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     ValuationEntity::class,
     RecurringRuleEntity::class,
   ],
-  version = 4,
+  version = 5,
   exportSchema = false,
 )
 @TypeConverters(VaultConverters::class)
@@ -61,6 +61,14 @@ abstract class ObsidianDatabase : RoomDatabase() {
       }
     }
 
+    val MIGRATION_4_5 = object : Migration(4, 5) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE categories ADD COLUMN monthlyBudgetPaise INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE categories ADD COLUMN allocationUsesPercent INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE categories ADD COLUMN budgetPercent REAL NOT NULL DEFAULT 0.0")
+      }
+    }
+
     @Volatile
     private var INSTANCE: ObsidianDatabase? = null
 
@@ -79,7 +87,7 @@ abstract class ObsidianDatabase : RoomDatabase() {
 
     private fun buildDatabase(appContext: Context): ObsidianDatabase {
       return Room.databaseBuilder(appContext, ObsidianDatabase::class.java, DATABASE_NAME)
-        .addMigrations(MIGRATION_3_4)
+        .addMigrations(MIGRATION_3_4, MIGRATION_4_5)
         .fallbackToDestructiveMigration(dropAllTables = true)
         .addCallback(object : Callback() {
           override fun onCreate(db: SupportSQLiteDatabase) {
@@ -101,6 +109,17 @@ abstract class ObsidianDatabase : RoomDatabase() {
         db.execSQL("DELETE FROM accounts")
         db.execSQL("DELETE FROM persons")
         seedDefaultsInTx(db)
+        db.setTransactionSuccessful()
+      } finally {
+        db.endTransaction()
+      }
+    }
+
+    fun eraseEntriesOnly(db: SupportSQLiteDatabase) {
+      db.beginTransaction()
+      try {
+        db.execSQL("DELETE FROM valuations")
+        db.execSQL("DELETE FROM transactions")
         db.setTransactionSuccessful()
       } finally {
         db.endTransaction()
@@ -166,6 +185,7 @@ abstract class ObsidianDatabase : RoomDatabase() {
         SeedCat(
           "Self Transfer", "🔁", CategoryType.TRANSFER, NeedWantType.NEED,
           listOf(
+            SeedSub("Budget", "🎯"),
             SeedSub("Bank to Bank", "🏦"),
             SeedSub("Budget Move", "📒"),
             SeedSub("Wallet Top-Up", "📲"),
@@ -449,6 +469,9 @@ abstract class ObsidianDatabase : RoomDatabase() {
             put("icon", cat.icon)
             put("type", cat.type.name)
             put("sortOrder", catIdx)
+            put("monthlyBudgetPaise", 0L)
+            put("allocationUsesPercent", 0)
+            put("budgetPercent", 0.0)
           },
         )
         cat.subs.forEachIndexed { subIdx, sub ->

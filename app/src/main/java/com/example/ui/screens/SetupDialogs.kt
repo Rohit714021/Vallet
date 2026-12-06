@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -9,28 +11,43 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -41,12 +58,20 @@ import com.example.data.local.CategoryType
 import com.example.data.local.NeedWantType
 import com.example.data.local.PersonEntity
 import com.example.data.local.SubCategoryEntity
+import com.example.data.local.TransactionEntity
 import com.example.data.prefs.CurrencyFormatter
 import com.example.domain.CsvImportPreview
 import com.example.ui.components.EmojiPickerGrid
 import com.example.ui.theme.CoralCrimson
 import com.example.ui.theme.ElectricMint
 import com.example.ui.theme.WarmAmber
+import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -381,6 +406,9 @@ fun CategoryEditorDialog(
                 icon = icon.ifBlank { "📁" },
                 type = type,
                 sortOrder = existing?.sortOrder ?: nextSortOrder,
+                monthlyBudgetPaise = existing?.monthlyBudgetPaise ?: 0L,
+                allocationUsesPercent = existing?.allocationUsesPercent ?: false,
+                budgetPercent = existing?.budgetPercent ?: 0.0,
               ),
             )
           }
@@ -745,14 +773,216 @@ fun PinSetupDialog(
   )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CsvExportDialog(
+  defaultFileName: String,
+  transactions: List<TransactionEntity>,
+  onDismiss: () -> Unit,
+  onConfirmExport: (fileName: String, fromMillis: Long?, toMillis: Long?) -> Unit,
+) {
+  val zone = remember { ZoneId.systemDefault() }
+  val minTxMillis = remember(transactions) {
+    val minTs = transactions.minOfOrNull { it.timestamp } ?: System.currentTimeMillis()
+    val d = Instant.ofEpochMilli(minTs).atZone(zone).toLocalDate()
+    d.atStartOfDay(zone).toInstant().toEpochMilli()
+  }
+  val maxTxMillis = remember(transactions) {
+    val maxTs = maxOf(transactions.maxOfOrNull { it.timestamp } ?: System.currentTimeMillis(), System.currentTimeMillis())
+    val d = Instant.ofEpochMilli(maxTs).atZone(zone).toLocalDate()
+    d.atTime(23, 59, 59, 999_000_000).atZone(zone).toInstant().toEpochMilli()
+  }
+
+  var fileName by remember { mutableStateOf(defaultFileName) }
+  var fromMillis by remember { mutableLongStateOf(minTxMillis) }
+  var toMillis by remember { mutableLongStateOf(maxTxMillis) }
+
+  var pickFromDate by remember { mutableStateOf(false) }
+  var pickFromTime by remember { mutableStateOf(false) }
+  var pickToDate by remember { mutableStateOf(false) }
+  var pickToTime by remember { mutableStateOf(false) }
+
+  val fmt = remember { SimpleDateFormat("dd MMM yyyy HH:mm", Locale.getDefault()) }
+  val matchingCount = remember(transactions, fromMillis, toMillis) {
+    val startMs = minOf(fromMillis, toMillis)
+    val endMs = maxOf(fromMillis, toMillis)
+    transactions.count { it.timestamp in startMs..endMs }
+  }
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Export entries to CSV") },
+    text = {
+      Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        OutlinedTextField(
+          value = fileName,
+          onValueChange = { fileName = it },
+          label = { Text("Filename") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth().testTag("csv_export_filename_input"),
+        )
+
+        RangeDateTimeBox(
+          label = "From (default 00:00)",
+          display = fmt.format(Date(fromMillis)),
+          onPickDate = { pickFromDate = true },
+          onPickTime = { pickFromTime = true },
+          tagPrefix = "csv_export_from",
+        )
+        RangeDateTimeBox(
+          label = "To (default 23:59)",
+          display = fmt.format(Date(toMillis)),
+          onPickDate = { pickToDate = true },
+          onPickTime = { pickToTime = true },
+          tagPrefix = "csv_export_to",
+        )
+
+        Text(
+          text = "$matchingCount ${if (matchingCount == 1) "entry" else "entries"} in selected range",
+          style = MaterialTheme.typography.labelMedium,
+          color = ElectricMint,
+        )
+      }
+    },
+    confirmButton = {
+      val cleanName = fileName.trim().let { if (it.endsWith(".csv", ignoreCase = true)) it else "$it.csv" }
+      Button(
+        onClick = {
+          onConfirmExport(cleanName, minOf(fromMillis, toMillis), maxOf(fromMillis, toMillis))
+        },
+        enabled = fileName.trim().isNotEmpty(),
+        modifier = Modifier.testTag("csv_export_confirm_button"),
+      ) {
+        Text("Download CSV")
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) { Text("Cancel") }
+    },
+  )
+
+  if (pickFromDate) {
+    val dp = rememberDatePickerState(initialSelectedDateMillis = fromMillis)
+    DatePickerDialog(
+      onDismissRequest = { pickFromDate = false },
+      confirmButton = {
+        TextButton(onClick = {
+          dp.selectedDateMillis?.let { ms ->
+            val oldTime = Instant.ofEpochMilli(fromMillis).atZone(zone).toLocalTime()
+            val newDate = Instant.ofEpochMilli(ms).atZone(ZoneId.of("UTC")).toLocalDate()
+            fromMillis = LocalDateTime.of(newDate, oldTime).atZone(zone).toInstant().toEpochMilli()
+          }
+          pickFromDate = false
+        }) { Text("OK") }
+      },
+      dismissButton = { TextButton(onClick = { pickFromDate = false }) { Text("Cancel") } },
+    ) { DatePicker(state = dp) }
+  }
+  if (pickFromTime) {
+    val t = Instant.ofEpochMilli(fromMillis).atZone(zone).toLocalTime()
+    val tp = rememberTimePickerState(initialHour = t.hour, initialMinute = t.minute)
+    AlertDialog(
+      onDismissRequest = { pickFromTime = false },
+      title = { Text("From time") },
+      text = { TimePicker(state = tp) },
+      confirmButton = {
+        TextButton(onClick = {
+          val d = Instant.ofEpochMilli(fromMillis).atZone(zone).toLocalDate()
+          fromMillis = LocalDateTime.of(d, LocalTime.of(tp.hour, tp.minute)).atZone(zone).toInstant().toEpochMilli()
+          pickFromTime = false
+        }) { Text("OK") }
+      },
+      dismissButton = { TextButton(onClick = { pickFromTime = false }) { Text("Cancel") } },
+    )
+  }
+  if (pickToDate) {
+    val dp = rememberDatePickerState(initialSelectedDateMillis = toMillis)
+    DatePickerDialog(
+      onDismissRequest = { pickToDate = false },
+      confirmButton = {
+        TextButton(onClick = {
+          dp.selectedDateMillis?.let { ms ->
+            val oldTime = Instant.ofEpochMilli(toMillis).atZone(zone).toLocalTime()
+            val newDate = Instant.ofEpochMilli(ms).atZone(ZoneId.of("UTC")).toLocalDate()
+            toMillis = LocalDateTime.of(newDate, oldTime).atZone(zone).toInstant().toEpochMilli()
+          }
+          pickToDate = false
+        }) { Text("OK") }
+      },
+      dismissButton = { TextButton(onClick = { pickToDate = false }) { Text("Cancel") } },
+    ) { DatePicker(state = dp) }
+  }
+  if (pickToTime) {
+    val t = Instant.ofEpochMilli(toMillis).atZone(zone).toLocalTime()
+    val tp = rememberTimePickerState(initialHour = t.hour, initialMinute = t.minute)
+    AlertDialog(
+      onDismissRequest = { pickToTime = false },
+      title = { Text("To time") },
+      text = { TimePicker(state = tp) },
+      confirmButton = {
+        TextButton(onClick = {
+          val d = Instant.ofEpochMilli(toMillis).atZone(zone).toLocalDate()
+          toMillis = LocalDateTime.of(d, LocalTime.of(tp.hour, tp.minute, 59)).atZone(zone).toInstant().toEpochMilli()
+          pickToTime = false
+        }) { Text("OK") }
+      },
+      dismissButton = { TextButton(onClick = { pickToTime = false }) { Text("Cancel") } },
+    )
+  }
+}
+
+@Composable
+private fun RangeDateTimeBox(
+  label: String,
+  display: String,
+  onPickDate: () -> Unit,
+  onPickTime: () -> Unit,
+  tagPrefix: String,
+) {
+  Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(10.dp))
+        .background(MaterialTheme.colorScheme.surface)
+        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
+        .clickable { onPickDate() }
+        .padding(horizontal = 12.dp, vertical = 10.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Text(display, style = MaterialTheme.typography.bodyMedium)
+      Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(
+          imageVector = Icons.Default.CalendarMonth,
+          contentDescription = "Pick date for $label",
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.clickable { onPickDate() }.testTag("${tagPrefix}_date"),
+        )
+        Icon(
+          imageVector = Icons.Default.Schedule,
+          contentDescription = "Pick time for $label",
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.clickable { onPickTime() }.testTag("${tagPrefix}_time"),
+        )
+      }
+    }
+  }
+}
+
 @Composable
 fun CsvImportPreviewDialog(
   preview: CsvImportPreview,
   onDismiss: () -> Unit,
-  onConfirmImport: (skipDuplicates: Boolean) -> Unit,
+  onConfirmImport: (skipDuplicates: Boolean, replaceExisting: Boolean) -> Unit,
 ) {
+  var replaceExisting by remember(preview) { mutableStateOf(false) }
   var skipDuplicates by remember(preview) { mutableStateOf(true) }
-  val importCount = if (skipDuplicates) preview.newCount else preview.totalValidCount
+  val importCount = if (replaceExisting || !skipDuplicates) preview.totalValidCount else preview.newCount
 
   AlertDialog(
     onDismissRequest = onDismiss,
@@ -772,7 +1002,53 @@ fun CsvImportPreviewDialog(
           style = MaterialTheme.typography.bodyMedium,
           color = ElectricMint,
         )
-        if (preview.duplicateCount > 0) {
+
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          Text(
+            text = "Import mode",
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+          )
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(8.dp))
+              .clickable { replaceExisting = false }
+              .padding(vertical = 4.dp)
+              .testTag("csv_import_mode_update"),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            RadioButton(selected = !replaceExisting, onClick = { replaceExisting = false })
+            Column {
+              Text("Update", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+              Text(
+                text = "Add uploaded entries without removing existing entries",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(8.dp))
+              .clickable { replaceExisting = true }
+              .padding(vertical = 4.dp)
+              .testTag("csv_import_mode_replace"),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            RadioButton(selected = replaceExisting, onClick = { replaceExisting = true })
+            Column {
+              Text("Replace", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+              Text(
+                text = "Remove all existing entries first, then add uploaded entries",
+                style = MaterialTheme.typography.labelSmall,
+                color = CoralCrimson,
+              )
+            }
+          }
+        }
+
+        if (!replaceExisting && preview.duplicateCount > 0) {
           Row(
             modifier = Modifier.fillMaxWidth().clickable { skipDuplicates = !skipDuplicates },
             verticalAlignment = Alignment.CenterVertically,
@@ -817,10 +1093,14 @@ fun CsvImportPreviewDialog(
     },
     confirmButton = {
       Button(
-        onClick = { onConfirmImport(skipDuplicates) },
+        onClick = { onConfirmImport(skipDuplicates, replaceExisting) },
         enabled = importCount > 0,
+        modifier = Modifier.testTag("csv_import_confirm_button"),
       ) {
-        Text("Import $importCount ${if (importCount == 1) "entry" else "entries"}")
+        Text(
+          if (replaceExisting) "Replace with $importCount"
+          else "Update (+$importCount)",
+        )
       }
     },
     dismissButton = {

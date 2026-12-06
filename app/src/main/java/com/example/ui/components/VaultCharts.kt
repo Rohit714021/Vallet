@@ -49,12 +49,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.prefs.CurrencyFormatter
 import com.example.data.prefs.VaultCurrency
+import com.example.domain.BreakdownTimePoint
 import com.example.domain.BudgetSpendingTrendPoint
 import com.example.ui.theme.ChartOtherSlice
 import com.example.ui.theme.ChartSlicePalette
 import com.example.ui.theme.CoolSapphire
 import com.example.ui.theme.ElectricMint
 import com.example.ui.theme.ExpenseRed
+import com.example.ui.theme.WarmAmber
 import kotlin.math.atan2
 import kotlin.math.roundToLong
 import kotlin.math.sqrt
@@ -729,6 +731,707 @@ fun TrackerSpendingTrendLineChart(
       ) {
         Text(
           text = "${sel.label} — Spent: ${CurrencyFormatter.formatPaise(sel.spentPaise, currency)} · Budget: ${CurrencyFormatter.formatPaise(sel.plannedBudgetPaise, currency)}$status$momDelta",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurface,
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+fun TrackerWantNeedPercentChart(
+  rows: List<com.example.domain.WantNeedTypeRow>,
+  currency: VaultCurrency,
+  modifier: Modifier = Modifier,
+) {
+  if (rows.isEmpty()) return
+  val lineColor = MaterialTheme.colorScheme.outline
+  val needColor = ElectricMint
+  val wantColor = com.example.ui.theme.WarmAmber
+  var selectedIdx by remember(rows) { mutableStateOf<Int?>(null) }
+
+  Column(modifier = modifier.fillMaxWidth()) {
+    Text(
+      text = "0%–100% split by Need vs Want · tap a group to inspect",
+      style = MaterialTheme.typography.labelSmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(6.dp))
+
+    Canvas(
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(140.dp)
+        .pointerInput(rows.size) {
+          detectTapGestures { offset ->
+            val count = rows.size.coerceAtLeast(1)
+            val idx = ((offset.x / size.width) * count).toInt().coerceIn(0, count - 1)
+            selectedIdx = if (selectedIdx == idx) null else idx
+          }
+        },
+    ) {
+      val slotCount = rows.size.coerceAtLeast(1)
+      val slotWidth = size.width / slotCount
+      val topPad = 8.dp.toPx()
+      val baseLineY = size.height - 10.dp.toPx()
+      val chartHeight = (baseLineY - topPad).coerceAtLeast(1f)
+      val barWidth = minOf(18.dp.toPx(), ((slotWidth - 18.dp.toPx()) / 2f).coerceAtLeast(6.dp.toPx()))
+      val gap = 4.dp.toPx()
+      val gridDash = PathEffect.dashPathEffect(floatArrayOf(5f, 5f), 0f)
+
+      listOf(0f, 0.5f, 1f).forEachIndexed { idx, frac ->
+        val y = baseLineY - frac * chartHeight
+        drawLine(
+          color = if (idx == 0) lineColor else lineColor.copy(alpha = 0.45f),
+          start = Offset(0f, y),
+          end = Offset(size.width, y),
+          strokeWidth = 1.dp.toPx(),
+          pathEffect = if (idx == 0) null else gridDash,
+        )
+      }
+
+      rows.forEachIndexed { idx, row ->
+        val isDimmed = selectedIdx != null && selectedIdx != idx
+        val groupWidth = barWidth * 2f + gap
+        val startX = idx * slotWidth + (slotWidth - groupWidth) / 2f
+
+        val needFrac = (row.needPct / 100.0).toFloat().coerceIn(0f, 1f)
+        if (needFrac > 0f) {
+          val h = (needFrac * chartHeight).coerceAtLeast(3.dp.toPx())
+          drawRoundRect(
+            color = if (isDimmed) needColor.copy(alpha = 0.35f) else needColor,
+            topLeft = Offset(startX, baseLineY - h),
+            size = Size(barWidth, h),
+            cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+          )
+        }
+
+        val wantFrac = (row.wantPct / 100.0).toFloat().coerceIn(0f, 1f)
+        if (wantFrac > 0f) {
+          val h = (wantFrac * chartHeight).coerceAtLeast(3.dp.toPx())
+          drawRoundRect(
+            color = if (isDimmed) wantColor.copy(alpha = 0.35f) else wantColor,
+            topLeft = Offset(startX + barWidth + gap, baseLineY - h),
+            size = Size(barWidth, h),
+            cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+          )
+        }
+      }
+    }
+
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceAround,
+    ) {
+      rows.forEachIndexed { idx, row ->
+        val isSel = selectedIdx == idx
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+          Text(
+            text = row.label,
+            style = MaterialTheme.typography.labelSmall.copy(
+              fontWeight = if (isSel) FontWeight.Bold else FontWeight.SemiBold,
+            ),
+            color = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+          )
+          Text(
+            text = "${row.needPct.roundToLong()}% / ${row.wantPct.roundToLong()}%",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+    }
+
+    Spacer(Modifier.height(8.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(modifier = Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(needColor))
+        Spacer(Modifier.width(5.dp))
+        Text("Need %", style = MaterialTheme.typography.bodySmall)
+      }
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(modifier = Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(wantColor))
+        Spacer(Modifier.width(5.dp))
+        Text("Want %", style = MaterialTheme.typography.bodySmall)
+      }
+    }
+
+    val sel = selectedIdx?.let { rows.getOrNull(it) }
+    if (sel != null) {
+      Spacer(Modifier.height(8.dp))
+      Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Text(
+          text = "${sel.label} — Need: ${sel.needPct.roundToLong()}% (${CurrencyFormatter.formatPaise(sel.needPaise, currency)}) · Want: ${sel.wantPct.roundToLong()}% (${CurrencyFormatter.formatPaise(sel.wantPaise, currency)})",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurface,
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+fun CompactPieChart(
+  items: List<DonutSliceItem>,
+  currency: VaultCurrency,
+  modifier: Modifier = Modifier,
+  emptyLabel: String = "No data",
+) {
+  val slices = remember(items) {
+    items.filter { it.valuePaise > 0L }.mapIndexed { idx, item ->
+      Triple(item.name, item.valuePaise, item.color ?: ChartSlicePalette[idx % ChartSlicePalette.size])
+    }
+  }
+  val total = slices.sumOf { it.second }
+  if (total <= 0L) {
+    Box(
+      modifier = modifier.size(116.dp),
+      contentAlignment = Alignment.Center,
+    ) {
+      Text(
+        text = emptyLabel,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+      )
+    }
+    return
+  }
+
+  var selectedIdx by remember(slices) { mutableStateOf<Int?>(null) }
+  var animateIn by remember(slices) { mutableStateOf(false) }
+  LaunchedEffect(slices) { animateIn = true }
+  val sweepProgress by animateFloatAsState(
+    targetValue = if (animateIn) 1f else 0f,
+    animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+    label = "compact_pie_sweep",
+  )
+
+  val surfaceColor = MaterialTheme.colorScheme.surface
+  val active = selectedIdx?.let { slices.getOrNull(it) }
+
+  Column(
+    modifier = modifier,
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    Canvas(
+      modifier = Modifier
+        .size(116.dp)
+        .pointerInput(slices, total) {
+          detectTapGestures { offset ->
+            val cx = size.width / 2f
+            val cy = size.height / 2f
+            val dx = offset.x - cx
+            val dy = offset.y - cy
+            val dist = sqrt(dx * dx + dy * dy)
+            if (dist > size.width * 0.5f) {
+              selectedIdx = null
+              return@detectTapGestures
+            }
+            var angleDeg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())) + 90.0
+            if (angleDeg < 0) angleDeg += 360.0
+            var acc = 0.0
+            slices.forEachIndexed { idx, (_, value, _) ->
+              val sweep = (value.toDouble() / total.toDouble()) * 360.0
+              if (angleDeg in acc..(acc + sweep)) {
+                selectedIdx = if (selectedIdx == idx) null else idx
+                return@detectTapGestures
+              }
+              acc += sweep
+            }
+          }
+        },
+    ) {
+      var startAngle = -90f
+      slices.forEachIndexed { idx, (_, value, color) ->
+        val isSel = selectedIdx == idx
+        val dimmed = selectedIdx != null && !isSel
+        val rawSweep = (value.toFloat() / total.toFloat()) * 360f * sweepProgress
+        drawArc(
+          color = if (dimmed) color.copy(alpha = 0.35f) else color,
+          startAngle = startAngle,
+          sweepAngle = rawSweep.coerceAtLeast(0.5f),
+          useCenter = true,
+          size = size,
+        )
+        if (slices.size > 1) {
+          drawArc(
+            color = surfaceColor,
+            startAngle = startAngle,
+            sweepAngle = rawSweep.coerceAtLeast(0.5f),
+            useCenter = true,
+            size = size,
+            style = Stroke(width = 1.5.dp.toPx()),
+          )
+        }
+        startAngle += (value.toFloat() / total.toFloat()) * 360f
+      }
+    }
+
+    if (active != null) {
+      val pct = ((active.second * 100.0) / total).roundToLong()
+      Text(
+        text = "${active.first}: $pct%",
+        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+        color = active.third,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = TextAlign.Center,
+      )
+    } else {
+      Text(
+        text = "Total ${CurrencyFormatter.formatCompactPaise(total, currency)}",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+      )
+    }
+  }
+}
+
+data class CategoryBarItem(
+  val label: String,
+  val actualPaise: Long,
+  val targetPaise: Long,
+  val color: Color,
+)
+
+@Composable
+fun CategoryPieWithLegend(
+  items: List<DonutSliceItem>,
+  currency: VaultCurrency,
+  emptyLabel: String,
+  modifier: Modifier = Modifier,
+) {
+  val slices = remember(items) {
+    items.filter { it.valuePaise > 0L }.mapIndexed { idx, item ->
+      Triple(item.name, item.valuePaise, item.color ?: ChartSlicePalette[idx % ChartSlicePalette.size])
+    }
+  }
+  val total = slices.sumOf { it.second }
+  if (total <= 0L) {
+    Text(
+      text = emptyLabel,
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    return
+  }
+  Row(
+    modifier = modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    CompactPieChart(
+      items = items,
+      currency = currency,
+      emptyLabel = emptyLabel,
+    )
+    Column(
+      modifier = Modifier.weight(1f),
+      verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+      slices.take(6).forEach { (name, value, color) ->
+        val pct = ((value * 100.0) / total).roundToLong()
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Box(
+            modifier = Modifier
+              .size(9.dp)
+              .clip(RoundedCornerShape(2.dp))
+              .background(color),
+          )
+          Spacer(Modifier.width(6.dp))
+          Text(
+            text = name,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+          )
+          Spacer(Modifier.width(6.dp))
+          Text(
+            text = "$pct% · ${CurrencyFormatter.formatCompactPaise(value, currency)}",
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+          )
+        }
+      }
+      if (slices.size > 6) {
+        Text(
+          text = "+${slices.size - 6} more categories",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+fun CategoryBreakdownBarChart(
+  items: List<CategoryBarItem>,
+  actualLabel: String,
+  targetLabel: String,
+  currency: VaultCurrency,
+  modifier: Modifier = Modifier,
+) {
+  val visible = remember(items) { items.take(8) }
+  if (visible.isEmpty()) return
+  val maxPaise = remember(visible) {
+    visible.maxOf { maxOf(it.actualPaise, it.targetPaise) }.coerceAtLeast(1L)
+  }
+  val lineColor = MaterialTheme.colorScheme.outline
+  val targetColor = CoolSapphire
+  var selectedIdx by remember(visible) { mutableStateOf<Int?>(null) }
+
+  Column(modifier = modifier.fillMaxWidth()) {
+    Text(
+      text = "Tap a category bar group to inspect amounts",
+      style = MaterialTheme.typography.labelSmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(6.dp))
+
+    Canvas(
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(152.dp)
+        .pointerInput(visible.size) {
+          detectTapGestures { offset ->
+            val count = visible.size.coerceAtLeast(1)
+            val idx = ((offset.x / size.width) * count).toInt().coerceIn(0, count - 1)
+            selectedIdx = if (selectedIdx == idx) null else idx
+          }
+        },
+    ) {
+      val slotCount = visible.size.coerceAtLeast(1)
+      val slotWidth = size.width / slotCount
+      val topPad = 8.dp.toPx()
+      val baseLineY = size.height - 8.dp.toPx()
+      val chartHeight = (baseLineY - topPad).coerceAtLeast(1f)
+      val barWidth = minOf(15.dp.toPx(), ((slotWidth - 14.dp.toPx()) / 2f).coerceAtLeast(5.dp.toPx()))
+      val gap = 3.dp.toPx()
+      val gridDash = PathEffect.dashPathEffect(floatArrayOf(5f, 5f), 0f)
+
+      listOf(0f, 0.5f, 1f).forEachIndexed { idx, frac ->
+        val y = baseLineY - frac * chartHeight
+        drawLine(
+          color = if (idx == 0) lineColor else lineColor.copy(alpha = 0.45f),
+          start = Offset(0f, y),
+          end = Offset(size.width, y),
+          strokeWidth = 1.dp.toPx(),
+          pathEffect = if (idx == 0) null else gridDash,
+        )
+      }
+
+      visible.forEachIndexed { idx, item ->
+        val isDimmed = selectedIdx != null && selectedIdx != idx
+        val hasTarget = item.targetPaise > 0L
+        val groupWidth = if (hasTarget) barWidth * 2f + gap else barWidth
+        val startX = idx * slotWidth + (slotWidth - groupWidth) / 2f
+
+        val actualFrac = (item.actualPaise.toFloat() / maxPaise.toFloat()).coerceIn(0f, 1f)
+        if (item.actualPaise > 0L) {
+          val h = (actualFrac * chartHeight).coerceAtLeast(3.dp.toPx())
+          drawRoundRect(
+            color = if (isDimmed) item.color.copy(alpha = 0.35f) else item.color,
+            topLeft = Offset(startX, baseLineY - h),
+            size = Size(barWidth, h),
+            cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+          )
+        }
+
+        if (hasTarget) {
+          val targetFrac = (item.targetPaise.toFloat() / maxPaise.toFloat()).coerceIn(0f, 1f)
+          val h = (targetFrac * chartHeight).coerceAtLeast(3.dp.toPx())
+          drawRoundRect(
+            color = if (isDimmed) targetColor.copy(alpha = 0.25f) else targetColor.copy(alpha = 0.7f),
+            topLeft = Offset(startX + barWidth + gap, baseLineY - h),
+            size = Size(barWidth, h),
+            cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+          )
+        }
+      }
+    }
+
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceAround,
+    ) {
+      visible.forEachIndexed { idx, item ->
+        val isSel = selectedIdx == idx
+        Text(
+          text = item.label.take(7),
+          style = MaterialTheme.typography.labelSmall.copy(
+            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
+          ),
+          color = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          textAlign = TextAlign.Center,
+          modifier = Modifier.weight(1f).padding(horizontal = 2.dp),
+        )
+      }
+    }
+
+    Spacer(Modifier.height(8.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(modifier = Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(visible.first().color))
+        Spacer(Modifier.width(5.dp))
+        Text(actualLabel, style = MaterialTheme.typography.bodySmall)
+      }
+      if (visible.any { it.targetPaise > 0L }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Box(modifier = Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(targetColor.copy(alpha = 0.7f)))
+          Spacer(Modifier.width(5.dp))
+          Text(targetLabel, style = MaterialTheme.typography.bodySmall)
+        }
+      }
+    }
+
+    val sel = selectedIdx?.let { visible.getOrNull(it) }
+    if (sel != null) {
+      val pctText = if (sel.targetPaise > 0L) {
+        " (${((sel.actualPaise * 100.0) / sel.targetPaise).roundToLong()}%)"
+      } else ""
+      Spacer(Modifier.height(8.dp))
+      Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Text(
+          text = "${sel.label} — $actualLabel: ${CurrencyFormatter.formatPaise(sel.actualPaise, currency)} · $targetLabel: ${if (sel.targetPaise > 0L) CurrencyFormatter.formatPaise(sel.targetPaise, currency) else "Not set"}$pctText",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurface,
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+fun CategoryBreakdownLineChart(
+  points: List<BreakdownTimePoint>,
+  actualLabel: String,
+  targetLabel: String,
+  actualColor: Color,
+  currency: VaultCurrency,
+  modifier: Modifier = Modifier,
+) {
+  if (points.isEmpty()) return
+  val maxPaise = remember(points) {
+    points.maxOf { maxOf(it.actualPaise, it.targetPaise) }.coerceAtLeast(1L)
+  }
+  val hasTarget = remember(points) { points.any { it.targetPaise > 0L } }
+  val lineColor = MaterialTheme.colorScheme.outline
+  val targetColor = CoolSapphire
+  val cardColor = MaterialTheme.colorScheme.surface
+  var selectedIdx by remember(points) { mutableStateOf<Int?>(null) }
+
+  val labelIndices = remember(points.size) {
+    when {
+      points.size <= 6 -> points.indices.toList()
+      else -> {
+        val step = ((points.size - 1) / 4).coerceAtLeast(1)
+        ((0 until points.size step step).toList() + (points.size - 1)).distinct()
+      }
+    }
+  }
+
+  Column(modifier = modifier.fillMaxWidth()) {
+    Text(
+      text = "Tap a point on the timeline to inspect values",
+      style = MaterialTheme.typography.labelSmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(6.dp))
+
+    Canvas(
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(152.dp)
+        .pointerInput(points.size) {
+          detectTapGestures { offset ->
+            if (points.size == 1) {
+              selectedIdx = if (selectedIdx == 0) null else 0
+            } else {
+              val hPad = 12.dp.toPx()
+              val usableW = (size.width - hPad * 2f).coerceAtLeast(1f)
+              val raw = ((offset.x - hPad) / usableW) * (points.size - 1)
+              val idx = kotlin.math.round(raw).toInt().coerceIn(0, points.size - 1)
+              selectedIdx = if (selectedIdx == idx) null else idx
+            }
+          }
+        },
+    ) {
+      val hPad = 12.dp.toPx()
+      val vPadTop = 10.dp.toPx()
+      val vPadBot = 10.dp.toPx()
+      val usableW = (size.width - hPad * 2f).coerceAtLeast(1f)
+      val usableH = (size.height - vPadTop - vPadBot).coerceAtLeast(1f)
+      val gridDash = PathEffect.dashPathEffect(floatArrayOf(5f, 5f), 0f)
+      val targetDash = PathEffect.dashPathEffect(floatArrayOf(9f, 6f), 0f)
+
+      listOf(0f, 0.5f, 1f).forEachIndexed { idx, frac ->
+        val y = vPadTop + usableH * (1f - frac)
+        drawLine(
+          color = if (idx == 0) lineColor else lineColor.copy(alpha = 0.45f),
+          start = Offset(hPad, y),
+          end = Offset(size.width - hPad, y),
+          strokeWidth = 1.dp.toPx(),
+          pathEffect = if (idx == 0) null else gridDash,
+        )
+      }
+
+      fun xAt(index: Int): Float = if (points.size == 1) {
+        size.width / 2f
+      } else {
+        hPad + (index.toFloat() / (points.size - 1).toFloat()) * usableW
+      }
+
+      fun yAt(paise: Long): Float {
+        val ratio = (paise.toFloat() / maxPaise.toFloat()).coerceIn(0f, 1f)
+        return vPadTop + usableH * (1f - ratio)
+      }
+
+      if (points.size >= 2) {
+        val fillPath = Path().apply {
+          moveTo(xAt(0), vPadTop + usableH)
+          points.forEachIndexed { idx, p -> lineTo(xAt(idx), yAt(p.actualPaise)) }
+          lineTo(xAt(points.lastIndex), vPadTop + usableH)
+          close()
+        }
+        drawPath(
+          path = fillPath,
+          brush = Brush.verticalGradient(
+            colors = listOf(actualColor.copy(alpha = 0.24f), Color.Transparent),
+            startY = vPadTop,
+            endY = vPadTop + usableH,
+          ),
+        )
+      }
+
+      if (hasTarget) {
+        if (points.size >= 2) {
+          val tPath = Path().apply {
+            points.forEachIndexed { idx, p ->
+              val pt = Offset(xAt(idx), yAt(p.targetPaise))
+              if (idx == 0) moveTo(pt.x, pt.y) else lineTo(pt.x, pt.y)
+            }
+          }
+          drawPath(
+            path = tPath,
+            color = targetColor,
+            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, pathEffect = targetDash),
+          )
+        } else {
+          val y = yAt(points.first().targetPaise)
+          drawLine(
+            color = targetColor,
+            start = Offset(hPad, y),
+            end = Offset(size.width - hPad, y),
+            strokeWidth = 2.dp.toPx(),
+            pathEffect = targetDash,
+          )
+        }
+      }
+
+      if (points.size >= 2) {
+        val aPath = Path().apply {
+          points.forEachIndexed { idx, p ->
+            val pt = Offset(xAt(idx), yAt(p.actualPaise))
+            if (idx == 0) moveTo(pt.x, pt.y) else lineTo(pt.x, pt.y)
+          }
+        }
+        drawPath(
+          path = aPath,
+          color = actualColor,
+          style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round),
+        )
+      }
+
+      points.forEachIndexed { idx, p ->
+        val isSel = selectedIdx == idx
+        if (isSel) {
+          drawLine(
+            color = lineColor,
+            start = Offset(xAt(idx), vPadTop),
+            end = Offset(xAt(idx), vPadTop + usableH),
+            strokeWidth = 1.dp.toPx(),
+            pathEffect = gridDash,
+          )
+        }
+        if (hasTarget) {
+          val tPt = Offset(xAt(idx), yAt(p.targetPaise))
+          drawCircle(color = cardColor, radius = if (isSel) 5.dp.toPx() else 3.2.dp.toPx(), center = tPt)
+          drawCircle(color = targetColor, radius = if (isSel) 3.2.dp.toPx() else 2.dp.toPx(), center = tPt)
+        }
+        val aPt = Offset(xAt(idx), yAt(p.actualPaise))
+        drawCircle(color = cardColor, radius = if (isSel) 6.dp.toPx() else 4.2.dp.toPx(), center = aPt)
+        drawCircle(color = actualColor, radius = if (isSel) 4.2.dp.toPx() else 2.8.dp.toPx(), center = aPt)
+      }
+    }
+
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      labelIndices.forEach { idx ->
+        val isSel = selectedIdx == idx
+        Text(
+          text = points[idx].label,
+          style = MaterialTheme.typography.labelSmall.copy(
+            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
+          ),
+          color = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+    }
+
+    Spacer(Modifier.height(8.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(modifier = Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(actualColor))
+        Spacer(Modifier.width(5.dp))
+        Text(actualLabel, style = MaterialTheme.typography.bodySmall)
+      }
+      if (hasTarget) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Box(modifier = Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(targetColor))
+          Spacer(Modifier.width(5.dp))
+          Text(targetLabel, style = MaterialTheme.typography.bodySmall)
+        }
+      }
+    }
+
+    val sel = selectedIdx?.let { points.getOrNull(it) }
+    if (sel != null) {
+      Spacer(Modifier.height(8.dp))
+      Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Text(
+          text = "${sel.label} — $actualLabel: ${CurrencyFormatter.formatPaise(sel.actualPaise, currency)}${if (sel.targetPaise > 0L) " · $targetLabel: ${CurrencyFormatter.formatPaise(sel.targetPaise, currency)}" else ""}",
           style = MaterialTheme.typography.labelSmall,
           color = MaterialTheme.colorScheme.onSurface,
           modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),

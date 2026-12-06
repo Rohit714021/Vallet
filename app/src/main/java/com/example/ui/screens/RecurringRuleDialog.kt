@@ -47,13 +47,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.FilterChip
 import com.example.data.local.CategoryType
 import com.example.data.local.RecurrenceFrequency
 import com.example.data.local.RecurringRuleEntity
 import com.example.data.prefs.CurrencyFormatter
 import com.example.domain.VaultSnapshot
-import com.example.ui.components.SegmentedOption
-import com.example.ui.components.SegmentedToggle
 import com.example.ui.theme.CoralCrimson
 import java.text.SimpleDateFormat
 import java.time.Instant
@@ -63,7 +64,7 @@ import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun RecurringRuleEditorDialog(
   existing: RecurringRuleEntity?,
@@ -150,11 +151,18 @@ fun RecurringRuleEditorDialog(
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
-          SegmentedToggle(
-            options = RecurrenceFrequency.entries.map { SegmentedOption(it, it.label) },
-            selected = frequency,
-            onSelect = { frequency = it },
-          )
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            RecurrenceFrequency.entries.forEach { freq ->
+              FilterChip(
+                selected = frequency == freq,
+                onClick = { frequency = freq },
+                label = { Text(freq.label) },
+              )
+            }
+          }
         }
 
         ExposedDropdownMenuBox(

@@ -29,6 +29,7 @@ import com.example.domain.LoanCalculator
 import com.example.domain.NormalCalcEngine
 import com.example.domain.PortfolioEngine
 import com.example.domain.RecurringScheduler
+import com.example.domain.SetupConfigCodec
 import com.example.domain.SipCalculator
 import com.example.domain.VaultSnapshot
 import org.junit.Assert.assertEquals
@@ -570,5 +571,254 @@ class ExampleUnitTest {
     assertTrue(preview.parsedEntries.any { it.categoryType == CategoryType.INVESTMENT && it.fromAccountName != null })
     assertTrue(preview.parsedEntries.any { it.categoryType == CategoryType.LOAN && it.loanDirection == LoanDirection.GIVE })
     assertTrue(preview.parsedEntries.any { it.categoryType == CategoryType.LOAN && it.loanDirection == LoanDirection.GET })
+  }
+
+  @Test
+  fun `yearly recurrence, budget sub-category standard, range report, and category matrices compute accurately`() {
+    val zone = ZoneId.of("UTC")
+    fun millis(y: Int, m: Int, d: Int, h: Int = 10): Long =
+      LocalDateTime.of(y, m, d, h, 0).atZone(zone).toInstant().toEpochMilli()
+
+    val yearlyRule = RecurringRuleEntity(
+      id = 31L,
+      title = "Annual Renewal",
+      amountPaise = 2_400_00L,
+      subCategoryId = 1002L,
+      fromAccountId = 10L,
+      personId = 1L,
+      frequency = RecurrenceFrequency.YEARLY,
+      nextDueTimestamp = millis(2025, 1, 10),
+      isActive = true,
+    )
+    val yRes = RecurringScheduler.materializeDue(yearlyRule, millis(2026, 5, 1), zone)
+    assertEquals(2, yRes.transactions.size)
+    assertEquals(millis(2025, 1, 10), yRes.transactions[0].timestamp)
+    assertEquals(millis(2026, 1, 10), yRes.transactions[1].timestamp)
+    assertEquals(millis(2027, 1, 10), yRes.updatedRule.nextDueTimestamp)
+
+    val me = PersonEntity(id = 1L, name = "Me", isSelf = true)
+    val slice = AccountEntity(id = 10L, name = "Slice", kind = AccountKind.BANK, ownerPersonId = 1L)
+    val demat = AccountEntity(id = 11L, name = "Zerodha", kind = AccountKind.DEMAT, ownerPersonId = 1L)
+    val crypto = AccountEntity(id = 12L, name = "CoinDCX", kind = AccountKind.CRYPTO, ownerPersonId = 1L)
+
+    val catTransfer = CategoryEntity(id = 100L, name = "Self Transfer", type = CategoryType.TRANSFER, sortOrder = 0)
+    val catFood = CategoryEntity(
+      id = 101L,
+      name = "Food",
+      type = CategoryType.EXPENSE,
+      sortOrder = 1,
+      allocationUsesPercent = true,
+      budgetPercent = 25.0,
+    )
+    val catSalary = CategoryEntity(
+      id = 102L,
+      name = "Salary",
+      type = CategoryType.INCOME,
+      sortOrder = 2,
+      monthlyBudgetPaise = 100_000_00L,
+    )
+    val catInv = CategoryEntity(
+      id = 103L,
+      name = "Investment",
+      type = CategoryType.INVESTMENT,
+      sortOrder = 3,
+      monthlyBudgetPaise = 15_000_00L,
+    )
+
+    val subBudget = SubCategoryEntity(id = 1000L, categoryId = 100L, name = "Budget")
+    val subGroceries = SubCategoryEntity(id = 1001L, categoryId = 101L, name = "Groceries", needWant = NeedWantType.NEED)
+    val subDine = SubCategoryEntity(id = 1002L, categoryId = 101L, name = "Dine Out", needWant = NeedWantType.WANT)
+    val subCorp = SubCategoryEntity(id = 1003L, categoryId = 102L, name = "Corporate", needWant = NeedWantType.NEED)
+    val subSip = SubCategoryEntity(id = 1004L, categoryId = 103L, name = "SIP", needWant = NeedWantType.NEED)
+
+    val txBudget = TransactionEntity(
+      id = 1L, timestamp = millis(2026, 6, 1), amountPaise = 40_000_00L,
+      subCategoryId = 1000L, fromAccountId = 10L, toAccountId = 11L, personId = 1L,
+    )
+    val txSalary = TransactionEntity(
+      id = 2L, timestamp = millis(2026, 6, 2), amountPaise = 90_000_00L,
+      subCategoryId = 1003L, toAccountId = 10L, personId = 1L,
+    )
+    val txGroc = TransactionEntity(
+      id = 3L, timestamp = millis(2026, 6, 5), amountPaise = 6_000_00L,
+      subCategoryId = 1001L, fromAccountId = 10L, personId = 1L,
+    )
+    val txDine = TransactionEntity(
+      id = 4L, timestamp = millis(2026, 6, 6), amountPaise = 2_000_00L,
+      subCategoryId = 1002L, fromAccountId = 10L, personId = 1L,
+    )
+    val txSip = TransactionEntity(
+      id = 5L, timestamp = millis(2026, 6, 10), amountPaise = 10_000_00L,
+      subCategoryId = 1004L, fromAccountId = 11L, personId = 1L,
+    )
+    val txLastYear = TransactionEntity(
+      id = 6L, timestamp = millis(2025, 12, 15), amountPaise = 50_000_00L,
+      subCategoryId = 1003L, toAccountId = 10L, personId = 1L,
+    )
+
+    val snapshot = VaultSnapshot(
+      persons = listOf(me),
+      accounts = listOf(slice, demat, crypto),
+      categories = listOf(catTransfer, catFood, catSalary, catInv),
+      subCategories = listOf(subBudget, subGroceries, subDine, subCorp, subSip),
+      transactions = listOf(txBudget, txSalary, txGroc, txDine, txSip, txLastYear),
+      recurringRules = listOf(yearlyRule),
+    )
+
+    val fromJune = millis(2026, 6, 1, 0)
+    val toJune = millis(2026, 6, 30, 23)
+    val report = BudgetEngine.rangeReport(snapshot, fromJune, toJune, VaultSettingsState(savingsTargetPct = 20), zone)
+
+    assertEquals(40_000_00L, report.plannedBudgetPaise)
+    assertEquals(8_000_00L, report.plannedToSavePaise) // 20% of 40,000 planned budget
+    assertEquals(82_000_00L, report.actualSavedPaise) // 90,000 income - 8,000 expense
+    assertEquals(90_000_00L, report.incomeActualPaise)
+    assertEquals(8_000_00L, report.expenseActualPaise)
+
+    val expRow = report.expenseTable.first { it.category.id == 101L }
+    assertEquals(10_000_00L, expRow.allocatedPaise) // 25% of 40,000 planned budget
+    assertEquals(80.0, expRow.allocatedPct, 0.01) // 8,000 / 10,000 = 80%
+
+    val expWn = report.wantNeedByType.first { it.type == CategoryType.EXPENSE }
+    assertEquals(75.0, expWn.needPct, 0.01)
+    assertEquals(25.0, expWn.wantPct, 0.01)
+
+    val mMatrix = BudgetEngine.monthlyCategoryMatrix(snapshot, 2026, zone)
+    assertEquals(82_000_00L, mMatrix.savedByMonthPaise[5]) // June index 5
+
+    val yMatrix = BudgetEngine.yearlyCategoryMatrix(snapshot, zone)
+    assertEquals(listOf(2025, 2026), yMatrix.years)
+    assertEquals(50_000_00L, yMatrix.savedByYearPaise[2025])
+    assertEquals(82_000_00L, yMatrix.savedByYearPaise[2026])
+
+    val rangedCsv = CsvLedgerCodec.buildCsv(snapshot, fromJune, toJune)
+    assertTrue(rangedCsv.contains("Groceries"))
+    assertTrue(!rangedCsv.contains("2025-12-15"))
+
+    val json = SetupConfigCodec.encode(snapshot, VaultSettingsState(savingsTargetPct = 25))
+    val decoded = SetupConfigCodec.decode(json)!!
+    assertEquals(25, decoded.savingsTargetPct)
+    assertEquals(3, decoded.accounts.size)
+    assertTrue(decoded.accounts.any { it.kind == AccountKind.CRYPTO })
+    assertTrue(decoded.categories.first { it.id == 101L }.allocationUsesPercent)
+    assertEquals(RecurrenceFrequency.YEARLY, decoded.recurringRules.first().frequency)
+  }
+
+  @Test
+  fun `widget reports left this month or zero when monthly budget is unset`() {
+    val zone = ZoneId.of("UTC")
+    fun millis(y: Int, m: Int, d: Int, h: Int = 10): Long =
+      LocalDateTime.of(y, m, d, h, 0).atZone(zone).toInstant().toEpochMilli()
+
+    val me = PersonEntity(id = 1L, name = "Me", isSelf = true)
+    val slice = AccountEntity(id = 10L, name = "Slice", kind = AccountKind.BANK, ownerPersonId = 1L)
+    val catFood = CategoryEntity(id = 100L, name = "Food", type = CategoryType.EXPENSE, monthlyBudgetPaise = 0L)
+    val catSelf = CategoryEntity(id = 101L, name = "Self", type = CategoryType.TRANSFER)
+    val subFood = SubCategoryEntity(id = 1000L, categoryId = 100L, name = "Groceries", monthlyBudgetPaise = 0L)
+    val subBudget = SubCategoryEntity(id = 1001L, categoryId = 101L, name = "Budget")
+
+    val txSpend = TransactionEntity(
+      id = 1L,
+      timestamp = millis(2026, 8, 12),
+      amountPaise = 3_500_00L,
+      subCategoryId = 1000L,
+      fromAccountId = 10L,
+      personId = 1L,
+    )
+    val noBudgetSnapshot = VaultSnapshot(
+      persons = listOf(me),
+      accounts = listOf(slice),
+      categories = listOf(catFood, catSelf),
+      subCategories = listOf(subFood, subBudget),
+      transactions = listOf(txSpend),
+    )
+
+    val noBudgetMetrics = BudgetEngine.todayWidgetMetrics(noBudgetSnapshot, millis(2026, 8, 12, 18), zone)
+    assertEquals(0L, noBudgetMetrics.monthlyBudgetPaise)
+    assertEquals(0L, noBudgetMetrics.leftThisMonthPaise)
+
+    val withBudgetTxSnapshot = noBudgetSnapshot.copy(
+      transactions = noBudgetSnapshot.transactions + TransactionEntity(
+        id = 2L,
+        timestamp = millis(2026, 8, 1),
+        amountPaise = 20_000_00L,
+        subCategoryId = 1001L,
+        fromAccountId = 10L,
+        toAccountId = 10L,
+        personId = 1L,
+      ),
+    )
+    val withBudgetMetrics = BudgetEngine.todayWidgetMetrics(withBudgetTxSnapshot, millis(2026, 8, 12, 18), zone)
+    assertEquals(20_000_00L, withBudgetMetrics.monthlyBudgetPaise)
+    assertEquals(3_500_00L, withBudgetMetrics.spentThisMonthPaise)
+    assertEquals(16_500_00L, withBudgetMetrics.leftThisMonthPaise)
+
+    val overspentSnapshot = withBudgetTxSnapshot.copy(
+      transactions = withBudgetTxSnapshot.transactions + TransactionEntity(
+        id = 3L,
+        timestamp = millis(2026, 8, 15),
+        amountPaise = 18_000_00L,
+        subCategoryId = 1000L,
+        fromAccountId = 10L,
+        personId = 1L,
+      ),
+    )
+    val overspentMetrics = BudgetEngine.todayWidgetMetrics(overspentSnapshot, millis(2026, 8, 15, 19), zone)
+    assertEquals(-1_500_00L, overspentMetrics.leftThisMonthPaise)
+  }
+
+  @Test
+  fun `breakdown time series buckets weekly for single month and monthly for multi-month ranges`() {
+    val zone = ZoneId.of("UTC")
+    fun millis(y: Int, m: Int, d: Int, h: Int = 10): Long =
+      LocalDateTime.of(y, m, d, h, 0).atZone(zone).toInstant().toEpochMilli()
+
+    val me = PersonEntity(id = 1L, name = "Me", isSelf = true)
+    val slice = AccountEntity(id = 10L, name = "Slice", kind = AccountKind.BANK, ownerPersonId = 1L)
+    val catFood = CategoryEntity(id = 100L, name = "Food", type = CategoryType.EXPENSE)
+    val catSalary = CategoryEntity(id = 101L, name = "Salary", type = CategoryType.INCOME)
+    val subFood = SubCategoryEntity(id = 1000L, categoryId = 100L, name = "Dining")
+    val subSalary = SubCategoryEntity(id = 1001L, categoryId = 101L, name = "Payroll")
+
+    val snapshot = VaultSnapshot(
+      persons = listOf(me),
+      accounts = listOf(slice),
+      categories = listOf(catFood, catSalary),
+      subCategories = listOf(subFood, subSalary),
+      transactions = listOf(
+        TransactionEntity(id = 1L, timestamp = millis(2026, 7, 2), amountPaise = 1_000_00L, subCategoryId = 1000L, fromAccountId = 10L, personId = 1L),
+        TransactionEntity(id = 2L, timestamp = millis(2026, 7, 16), amountPaise = 2_500_00L, subCategoryId = 1000L, fromAccountId = 10L, personId = 1L),
+        TransactionEntity(id = 3L, timestamp = millis(2026, 8, 1), amountPaise = 60_000_00L, subCategoryId = 1001L, toAccountId = 10L, personId = 1L),
+        TransactionEntity(id = 4L, timestamp = millis(2026, 9, 1), amountPaise = 70_000_00L, subCategoryId = 1001L, toAccountId = 10L, personId = 1L),
+      ),
+    )
+
+    val julyExp = BudgetEngine.breakdownTimeSeries(
+      snapshot = snapshot,
+      fromMillis = millis(2026, 7, 1, 0),
+      toMillis = millis(2026, 7, 31, 23),
+      type = CategoryType.EXPENSE,
+      rangeTargetPaise = 10_000_00L,
+      zone = zone,
+    )
+    assertEquals(5, julyExp.size)
+    assertEquals("W1", julyExp[0].label)
+    assertEquals(1_000_00L, julyExp[0].actualPaise)
+    assertEquals(2_500_00L, julyExp[2].actualPaise)
+    assertEquals(2_000_00L, julyExp[0].targetPaise)
+
+    val q3Income = BudgetEngine.breakdownTimeSeries(
+      snapshot = snapshot,
+      fromMillis = millis(2026, 7, 1, 0),
+      toMillis = millis(2026, 9, 30, 23),
+      type = CategoryType.INCOME,
+      rangeTargetPaise = 180_000_00L,
+      zone = zone,
+    )
+    assertEquals(3, q3Income.size)
+    assertEquals(0L, q3Income[0].actualPaise)
+    assertEquals(60_000_00L, q3Income[1].actualPaise)
+    assertEquals(70_000_00L, q3Income[2].actualPaise)
+    assertEquals(60_000_00L, q3Income[0].targetPaise)
   }
 }

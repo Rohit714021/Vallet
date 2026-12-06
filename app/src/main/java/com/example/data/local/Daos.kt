@@ -57,6 +57,9 @@ interface CategoryDao {
   @Update
   suspend fun update(category: CategoryEntity)
 
+  @Update
+  suspend fun updateAll(categories: List<CategoryEntity>)
+
   @Query("DELETE FROM categories WHERE id = :id")
   suspend fun deleteById(id: Long)
 }
@@ -74,6 +77,9 @@ interface SubCategoryDao {
 
   @Update
   suspend fun update(sub: SubCategoryEntity)
+
+  @Update
+  suspend fun updateAll(subs: List<SubCategoryEntity>)
 
   @Query("DELETE FROM sub_categories WHERE id = :id")
   suspend fun deleteById(id: Long)
@@ -98,6 +104,9 @@ interface TransactionDao {
 
   @Query("DELETE FROM transactions WHERE id = :id")
   suspend fun deleteById(id: Long)
+
+  @Query("DELETE FROM transactions")
+  suspend fun deleteAll()
 }
 
 @Dao
@@ -113,6 +122,9 @@ interface ValuationDao {
 
   @Query("DELETE FROM valuations WHERE subCategoryId = :subCategoryId")
   suspend fun deleteBySubCategoryId(subCategoryId: Long)
+
+  @Query("DELETE FROM valuations")
+  suspend fun deleteAll()
 }
 
 @Dao

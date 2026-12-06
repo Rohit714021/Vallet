@@ -59,22 +59,40 @@ class BudgetWidgetProvider : AppWidgetProvider() {
           PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val todayBudgetText = if (metrics.dailyBudgetPaise > 0L) {
-          CurrencyFormatter.formatPaise(metrics.dailyBudgetPaise, currency)
+        val leftMonthText = when {
+          metrics.monthlyBudgetPaise <= 0L -> CurrencyFormatter.formatPaise(0L, currency)
+          metrics.leftThisMonthPaise < 0L -> "${CurrencyFormatter.formatPaise(-metrics.leftThisMonthPaise, currency)} over"
+          else -> CurrencyFormatter.formatPaise(metrics.leftThisMonthPaise, currency)
+        }
+
+        val leftMonthColor = when {
+          metrics.monthlyBudgetPaise <= 0L -> Color.parseColor("#A3A3AE")
+          metrics.leftThisMonthPaise < 0L -> Color.parseColor("#FF7B72")
+          else -> Color.parseColor("#4CC38A")
+        }
+
+        val monthBudgetSubText = if (metrics.monthlyBudgetPaise > 0L) {
+          "of ${CurrencyFormatter.formatPaise(metrics.monthlyBudgetPaise, currency)} budget"
         } else {
-          "Not set"
+          "Budget not set"
+        }
+
+        val todayBudgetText = if (metrics.dailyBudgetPaise > 0L) {
+          "Plan: ${CurrencyFormatter.formatPaise(metrics.dailyBudgetPaise, currency)}/d"
+        } else {
+          "Plan: ${CurrencyFormatter.formatPaise(0L, currency)}/d"
         }
 
         val leftTodayText = when {
-          metrics.dailyBudgetPaise <= 0L && metrics.spentTodayPaise == 0L -> "—"
-          metrics.leftTodayPaise < 0L -> "${CurrencyFormatter.formatPaise(metrics.leftTodayPaise, currency)} over"
+          metrics.dailyBudgetPaise <= 0L -> CurrencyFormatter.formatPaise(0L, currency)
+          metrics.leftTodayPaise < 0L -> "${CurrencyFormatter.formatPaise(-metrics.leftTodayPaise, currency)} over"
           else -> CurrencyFormatter.formatPaise(metrics.leftTodayPaise, currency)
         }
 
         val leftColor = when {
+          metrics.dailyBudgetPaise <= 0L -> Color.parseColor("#A3A3AE")
           metrics.leftTodayPaise < 0L -> Color.parseColor("#FF7B72")
-          metrics.dailyBudgetPaise > 0L -> Color.parseColor("#4CC38A")
-          else -> Color.parseColor("#A3A3AE")
+          else -> Color.parseColor("#4CC38A")
         }
 
         val starredLabel = if (metrics.starredCountThisMonth == 1) {
@@ -85,6 +103,9 @@ class BudgetWidgetProvider : AppWidgetProvider() {
 
         appWidgetIds.forEach { widgetId ->
           val views = RemoteViews(context.packageName, R.layout.widget_budget_today).apply {
+            setTextViewText(R.id.widget_left_month, leftMonthText)
+            setTextColor(R.id.widget_left_month, leftMonthColor)
+            setTextViewText(R.id.widget_month_budget_sub, monthBudgetSubText)
             setTextViewText(R.id.widget_today_budget, todayBudgetText)
             setTextViewText(R.id.widget_left_today, leftTodayText)
             setTextColor(R.id.widget_left_today, leftColor)

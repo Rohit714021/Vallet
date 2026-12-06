@@ -9,6 +9,8 @@ enum class AccountKind(val label: String) {
   CASH("Cash"),
   WALLET("Wallet"),
   CREDIT_CARD("Credit card"),
+  DEMAT("Demat"),
+  CRYPTO("Crypto"),
 }
 
 enum class CategoryType(val label: String) {
@@ -34,6 +36,7 @@ enum class RecurrenceFrequency(val label: String) {
   WEEKLY("Weekly"),
   MONTHLY("Monthly"),
   QUARTERLY("Quarterly"),
+  YEARLY("Yearly"),
 }
 
 @Serializable
@@ -71,6 +74,9 @@ data class CategoryEntity(
   val icon: String = "📁",
   val type: CategoryType = CategoryType.EXPENSE,
   val sortOrder: Int = 0,
+  val monthlyBudgetPaise: Long = 0L,
+  val allocationUsesPercent: Boolean = false,
+  val budgetPercent: Double = 0.0,
 )
 
 @Entity(tableName = "sub_categories")

@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,13 +18,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -33,6 +42,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,8 +54,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.AccountEntity
 import com.example.data.local.CategoryEntity
@@ -56,12 +70,15 @@ import com.example.data.local.SubCategoryEntity
 import com.example.data.prefs.CurrencyFormatter
 import com.example.data.prefs.VaultCurrency
 import com.example.domain.BudgetEngine
-import com.example.domain.TypeBudgetSummary
+import com.example.ui.components.BannerTone
 import com.example.ui.components.SegmentedOption
 import com.example.ui.components.SegmentedToggle
+import com.example.ui.components.TrackerBanner
 import com.example.ui.components.TrackerCard
 import com.example.ui.theme.CoralCrimson
 import com.example.ui.theme.ElectricMint
+import com.example.ui.theme.IncomeGreen
+import com.example.ui.theme.WarmAmber
 import com.example.ui.theme.categoryTypeColor
 import com.example.ui.viewmodel.TrackerUiState
 import com.example.ui.viewmodel.TrackerViewModel
@@ -69,6 +86,7 @@ import java.text.SimpleDateFormat
 import java.time.YearMonth
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToLong
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -84,8 +102,10 @@ fun SetupScreen(
   val currency = settings.currency
   val meId = snapshot.selfPerson?.id ?: 0L
 
-  var openPanels by remember { mutableStateOf(setOf("rec", "acc", "ppl", "cat", "bak")) }
+  var openPanels by remember { mutableStateOf(setOf("alloc", "rec", "acc", "ppl", "cat", "bak")) }
   var openCategoryIds by remember { mutableStateOf(setOf<Long>()) }
+  var pinnedCategoryId by remember { mutableStateOf<Long?>(null) }
+  var pinnedSubId by remember { mutableStateOf<Long?>(null) }
 
   var editAccount by remember { mutableStateOf<AccountEntity?>(null) }
   var addingAccount by remember { mutableStateOf(false) }
@@ -103,9 +123,10 @@ fun SetupScreen(
 
   var showTargetsDialog by remember { mutableStateOf(false) }
   var showPinDialog by remember { mutableStateOf(false) }
-  var showResetConfirm by remember { mutableStateOf(false) }
+  var showEraseEntriesConfirm by remember { mutableStateOf(false) }
+  var showCsvExportDialog by remember { mutableStateOf(false) }
 
-  val context = androidx.compose.ui.platform.LocalContext.current
+  val context = LocalContext.current
 
   var pendingBackupMode by remember { mutableStateOf<BackupMode?>(null) }
   var showBackupModeDialog by remember { mutableStateOf(false) }
@@ -165,20 +186,18 @@ fun SetupScreen(
       type = "*/*"
     }
     onLaunchDocumentPicker(intent) { uri ->
-      if (uri != null) {
-        vm.restoreEncryptedBackup(uri, pass)
-      }
+      if (uri != null) vm.restoreEncryptedBackup(uri, pass)
     }
   }
 
-  fun launchExportCsv(fileName: String) {
+  fun launchExportCsv(fileName: String, fromMillis: Long?, toMillis: Long?) {
     val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
       addCategory(Intent.CATEGORY_OPENABLE)
       type = "text/csv"
       putExtra(Intent.EXTRA_TITLE, fileName)
     }
     onLaunchDocumentPicker(intent) { uri ->
-      if (uri != null) vm.exportCsv(uri)
+      if (uri != null) vm.exportCsv(uri, fromMillis, toMillis)
     }
   }
 
@@ -196,8 +215,58 @@ fun SetupScreen(
     }
   }
 
-  val planTotals = remember(snapshot) {
-    BudgetEngine.totals(BudgetEngine.monthRows(snapshot, YearMonth.now()))
+  fun launchDownloadSetupConfig() {
+    val stamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+      addCategory(Intent.CATEGORY_OPENABLE)
+      type = "application/json"
+      putExtra(Intent.EXTRA_TITLE, "tracker-setup-$stamp.json")
+    }
+    onLaunchDocumentPicker(intent) { uri ->
+      if (uri != null) vm.exportSetupConfig(uri)
+    }
+  }
+
+  fun launchUploadSetupConfig() {
+    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+      addCategory(Intent.CATEGORY_OPENABLE)
+      type = "*/*"
+      putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/plain", "*/*"))
+    }
+    onLaunchDocumentPicker(intent) { uri ->
+      if (uri != null) vm.importSetupConfig(uri)
+    }
+  }
+
+  val currentYm = remember { YearMonth.now() }
+  val plannedBudgetPaise = remember(snapshot, currentYm) {
+    BudgetEngine.plannedMonthBudgetPaise(snapshot, currentYm)
+  }
+  val orderedCategories = remember(snapshot.categories) {
+    snapshot.categories.sortedBy { it.sortOrder }
+  }
+  val allocCategories = remember(orderedCategories) {
+    orderedCategories.filter {
+      it.type == CategoryType.EXPENSE || it.type == CategoryType.INVESTMENT || it.type == CategoryType.LOAN
+    }
+  }
+  val incomeCategories = remember(orderedCategories) {
+    orderedCategories.filter { it.type == CategoryType.INCOME }
+  }
+  val subsByCat = remember(snapshot.subCategories) {
+    snapshot.subCategories.groupBy { it.categoryId }
+  }
+  val totalAllocatedPaise = remember(allocCategories, subsByCat, plannedBudgetPaise) {
+    allocCategories.sumOf { cat ->
+      val subSum = (subsByCat[cat.id] ?: emptyList()).sumOf { it.monthlyBudgetPaise }
+      BudgetEngine.resolveCategoryBudgetPaise(cat, subSum, plannedBudgetPaise, 1)
+    }
+  }
+  val totalExpectedIncomePaise = remember(incomeCategories, subsByCat) {
+    incomeCategories.sumOf { cat ->
+      val subSum = (subsByCat[cat.id] ?: emptyList()).sumOf { it.monthlyBudgetPaise }
+      BudgetEngine.resolveCategoryBudgetPaise(cat, subSum, 0L, 1)
+    }
   }
 
   fun togglePanel(key: String) {
@@ -210,17 +279,116 @@ fun SetupScreen(
       contentPadding = PaddingValues(14.dp, 12.dp, 14.dp, 96.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      // 0. Recurring transactions
+      // Section 1: Category Budget Allocations & Expected Income
+      item {
+        AccordionCard(
+          title = "Section 1 · Budget allocations & expected income",
+          expanded = openPanels.contains("alloc"),
+          onToggle = { togglePanel("alloc") },
+        ) {
+          Text(
+            text = "Current month 'Budget' sub-category base: ${CurrencyFormatter.formatPaise(plannedBudgetPaise, currency)}",
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = if (plannedBudgetPaise > 0L) ElectricMint else WarmAmber,
+          )
+          Spacer(Modifier.height(4.dp))
+          Text(
+            text = "Allocate per category by % of current month Budget or direct amount.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Spacer(Modifier.height(8.dp))
+
+          if (totalAllocatedPaise > plannedBudgetPaise && totalAllocatedPaise > 0L) {
+            val overBy = totalAllocatedPaise - plannedBudgetPaise
+            TrackerBanner(
+              tone = if (plannedBudgetPaise == 0L) BannerTone.WARN else BannerTone.BAD,
+              title = if (plannedBudgetPaise == 0L) "No Budget entry this month" else "Over-allocating budget",
+              body = if (plannedBudgetPaise == 0L) {
+                "Allocated ${CurrencyFormatter.formatPaise(totalAllocatedPaise, currency)} across categories, but no 'Budget' sub-category transaction exists this month yet."
+              } else {
+                "Allocated ${CurrencyFormatter.formatPaise(totalAllocatedPaise, currency)} exceeds this month's Budget by ${CurrencyFormatter.formatPaise(overBy, currency)}."
+              },
+              modifier = Modifier.testTag("over_allocation_warning_banner"),
+            )
+            Spacer(Modifier.height(8.dp))
+          } else if (plannedBudgetPaise > 0L && totalAllocatedPaise > 0L) {
+            val unallocated = plannedBudgetPaise - totalAllocatedPaise
+            Text(
+              text = "Allocated: ${CurrencyFormatter.formatPaise(totalAllocatedPaise, currency)} · Remaining unallocated: ${CurrencyFormatter.formatPaise(unallocated, currency)}",
+              style = MaterialTheme.typography.labelSmall,
+              color = ElectricMint,
+            )
+            Spacer(Modifier.height(6.dp))
+          }
+
+          if (allocCategories.isEmpty()) {
+            Text("No expense/investment/loan categories yet.", style = MaterialTheme.typography.bodySmall)
+          } else {
+            allocCategories.forEachIndexed { idx, cat ->
+              if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+              val subSum = (subsByCat[cat.id] ?: emptyList()).sumOf { it.monthlyBudgetPaise }
+              CategoryAllocationRow(
+                category = cat,
+                subSumPaise = subSum,
+                plannedBudgetPaise = plannedBudgetPaise,
+                currency = currency,
+                onSave = { usesPercent, pct, amtPaise ->
+                  vm.saveCategoryAllocation(cat, usesPercent, pct, amtPaise)
+                },
+              )
+            }
+          }
+
+          Spacer(Modifier.height(12.dp))
+          HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+          Spacer(Modifier.height(10.dp))
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = "Expected income by category",
+              style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            )
+            Text(
+              text = CurrencyFormatter.formatPaise(totalExpectedIncomePaise, currency),
+              style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+              color = IncomeGreen,
+            )
+          }
+          Spacer(Modifier.height(6.dp))
+
+          if (incomeCategories.isEmpty()) {
+            Text("No income categories yet.", style = MaterialTheme.typography.bodySmall)
+          } else {
+            incomeCategories.forEachIndexed { idx, cat ->
+              if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+              val subSum = (subsByCat[cat.id] ?: emptyList()).sumOf { it.monthlyBudgetPaise }
+              ExpectedIncomeRow(
+                category = cat,
+                subSumPaise = subSum,
+                currency = currency,
+                onSave = { expectedPaise -> vm.saveCategoryExpectedIncome(cat, expectedPaise) },
+              )
+            }
+          }
+        }
+      }
+
+      // Section 2: Recurring Setup
       item {
         val activeCount = snapshot.recurringRules.count { it.isActive }
         val nextFmt = remember { SimpleDateFormat("dd MMM yyyy, h:mm a", Locale.getDefault()) }
         AccordionCard(
-          title = "Recurring transactions ($activeCount active)",
+          title = "Section 2 · Recurring setup ($activeCount active)",
           expanded = openPanels.contains("rec"),
           onToggle = { togglePanel("rec") },
         ) {
           Text(
-            text = "Automated Daily, Weekly, Monthly, or Quarterly expenses and income added automatically when due.",
+            text = "Automated Daily, Weekly, Monthly, Quarterly, or Yearly schedules. Tap any rule to edit.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -249,7 +417,8 @@ fun SetupScreen(
                 modifier = Modifier
                   .fillMaxWidth()
                   .clickable { editRecurringRule = rule }
-                  .padding(vertical = 8.dp),
+                  .padding(vertical = 8.dp)
+                  .testTag("recurring_rule_row_${rule.id}"),
               ) {
                 Row(
                   modifier = Modifier.fillMaxWidth(),
@@ -286,7 +455,6 @@ fun SetupScreen(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                   TextButton(onClick = { vm.runRecurringRuleNow(rule) }) { Text("Log now") }
-                  TextButton(onClick = { editRecurringRule = rule }) { Text("Edit") }
                 }
               }
             }
@@ -294,7 +462,10 @@ fun SetupScreen(
 
           Spacer(Modifier.height(8.dp))
           FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { addingRecurringRule = true }) { Text("+ Recurring rule") }
+            OutlinedButton(
+              onClick = { addingRecurringRule = true },
+              modifier = Modifier.testTag("add_recurring_rule_button"),
+            ) { Text("+ Recurring rule") }
             if (activeCount > 0) {
               OutlinedButton(onClick = { vm.processDueRecurringRules(silentIfZero = false) }) {
                 Text("Check due now")
@@ -304,32 +475,51 @@ fun SetupScreen(
         }
       }
 
-      // 1. Banks and accounts
+      // Section 3: Accounts, People, Categories & Sub-Categories (click to edit, pin to reorder)
       item {
         AccordionCard(
-          title = "Banks and accounts",
+          title = "Section 3 · Accounts & Banks",
           expanded = openPanels.contains("acc"),
           onToggle = { togglePanel("acc") },
         ) {
+          Text(
+            text = "Includes Bank, Credit Card, Wallet, Cash, Demat, and Crypto. Tap any account to edit.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Spacer(Modifier.height(6.dp))
           snapshot.accounts.forEachIndexed { idx, acc ->
             if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
             val ownerName = snapshot.personMap[acc.ownerPersonId]?.name ?: "Me"
             val title = "${acc.icon} ${acc.name}" + if (acc.archived) " (hidden)" else ""
-            val sub = "$ownerName · opening ${CurrencyFormatter.formatPaise(acc.openingBalancePaise, currency)}"
-            SetupItemRow(title = title, subtitle = sub, onClick = { editAccount = acc })
+            val sub = "${acc.kind.label} · $ownerName · opening ${CurrencyFormatter.formatPaise(acc.openingBalancePaise, currency)}"
+            SetupClickableRow(
+              title = title,
+              subtitle = sub,
+              onClick = { editAccount = acc },
+              modifier = Modifier.testTag("setup_account_${acc.id}"),
+            )
           }
           Spacer(Modifier.height(8.dp))
-          OutlinedButton(onClick = { addingAccount = true }) { Text("+ Account") }
+          OutlinedButton(
+            onClick = { addingAccount = true },
+            modifier = Modifier.testTag("add_account_button"),
+          ) { Text("+ Account") }
         }
       }
 
-      // 2. Persons
       item {
         AccordionCard(
-          title = "Persons",
+          title = "People",
           expanded = openPanels.contains("ppl"),
           onToggle = { togglePanel("ppl") },
         ) {
+          Text(
+            text = "Tap any person to edit details or opening dues.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Spacer(Modifier.height(6.dp))
           snapshot.persons.forEachIndexed { idx, person ->
             if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
             val sub = when {
@@ -338,105 +528,198 @@ fun SetupScreen(
               person.openingDuePaise < 0L -> "you owed ${CurrencyFormatter.formatPaise(-person.openingDuePaise, currency)} at start"
               else -> "No opening due"
             }
-            SetupItemRow(title = "${person.icon} ${person.name}", subtitle = sub, onClick = { editPerson = person })
+            SetupClickableRow(
+              title = "${person.icon} ${person.name}",
+              subtitle = sub,
+              onClick = { editPerson = person },
+              modifier = Modifier.testTag("setup_person_${person.id}"),
+            )
           }
           Spacer(Modifier.height(8.dp))
-          OutlinedButton(onClick = { addingPerson = true }) { Text("+ Person") }
+          OutlinedButton(
+            onClick = { addingPerson = true },
+            modifier = Modifier.testTag("add_person_button"),
+          ) { Text("+ Person") }
         }
       }
 
-      // 3. Categories, sub categories and budgets
       item {
-        val incPlan = planTotals[CategoryType.INCOME]?.budgetPaise ?: 0L
-        val expPlan = planTotals[CategoryType.EXPENSE]?.budgetPaise ?: 0L
-        val invPlan = planTotals[CategoryType.INVESTMENT]?.budgetPaise ?: 0L
-        val loanPlan = planTotals[CategoryType.LOAN]?.budgetPaise ?: 0L
-
         AccordionCard(
-          title = "Categories, sub categories and budgets",
+          title = "Categories & sub categories",
           expanded = openPanels.contains("cat"),
           onToggle = { togglePanel("cat") },
         ) {
           Text(
-            text = "Monthly plan: income ${CurrencyFormatter.formatPaise(incPlan, currency)}, expense ${CurrencyFormatter.formatPaise(expPlan, currency)}, investment ${CurrencyFormatter.formatPaise(invPlan, currency)}, loan ${CurrencyFormatter.formatPaise(loanPlan, currency)}.",
+            text = "Tap the left pin icon to move up/down. Tap any category or sub-category name to edit.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
           Spacer(Modifier.height(8.dp))
 
-          snapshot.categories.sortedBy { it.sortOrder }.forEach { cat ->
-            val subs = snapshot.subCategories.filter { it.categoryId == cat.id }.sortedBy { it.sortOrder }
-            val catBudget = subs.sumOf { it.monthlyBudgetPaise }
+          orderedCategories.forEachIndexed { catIdx, cat ->
+            val subs = (subsByCat[cat.id] ?: emptyList()).sortedBy { it.sortOrder }
+            val resolvedBudget = BudgetEngine.resolveCategoryBudgetPaise(
+              category = cat,
+              subRowsBudgetSum = subs.sumOf { it.monthlyBudgetPaise },
+              plannedBudgetBasisPaise = plannedBudgetPaise,
+              monthCount = 1,
+            )
             val isCatOpen = openCategoryIds.contains(cat.id)
+            val isPinned = pinnedCategoryId == cat.id
 
             TrackerCard(modifier = Modifier.padding(bottom = 6.dp)) {
               Row(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .clickable {
-                    openCategoryIds = if (isCatOpen) openCategoryIds - cat.id else openCategoryIds + cat.id
-                  },
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
               ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text("${cat.icon} ${cat.name}", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-                  Text(
-                    text = "${cat.type.label} · ${subs.size} sub" + if (catBudget > 0L) " · ${CurrencyFormatter.formatPaise(catBudget, currency)}/month" else "",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = categoryTypeColor(cat.type) ?: MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-                }
                 IconButton(
-                  onClick = { editCategory = cat },
+                  onClick = { pinnedCategoryId = if (isPinned) null else cat.id },
                   modifier = Modifier
                     .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                    .testTag("edit_category_${cat.id}"),
+                    .testTag("pin_category_${cat.id}"),
                 ) {
                   Icon(
-                    imageVector = Icons.Default.Edit,
-                    contentDescription = "Edit ${cat.name}",
+                    imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                    contentDescription = "Reorder ${cat.name}",
+                    tint = if (isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+
+                Column(
+                  modifier = Modifier
+                    .weight(1f)
+                    .clickable { editCategory = cat }
+                    .padding(vertical = 6.dp)
+                    .testTag("edit_category_${cat.id}"),
+                ) {
+                  Text(
+                    text = "${cat.icon} ${cat.name}",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                  Text(
+                    text = "${cat.type.label} · ${subs.size} sub" +
+                      if (resolvedBudget > 0L) " · ${CurrencyFormatter.formatPaise(resolvedBudget, currency)}/mo" else "",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = categoryTypeColor(cat.type) ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+
+                if (isPinned) {
+                  IconButton(
+                    onClick = { vm.moveCategory(cat.id, -1) },
+                    enabled = catIdx > 0,
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("move_category_up_${cat.id}"),
+                  ) {
+                    Icon(Icons.Default.ArrowUpward, contentDescription = "Move ${cat.name} up")
+                  }
+                  IconButton(
+                    onClick = { vm.moveCategory(cat.id, 1) },
+                    enabled = catIdx < orderedCategories.lastIndex,
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("move_category_down_${cat.id}"),
+                  ) {
+                    Icon(Icons.Default.ArrowDownward, contentDescription = "Move ${cat.name} down")
+                  }
+                }
+
+                IconButton(
+                  onClick = {
+                    openCategoryIds = if (isCatOpen) openCategoryIds - cat.id else openCategoryIds + cat.id
+                  },
+                  modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("toggle_category_${cat.id}"),
+                ) {
+                  Icon(
+                    imageVector = if (isCatOpen) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = if (isCatOpen) "Collapse ${cat.name}" else "Expand ${cat.name}",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
                 }
-                Icon(
-                  imageVector = if (isCatOpen) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                  contentDescription = if (isCatOpen) "Collapse ${cat.name}" else "Expand ${cat.name}",
-                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
               }
 
               AnimatedVisibility(visible = isCatOpen) {
-                Column(modifier = Modifier.padding(top = 8.dp)) {
+                Column(modifier = Modifier.padding(top = 6.dp)) {
                   subs.forEachIndexed { idx, sub ->
                     if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                    val isSubPinned = pinnedSubId == sub.id
                     val subDesc = "${sub.needWant.label} · " +
-                      if (sub.monthlyBudgetPaise > 0L) "${CurrencyFormatter.formatPaise(sub.monthlyBudgetPaise, currency)} per month" else "no budget"
-                    SetupItemRow(
-                      title = "${sub.icon} ${sub.name}",
-                      subtitle = subDesc,
-                      onClick = { editSubPair = cat to sub },
-                    )
+                      if (sub.monthlyBudgetPaise > 0L) "${CurrencyFormatter.formatPaise(sub.monthlyBudgetPaise, currency)}/mo" else "no sub limit"
+                    Row(
+                      modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                      IconButton(
+                        onClick = { pinnedSubId = if (isSubPinned) null else sub.id },
+                        modifier = Modifier
+                          .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                          .testTag("pin_sub_${sub.id}"),
+                      ) {
+                        Icon(
+                          imageVector = if (isSubPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                          contentDescription = "Reorder ${sub.name}",
+                          tint = if (isSubPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                          modifier = Modifier.size(18.dp),
+                        )
+                      }
+                      Column(
+                        modifier = Modifier
+                          .weight(1f)
+                          .clickable { editSubPair = cat to sub }
+                          .padding(vertical = 8.dp)
+                          .testTag("edit_sub_${sub.id}"),
+                      ) {
+                        Text(
+                          text = "${sub.icon} ${sub.name}",
+                          style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        )
+                        Text(
+                          text = subDesc,
+                          style = MaterialTheme.typography.labelSmall,
+                          color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                      }
+                      if (isSubPinned) {
+                        IconButton(
+                          onClick = { vm.moveSubCategory(cat.id, sub.id, -1) },
+                          enabled = idx > 0,
+                          modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("move_sub_up_${sub.id}"),
+                        ) {
+                          Icon(Icons.Default.ArrowUpward, contentDescription = "Move ${sub.name} up")
+                        }
+                        IconButton(
+                          onClick = { vm.moveSubCategory(cat.id, sub.id, 1) },
+                          enabled = idx < subs.lastIndex,
+                          modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("move_sub_down_${sub.id}"),
+                        ) {
+                          Icon(Icons.Default.ArrowDownward, contentDescription = "Move ${sub.name} down")
+                        }
+                      }
+                    }
                   }
                   Spacer(Modifier.height(6.dp))
-                  Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { editSubPair = cat to null }) { Text("+ Sub category") }
-                    OutlinedButton(onClick = { editCategory = cat }) { Text("Edit category") }
-                  }
+                  OutlinedButton(
+                    onClick = { editSubPair = cat to null },
+                    modifier = Modifier.testTag("add_sub_${cat.id}"),
+                  ) { Text("+ Sub category") }
                 }
               }
             }
           }
 
           Spacer(Modifier.height(4.dp))
-          OutlinedButton(onClick = { addingCategory = true }) { Text("+ Category") }
+          OutlinedButton(
+            onClick = { addingCategory = true },
+            modifier = Modifier.testTag("add_category_button"),
+          ) { Text("+ Category") }
         }
       }
 
-      // 4. Appearance, Currency & Lock
+      // Section 4: Appearance, Currency & Security
       item {
         AccordionCard(
-          title = "Appearance, currency & security",
+          title = "Section 4 · Appearance & preferences",
           expanded = openPanels.contains("look"),
           onToggle = { togglePanel("look") },
         ) {
@@ -460,6 +743,18 @@ fun SetupScreen(
               )
             }
           }
+          Spacer(Modifier.height(10.dp))
+          Text(
+            text = "Targets: save ${settings.savingsTargetPct}% · wants ≤ ${settings.wantsLimitPct}% · emergency ${settings.emergencyMonths} mo",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Spacer(Modifier.height(6.dp))
+          OutlinedButton(
+            onClick = { showTargetsDialog = true },
+            modifier = Modifier.testTag("edit_targets_button"),
+          ) { Text("Change targets") }
+
           Spacer(Modifier.height(10.dp))
           Row(
             modifier = Modifier.fillMaxWidth(),
@@ -487,60 +782,58 @@ fun SetupScreen(
         }
       }
 
-      // 5. Targets for suggestions
-      item {
-        AccordionCard(
-          title = "Targets for suggestions",
-          expanded = openPanels.contains("tgt"),
-          onToggle = { togglePanel("tgt") },
-        ) {
-          Text(
-            text = "Save at least ${settings.savingsTargetPct}% · wants under ${settings.wantsLimitPct}% · emergency fund ${settings.emergencyMonths} months.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-          Spacer(Modifier.height(8.dp))
-          OutlinedButton(onClick = { showTargetsDialog = true }) { Text("Change targets") }
-        }
-      }
-
-      // 6. Backup and export (Google Drive encrypted backup & CSV)
+      // Section 5: Backup section (Sub-section 1: Setup backup, Sub-section 2: Entry backup)
       item {
         val dateFmt = SimpleDateFormat("dd MMM yyyy, h:mm a", Locale.getDefault())
         AccordionCard(
-          title = "Backup and export",
+          title = "Section 5 · Backup",
           expanded = openPanels.contains("bak"),
           onToggle = { togglePanel("bak") },
         ) {
-          val lastNote = if (settings.lastBackupTimestamp > 0L) {
-            "Last encrypted backup: ${settings.lastBackupFileName} (${dateFmt.format(Date(settings.lastBackupTimestamp))})."
-          } else {
-            "No backup yet."
-          }
+          // Sub section 1 - Setup backup
           Text(
-            text = "Choose Google Drive or local storage to save an AES-256 encrypted copy of your database, export all transactions to CSV, or import historical transactions from CSV. $lastNote",
-            style = MaterialTheme.typography.bodySmall,
+            text = "Setup backup",
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+          )
+          Text(
+            text = "Save or restore accounts, people, categories, sub-categories, budget allocations, and recurring rules.",
+            style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
-          Spacer(Modifier.height(8.dp))
+          Spacer(Modifier.height(6.dp))
           FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
-              onClick = { showBackupModeDialog = true },
-              modifier = Modifier.testTag("backup_drive_button"),
+              onClick = { launchDownloadSetupConfig() },
+              modifier = Modifier.testTag("download_setup_config_button"),
             ) {
-              Text("Back up (Drive or file)")
+              Text("Download Setup configurations")
             }
             OutlinedButton(
-              onClick = { showRestorePassDialog = true },
-              modifier = Modifier.testTag("restore_backup_button"),
+              onClick = { launchUploadSetupConfig() },
+              modifier = Modifier.testTag("upload_setup_config_button"),
             ) {
-              Text("Restore backup")
+              Text("Upload Setup configurations")
             }
+          }
+
+          Spacer(Modifier.height(12.dp))
+          HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+          Spacer(Modifier.height(10.dp))
+
+          // Sub section 2 - Entry backup
+          Text(
+            text = "Entry backup",
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+          )
+          Text(
+            text = "Export CSV by date & time range, download a sample template covering all sub-categories, import in Update or Replace mode, or erase entries only.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Spacer(Modifier.height(6.dp))
+          FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
-              onClick = {
-                val stamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                launchExportCsv("tracker-$stamp.csv")
-              },
+              onClick = { showCsvExportDialog = true },
               modifier = Modifier.testTag("export_csv_button"),
             ) {
               Text("Export all to CSV")
@@ -568,28 +861,58 @@ fun SetupScreen(
               Text("Import CSV")
             }
             OutlinedButton(
-              onClick = { showResetConfirm = true },
+              onClick = { showEraseEntriesConfirm = true },
               colors = ButtonDefaults.outlinedButtonColors(contentColor = CoralCrimson),
               modifier = Modifier.testTag("erase_all_button"),
             ) {
               Text("Erase all data")
             }
           }
+
+          Spacer(Modifier.height(12.dp))
+          HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+          Spacer(Modifier.height(10.dp))
+
+          val lastNote = if (settings.lastBackupTimestamp > 0L) {
+            "Last encrypted backup: ${settings.lastBackupFileName} (${dateFmt.format(Date(settings.lastBackupTimestamp))})."
+          } else {
+            "No encrypted vault backup yet."
+          }
+          Text(
+            text = "Full AES-256 vault backup · $lastNote",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Spacer(Modifier.height(6.dp))
+          FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+              onClick = { showBackupModeDialog = true },
+              modifier = Modifier.testTag("backup_drive_button"),
+            ) {
+              Text("Back up (.enc)")
+            }
+            OutlinedButton(
+              onClick = { showRestorePassDialog = true },
+              modifier = Modifier.testTag("restore_backup_button"),
+            ) {
+              Text("Restore (.enc)")
+            }
+          }
         }
       }
 
-      // 7. Financial Calculators Panel
+      // Calculators shortcut
       item {
         TrackerCard {
           Text("Financial calculators", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
           Spacer(Modifier.height(4.dp))
           Text(
-            text = "Open the Normal calculator, SIP mutual fund estimator, or Loan Interest / EMI calculator.",
+            text = "Open the Normal calculator, SIP / Step-up SIP estimator, or Loan EMI & Extra Principal calculator.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
           Spacer(Modifier.height(8.dp))
-          Button(onClick = onOpenCalculators) {
+          Button(onClick = onOpenCalculators, modifier = Modifier.testTag("setup_open_calculators_button")) {
             Text("Open Calculators (Normal · SIP · Loan)")
           }
         }
@@ -748,6 +1071,19 @@ fun SetupScreen(
     )
   }
 
+  if (showCsvExportDialog) {
+    val stamp = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
+    CsvExportDialog(
+      defaultFileName = "tracker-$stamp.csv",
+      transactions = snapshot.transactions,
+      onDismiss = { showCsvExportDialog = false },
+      onConfirmExport = { fileName, fromMillis, toMillis ->
+        showCsvExportDialog = false
+        launchExportCsv(fileName, fromMillis, toMillis)
+      },
+    )
+  }
+
   if (showBackupModeDialog) {
     BackupModeDialog(
       lastBackupFileName = settings.lastBackupFileName,
@@ -810,26 +1146,211 @@ fun SetupScreen(
     CsvImportPreviewDialog(
       preview = preview,
       onDismiss = vm::dismissCsvImport,
-      onConfirmImport = vm::confirmCsvImport,
+      onConfirmImport = { skipDup, replaceExisting ->
+        vm.confirmCsvImport(skipDup, replaceExisting)
+      },
     )
   }
 
-  if (showResetConfirm) {
+  if (showEraseEntriesConfirm) {
     AlertDialog(
-      onDismissRequest = { showResetConfirm = false },
-      title = { Text("Erase all data?") },
-      text = { Text("All entries, accounts and settings are removed. Back up first.") },
+      onDismissRequest = { showEraseEntriesConfirm = false },
+      title = { Text("Erase all entries?") },
+      text = {
+        Text("All transaction entries and investment valuations will be deleted. Accounts, people, categories, sub-categories, and recurring rules will stay intact.")
+      },
       confirmButton = {
         Button(
           onClick = {
-            showResetConfirm = false
-            vm.resetAllData()
+            showEraseEntriesConfirm = false
+            vm.eraseEntriesOnly()
           },
           colors = ButtonDefaults.buttonColors(containerColor = CoralCrimson),
-        ) { Text("Erase") }
+          modifier = Modifier.testTag("confirm_erase_entries_button"),
+        ) { Text("Erase entries") }
       },
-      dismissButton = { TextButton(onClick = { showResetConfirm = false }) { Text("Cancel") } },
+      dismissButton = {
+        TextButton(onClick = { showEraseEntriesConfirm = false }) { Text("Cancel") }
+      },
     )
+  }
+}
+
+@Composable
+private fun CategoryAllocationRow(
+  category: CategoryEntity,
+  subSumPaise: Long,
+  plannedBudgetPaise: Long,
+  currency: VaultCurrency,
+  onSave: (usesPercent: Boolean, percent: Double, directPaise: Long) -> Unit,
+) {
+  var usesPercent by remember(category.id, category.allocationUsesPercent) {
+    mutableStateOf(category.allocationUsesPercent)
+  }
+  var valueText by remember(category.id, category.allocationUsesPercent, category.budgetPercent, category.monthlyBudgetPaise) {
+    mutableStateOf(
+      if (category.allocationUsesPercent) {
+        if (category.budgetPercent > 0.0) {
+          if (category.budgetPercent % 1.0 == 0.0) category.budgetPercent.toLong().toString()
+          else category.budgetPercent.toString()
+        } else ""
+      } else {
+        if (category.monthlyBudgetPaise > 0L) CurrencyFormatter.paiseToInputString(category.monthlyBudgetPaise) else ""
+      },
+    )
+  }
+
+  val parsedNumber = valueText.trim().toDoubleOrNull()
+  val resolvedPaise = if (usesPercent) {
+    val pct = parsedNumber ?: 0.0
+    (plannedBudgetPaise * (pct / 100.0)).roundToLong().coerceAtLeast(0L)
+  } else {
+    val direct = if (valueText.isBlank()) 0L else (CurrencyFormatter.parseToPaise(valueText) ?: category.monthlyBudgetPaise)
+    if (direct > 0L) direct else subSumPaise
+  }
+
+  Column(
+    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+    verticalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = "${category.icon} ${category.name}",
+          style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+        )
+        Text(
+          text = "${category.type.label} · Effective: ${CurrencyFormatter.formatPaise(resolvedPaise, currency)}",
+          style = MaterialTheme.typography.labelSmall,
+          color = categoryTypeColor(category.type) ?: MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+      Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Surface(
+          shape = RoundedCornerShape(8.dp),
+          color = if (!usesPercent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+          modifier = Modifier
+            .clickable { usesPercent = false }
+            .testTag("alloc_mode_amt_${category.id}"),
+        ) {
+          Text(
+            text = currency.symbol,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+            color = if (!usesPercent) androidx.compose.ui.graphics.Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+          )
+        }
+        Surface(
+          shape = RoundedCornerShape(8.dp),
+          color = if (usesPercent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+          modifier = Modifier
+            .clickable { usesPercent = true }
+            .testTag("alloc_mode_pct_${category.id}"),
+        ) {
+          Text(
+            text = "%",
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+            color = if (usesPercent) androidx.compose.ui.graphics.Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+          )
+        }
+      }
+    }
+
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      OutlinedTextField(
+        value = valueText,
+        onValueChange = { valueText = it },
+        label = { Text(if (usesPercent) "% of Budget" else "Direct amount (${currency.symbol})") },
+        placeholder = { Text(if (usesPercent) "e.g. 25" else if (subSumPaise > 0L) "Sub sum ${CurrencyFormatter.paiseToInputString(subSumPaise)}" else "0") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        modifier = Modifier.weight(1f).testTag("alloc_input_${category.id}"),
+      )
+      IconButton(
+        onClick = {
+          if (usesPercent) {
+            val pct = (valueText.trim().toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+            onSave(true, pct, category.monthlyBudgetPaise)
+          } else {
+            val paise = if (valueText.isBlank()) 0L else (CurrencyFormatter.parseToPaise(valueText) ?: 0L)
+            onSave(false, category.budgetPercent, paise.coerceAtLeast(0L))
+          }
+        },
+        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("alloc_save_${category.id}"),
+      ) {
+        Icon(
+          imageVector = Icons.Default.Check,
+          contentDescription = "Save allocation for ${category.name}",
+          tint = ElectricMint,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun ExpectedIncomeRow(
+  category: CategoryEntity,
+  subSumPaise: Long,
+  currency: VaultCurrency,
+  onSave: (expectedPaise: Long) -> Unit,
+) {
+  var valueText by remember(category.id, category.monthlyBudgetPaise) {
+    mutableStateOf(
+      if (category.monthlyBudgetPaise > 0L) CurrencyFormatter.paiseToInputString(category.monthlyBudgetPaise) else "",
+    )
+  }
+
+  Row(
+    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Column(modifier = Modifier.weight(1f)) {
+      Text(
+        text = "${category.icon} ${category.name}",
+        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+      )
+      if (subSumPaise > 0L && category.monthlyBudgetPaise == 0L) {
+        Text(
+          text = "Sub sum: ${CurrencyFormatter.formatPaise(subSumPaise, currency)}",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+    }
+    OutlinedTextField(
+      value = valueText,
+      onValueChange = { valueText = it },
+      label = { Text("Expected (${currency.symbol})") },
+      singleLine = true,
+      keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+      modifier = Modifier.width(136.dp).testTag("expected_income_input_${category.id}"),
+    )
+    IconButton(
+      onClick = {
+        val paise = if (valueText.isBlank()) 0L else (CurrencyFormatter.parseToPaise(valueText) ?: 0L)
+        onSave(paise.coerceAtLeast(0L))
+      },
+      modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("expected_income_save_${category.id}"),
+    ) {
+      Icon(
+        imageVector = Icons.Default.Check,
+        contentDescription = "Save expected income for ${category.name}",
+        tint = IncomeGreen,
+      )
+    }
   }
 }
 
@@ -862,28 +1383,21 @@ private fun AccordionCard(
 }
 
 @Composable
-private fun SetupItemRow(
+private fun SetupClickableRow(
   title: String,
   subtitle: String,
   onClick: () -> Unit,
+  modifier: Modifier = Modifier,
 ) {
-  Row(
-    modifier = Modifier
+  Column(
+    modifier = modifier
       .fillMaxWidth()
       .heightIn(min = 48.dp)
       .clickable { onClick() }
       .padding(vertical = 8.dp),
-    horizontalArrangement = Arrangement.SpaceBetween,
-    verticalAlignment = Alignment.CenterVertically,
+    verticalArrangement = Arrangement.Center,
   ) {
-    Column(modifier = Modifier.weight(1f)) {
-      Text(title, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
-      Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-    Icon(
-      imageVector = Icons.Default.Edit,
-      contentDescription = "Edit $title",
-      tint = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    Text(title, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+    Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
   }
 }

@@ -78,21 +78,32 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:maxLines="1"
-                android:text="@string/widget_today_budget_label"
+                android:text="@string/widget_left_month_label"
                 android:textColor="#A3A3AE"
                 android:textSize="11sp" />
 
             <TextView
-                android:id="@+id/widget_today_budget"
+                android:id="@+id/widget_left_month"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="₹0"
-                android:textColor="#E6E6EA"
-                android:textSize="19sp"
+                android:textColor="#4CC38A"
+                android:textSize="18sp"
                 android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_month_budget_sub"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="Budget not set"
+                android:textColor="#A3A3AE"
+                android:textSize="10sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -118,8 +129,19 @@
                 android:maxLines="1"
                 android:text="₹0"
                 android:textColor="#4CC38A"
-                android:textSize="19sp"
+                android:textSize="18sp"
                 android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_today_budget"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="Planned today: ₹0"
+                android:textColor="#A3A3AE"
+                android:textSize="10sp" />
         </LinearLayout>
     </LinearLayout>
 

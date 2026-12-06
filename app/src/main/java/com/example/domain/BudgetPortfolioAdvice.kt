@@ -114,6 +114,15 @@ data class TodayWidgetMetrics(
   val spentTodayPaise: Long,
   val leftTodayPaise: Long,
   val starredCountThisMonth: Int,
+  val monthlyBudgetPaise: Long = 0L,
+  val spentThisMonthPaise: Long = 0L,
+  val leftThisMonthPaise: Long = 0L,
+)
+
+data class BreakdownTimePoint(
+  val label: String,
+  val actualPaise: Long,
+  val targetPaise: Long,
 )
 
 object BudgetEngine {
@@ -136,8 +145,61 @@ object BudgetEngine {
     return out
   }
 
+  fun isBudgetSubName(name: String): Boolean {
+    val norm = name.trim()
+    return norm.equals("Budget", ignoreCase = true) || norm.equals("Budget Move", ignoreCase = true)
+  }
+
+  fun plannedBudgetForTransactions(
+    snapshot: VaultSnapshot,
+    transactions: List<TransactionEntity>,
+  ): Long {
+    val exactIds = snapshot.subCategories
+      .filter { it.name.trim().equals("Budget", ignoreCase = true) }
+      .map { it.id }
+      .toSet()
+    val exactSum = if (exactIds.isNotEmpty()) {
+      transactions.filter { it.subCategoryId in exactIds }.sumOf { counted(snapshot, it) }
+    } else 0L
+    if (exactSum > 0L) return exactSum
+
+    val fallbackIds = snapshot.subCategories
+      .filter { isBudgetSubName(it.name) }
+      .map { it.id }
+      .toSet()
+    return if (fallbackIds.isNotEmpty()) {
+      transactions.filter { it.subCategoryId in fallbackIds }.sumOf { counted(snapshot, it) }
+    } else 0L
+  }
+
+  fun plannedMonthBudgetPaise(snapshot: VaultSnapshot, ym: YearMonth): Long {
+    val monthTxns = snapshot.transactions.filter { LedgerEngine.yearMonthOf(it.timestamp) == ym }
+    return plannedBudgetForTransactions(snapshot, monthTxns)
+  }
+
+  fun plannedRangeBudgetPaise(snapshot: VaultSnapshot, fromMillis: Long, toMillis: Long): Long {
+    val rangeTxns = snapshot.transactions.filter { it.timestamp in fromMillis..toMillis }
+    return plannedBudgetForTransactions(snapshot, rangeTxns)
+  }
+
+  fun resolveCategoryBudgetPaise(
+    category: CategoryEntity,
+    subRowsBudgetSum: Long,
+    plannedBudgetBasisPaise: Long,
+    monthCount: Int = 1,
+  ): Long {
+    val factor = monthCount.coerceAtLeast(1)
+    return when {
+      category.allocationUsesPercent && category.budgetPercent > 0.0 ->
+        (plannedBudgetBasisPaise * (category.budgetPercent / 100.0)).roundToLong().coerceAtLeast(0L)
+      category.monthlyBudgetPaise > 0L -> category.monthlyBudgetPaise * factor
+      else -> subRowsBudgetSum * factor
+    }
+  }
+
   fun monthRows(snapshot: VaultSnapshot, ym: YearMonth): List<CategoryBudgetRow> {
     val actuals = actualsBySub(snapshot, ym)
+    val plannedMonthBudget = plannedMonthBudgetPaise(snapshot, ym)
     val subsByCat = snapshot.subCategories.groupBy { it.categoryId }
     return snapshot.categories.sortedBy { it.sortOrder }.map { cat ->
       val subRows = (subsByCat[cat.id] ?: emptyList())
@@ -149,10 +211,12 @@ object BudgetEngine {
             actualPaise = actuals[sub.id] ?: 0L,
           )
         }
+      val subBudgetSum = subRows.sumOf { it.budgetPaise }
+      val resolvedBudget = resolveCategoryBudgetPaise(cat, subBudgetSum, plannedMonthBudget, monthCount = 1)
       CategoryBudgetRow(
         category = cat,
         subs = subRows,
-        budgetPaise = subRows.sumOf { it.budgetPaise },
+        budgetPaise = resolvedBudget,
         actualPaise = subRows.sumOf { it.actualPaise },
       )
     }
@@ -369,7 +433,10 @@ object BudgetEngine {
     val totalsMap = totals(monthRows(snapshot, currentYm))
     val expBudget = totalsMap[CategoryType.EXPENSE]?.budgetPaise ?: 0L
     val loanBudget = totalsMap[CategoryType.LOAN]?.budgetPaise ?: 0L
-    val monthlyBudget = expBudget + loanBudget
+    val expActual = totalsMap[CategoryType.EXPENSE]?.actualPaise ?: 0L
+    val loanActual = totalsMap[CategoryType.LOAN]?.actualPaise ?: 0L
+    val plannedSubBudget = plannedMonthBudgetPaise(snapshot, currentYm)
+    val monthlyBudget = if (plannedSubBudget > 0L) plannedSubBudget else (expBudget + loanBudget)
     val dailyBudget = monthlyBudget / currentYm.lengthOfMonth().coerceAtLeast(1)
 
     val spentToday = snapshot.transactions
@@ -378,6 +445,9 @@ object BudgetEngine {
         val type = LedgerEngine.typeOf(snapshot, tx.subCategoryId)
         if (type == CategoryType.EXPENSE || type == CategoryType.LOAN) counted(snapshot, tx) else 0L
       }
+
+    val spentThisMonth = expActual + (if (loanBudget > 0L) loanActual else 0L)
+    val leftThisMonth = if (monthlyBudget > 0L) monthlyBudget - spentThisMonth else 0L
 
     val starredCount = snapshot.transactions.count { tx ->
       tx.important && YearMonth.from(Instant.ofEpochMilli(tx.timestamp).atZone(zone)) == currentYm
@@ -388,9 +458,362 @@ object BudgetEngine {
       spentTodayPaise = spentToday,
       leftTodayPaise = dailyBudget - spentToday,
       starredCountThisMonth = starredCount,
+      monthlyBudgetPaise = monthlyBudget,
+      spentThisMonthPaise = spentThisMonth,
+      leftThisMonthPaise = leftThisMonth,
+    )
+  }
+
+  fun breakdownTimeSeries(
+    snapshot: VaultSnapshot,
+    fromMillis: Long,
+    toMillis: Long,
+    type: CategoryType,
+    rangeTargetPaise: Long,
+    zone: ZoneId = ZoneId.systemDefault(),
+  ): List<BreakdownTimePoint> {
+    val startMs = minOf(fromMillis, toMillis)
+    val endMs = maxOf(fromMillis, toMillis)
+    val startDate = Instant.ofEpochMilli(startMs).atZone(zone).toLocalDate()
+    val endDate = Instant.ofEpochMilli(endMs).atZone(zone).toLocalDate()
+    val totalDays = (ChronoUnit.DAYS.between(startDate, endDate).toInt() + 1).coerceAtLeast(1)
+    val matchingTxns = snapshot.transactions.filter { tx ->
+      tx.timestamp in startMs..endMs && LedgerEngine.typeOf(snapshot, tx.subCategoryId) == type
+    }
+
+    if (totalDays <= 35) {
+      val bucketCount = ((totalDays + 6) / 7).coerceIn(1, 5)
+      val perBucketTarget = if (rangeTargetPaise > 0L) {
+        (rangeTargetPaise.toDouble() / bucketCount.toDouble()).roundToLong()
+      } else 0L
+      val sums = LongArray(bucketCount)
+      for (tx in matchingTxns) {
+        val d = Instant.ofEpochMilli(tx.timestamp).atZone(zone).toLocalDate()
+        val dayOffset = ChronoUnit.DAYS.between(startDate, d).toInt().coerceAtLeast(0)
+        val b = (dayOffset / 7).coerceIn(0, bucketCount - 1)
+        sums[b] += counted(snapshot, tx)
+      }
+      return (0 until bucketCount).map { idx ->
+        BreakdownTimePoint(
+          label = "W${idx + 1}",
+          actualPaise = sums[idx],
+          targetPaise = perBucketTarget,
+        )
+      }
+    }
+
+    val startYm = YearMonth.from(startDate)
+    val endYm = YearMonth.from(endDate)
+    val monthsCount = (ChronoUnit.MONTHS.between(startYm, endYm).toInt() + 1).coerceIn(1, 36)
+    val perMonthTarget = if (rangeTargetPaise > 0L) {
+      (rangeTargetPaise.toDouble() / monthsCount.toDouble()).roundToLong()
+    } else 0L
+    val fmt = DateTimeFormatter.ofPattern(if (monthsCount > 6) "MMM yy" else "MMM", Locale.getDefault())
+    val byYm = mutableMapOf<YearMonth, Long>()
+    for (tx in matchingTxns) {
+      val ym = YearMonth.from(Instant.ofEpochMilli(tx.timestamp).atZone(zone))
+      byYm[ym] = (byYm[ym] ?: 0L) + counted(snapshot, tx)
+    }
+    return (0 until monthsCount).map { offset ->
+      val ym = startYm.plusMonths(offset.toLong())
+      BreakdownTimePoint(
+        label = ym.format(fmt),
+        actualPaise = byYm[ym] ?: 0L,
+        targetPaise = perMonthTarget,
+      )
+    }
+  }
+
+  fun rangeReport(
+    snapshot: VaultSnapshot,
+    fromMillis: Long,
+    toMillis: Long,
+    settings: VaultSettingsState,
+    zone: ZoneId = ZoneId.systemDefault(),
+  ): DashboardRangeReport {
+    val startMs = minOf(fromMillis, toMillis)
+    val endMs = maxOf(fromMillis, toMillis)
+    val rangeTxns = snapshot.transactions.filter { it.timestamp in startMs..endMs }
+
+    val startYm = YearMonth.from(Instant.ofEpochMilli(startMs).atZone(zone))
+    val endYm = YearMonth.from(Instant.ofEpochMilli(endMs).atZone(zone))
+    val distinctMonths = (ChronoUnit.MONTHS.between(startYm, endYm).toInt() + 1).coerceAtLeast(1)
+
+    val plannedBudget = plannedBudgetForTransactions(snapshot, rangeTxns)
+    val actualsBySub = mutableMapOf<Long, Long>()
+    for (tx in rangeTxns) {
+      val v = counted(snapshot, tx)
+      actualsBySub[tx.subCategoryId] = (actualsBySub[tx.subCategoryId] ?: 0L) + v
+    }
+
+    val subsByCat = snapshot.subCategories.groupBy { it.categoryId }
+    val catRows = snapshot.categories.sortedBy { it.sortOrder }.map { cat ->
+      val subRows = (subsByCat[cat.id] ?: emptyList())
+        .sortedBy { it.sortOrder }
+        .map { sub ->
+          SubBudgetRow(
+            sub = sub,
+            budgetPaise = sub.monthlyBudgetPaise * distinctMonths,
+            actualPaise = actualsBySub[sub.id] ?: 0L,
+          )
+        }
+      val subSum = (subsByCat[cat.id] ?: emptyList()).sumOf { it.monthlyBudgetPaise }
+      val resolvedBudget = resolveCategoryBudgetPaise(cat, subSum, plannedBudget, distinctMonths)
+      CategoryBudgetRow(
+        category = cat,
+        subs = subRows,
+        budgetPaise = resolvedBudget,
+        actualPaise = subRows.sumOf { it.actualPaise },
+      )
+    }
+
+    val totalsMap = totals(catRows)
+    val incomeActual = totalsMap[CategoryType.INCOME]?.actualPaise ?: 0L
+    val expenseActual = totalsMap[CategoryType.EXPENSE]?.actualPaise ?: 0L
+    val investActual = totalsMap[CategoryType.INVESTMENT]?.actualPaise ?: 0L
+    val loanActual = totalsMap[CategoryType.LOAN]?.actualPaise ?: 0L
+
+    val expectedIncomeTotal = totalsMap[CategoryType.INCOME]?.budgetPaise ?: 0L
+    val allocatedOutflowTotal = (totalsMap[CategoryType.EXPENSE]?.budgetPaise ?: 0L) +
+      (totalsMap[CategoryType.INVESTMENT]?.budgetPaise ?: 0L) +
+      (totalsMap[CategoryType.LOAN]?.budgetPaise ?: 0L)
+
+    val savingsBasis = if (plannedBudget > 0L) plannedBudget else expectedIncomeTotal
+    val plannedToSave = ((savingsBasis * settings.savingsTargetPct) / 100.0).roundToLong()
+    val actualSaved = incomeActual - expenseActual
+
+    val wantNeedTypes = listOf(
+      CategoryType.EXPENSE,
+      CategoryType.INCOME,
+      CategoryType.INVESTMENT,
+      CategoryType.LOAN,
+    )
+    val wantNeedByType = wantNeedTypes.map { type ->
+      var needSum = 0L
+      var wantSum = 0L
+      for (row in catRows.filter { it.category.type == type }) {
+        for (s in row.subs) {
+          if (s.sub.needWant == NeedWantType.NEED) needSum += s.actualPaise
+          else wantSum += s.actualPaise
+        }
+      }
+      val totalType = needSum + wantSum
+      WantNeedTypeRow(
+        type = type,
+        label = when (type) {
+          CategoryType.EXPENSE -> "Expense"
+          CategoryType.INCOME -> "Income"
+          CategoryType.INVESTMENT -> "Invest"
+          CategoryType.LOAN -> "Loan"
+          CategoryType.TRANSFER -> "Self"
+        },
+        needPaise = needSum,
+        wantPaise = wantSum,
+        needPct = if (totalType > 0L) (needSum * 100.0) / totalType else 0.0,
+        wantPct = if (totalType > 0L) (wantSum * 100.0) / totalType else 0.0,
+      )
+    }
+
+    val incomeCats = catRows.filter { it.category.type == CategoryType.INCOME }
+    val incomeTable = incomeCats
+      .filter { it.actualPaise > 0L || it.budgetPaise > 0L }
+      .sortedByDescending { maxOf(it.actualPaise, it.budgetPaise) }
+      .map { row ->
+        IncomeCategoryTableRow(
+          category = row.category,
+          receivedPaise = row.actualPaise,
+          receivedPct = if (incomeActual > 0L) (row.actualPaise * 100.0) / incomeActual else 0.0,
+          expectedPaise = row.budgetPaise,
+          expectedPct = if (row.budgetPaise > 0L) (row.actualPaise * 100.0) / row.budgetPaise else 0.0,
+        )
+      }
+
+    val expenseCats = catRows.filter { it.category.type == CategoryType.EXPENSE }
+    val expenseTable = expenseCats
+      .filter { it.actualPaise > 0L || it.budgetPaise > 0L }
+      .sortedByDescending { maxOf(it.actualPaise, it.budgetPaise) }
+      .map { row ->
+        ExpenseCategoryTableRow(
+          category = row.category,
+          spentPaise = row.actualPaise,
+          spentPct = if (expenseActual > 0L) (row.actualPaise * 100.0) / expenseActual else 0.0,
+          allocatedPaise = row.budgetPaise,
+          allocatedPct = if (row.budgetPaise > 0L) (row.actualPaise * 100.0) / row.budgetPaise else 0.0,
+        )
+      }
+
+    return DashboardRangeReport(
+      fromMillis = startMs,
+      toMillis = endMs,
+      distinctMonths = distinctMonths,
+      plannedBudgetPaise = plannedBudget,
+      incomeActualPaise = incomeActual,
+      expenseActualPaise = expenseActual,
+      investActualPaise = investActual,
+      loanActualPaise = loanActual,
+      expectedIncomeTotalPaise = expectedIncomeTotal,
+      allocatedOutflowTotalPaise = allocatedOutflowTotal,
+      plannedToSavePaise = plannedToSave,
+      actualSavedPaise = actualSaved,
+      categoryRows = catRows,
+      wantNeedByType = wantNeedByType,
+      incomeTable = incomeTable,
+      expenseTable = expenseTable,
+    )
+  }
+
+  fun monthlyCategoryMatrix(
+    snapshot: VaultSnapshot,
+    year: Int,
+    zone: ZoneId = ZoneId.systemDefault(),
+  ): MonthlyCategoryMatrix {
+    val sums = mutableMapOf<Pair<Long, Int>, Long>()
+    for (tx in snapshot.transactions) {
+      val zdt = Instant.ofEpochMilli(tx.timestamp).atZone(zone)
+      if (zdt.year != year) continue
+      val catId = snapshot.subCategoryMap[tx.subCategoryId]?.categoryId ?: continue
+      val value = counted(snapshot, tx)
+      val key = catId to zdt.monthValue
+      sums[key] = (sums[key] ?: 0L) + value
+    }
+
+    val rows = snapshot.categories
+      .sortedBy { it.sortOrder }
+      .map { cat ->
+        val months = (1..12).map { m -> sums[cat.id to m] ?: 0L }
+        MonthlyCategoryMatrixRow(
+          category = cat,
+          monthlyPaise = months,
+          totalPaise = months.sum(),
+        )
+      }
+
+    val savedByMonth = (1..12).map { idx ->
+      val mIdx = idx - 1
+      val inc = rows.filter { it.category.type == CategoryType.INCOME }.sumOf { it.monthlyPaise[mIdx] }
+      val exp = rows.filter { it.category.type == CategoryType.EXPENSE }.sumOf { it.monthlyPaise[mIdx] }
+      inc - exp
+    }
+
+    return MonthlyCategoryMatrix(
+      year = year,
+      rows = rows,
+      savedByMonthPaise = savedByMonth,
+    )
+  }
+
+  fun yearlyCategoryMatrix(
+    snapshot: VaultSnapshot,
+    zone: ZoneId = ZoneId.systemDefault(),
+  ): YearlyCategoryMatrix {
+    val yearsSet = snapshot.transactions
+      .map { Instant.ofEpochMilli(it.timestamp).atZone(zone).year }
+      .toSortedSet()
+    if (yearsSet.isEmpty()) {
+      yearsSet.add(LocalDate.now(zone).year)
+    }
+    val years = yearsSet.toList()
+    val sums = mutableMapOf<Pair<Long, Int>, Long>()
+    for (tx in snapshot.transactions) {
+      val year = Instant.ofEpochMilli(tx.timestamp).atZone(zone).year
+      val catId = snapshot.subCategoryMap[tx.subCategoryId]?.categoryId ?: continue
+      val value = counted(snapshot, tx)
+      val key = catId to year
+      sums[key] = (sums[key] ?: 0L) + value
+    }
+
+    val rows = snapshot.categories
+      .sortedBy { it.sortOrder }
+      .map { cat ->
+        val byYear = years.associateWith { yr -> sums[cat.id to yr] ?: 0L }
+        YearlyCategoryMatrixRow(
+          category = cat,
+          paiseByYear = byYear,
+          totalPaise = byYear.values.sum(),
+        )
+      }
+
+    val savedByYear = years.associateWith { yr ->
+      val inc = rows.filter { it.category.type == CategoryType.INCOME }.sumOf { it.paiseByYear[yr] ?: 0L }
+      val exp = rows.filter { it.category.type == CategoryType.EXPENSE }.sumOf { it.paiseByYear[yr] ?: 0L }
+      inc - exp
+    }
+
+    return YearlyCategoryMatrix(
+      years = years,
+      rows = rows,
+      savedByYearPaise = savedByYear,
     )
   }
 }
+
+data class WantNeedTypeRow(
+  val type: CategoryType,
+  val label: String,
+  val needPaise: Long,
+  val wantPaise: Long,
+  val needPct: Double,
+  val wantPct: Double,
+)
+
+data class IncomeCategoryTableRow(
+  val category: CategoryEntity,
+  val receivedPaise: Long,
+  val receivedPct: Double,
+  val expectedPaise: Long,
+  val expectedPct: Double,
+)
+
+data class ExpenseCategoryTableRow(
+  val category: CategoryEntity,
+  val spentPaise: Long,
+  val spentPct: Double,
+  val allocatedPaise: Long,
+  val allocatedPct: Double,
+)
+
+data class DashboardRangeReport(
+  val fromMillis: Long,
+  val toMillis: Long,
+  val distinctMonths: Int,
+  val plannedBudgetPaise: Long,
+  val incomeActualPaise: Long,
+  val expenseActualPaise: Long,
+  val investActualPaise: Long,
+  val loanActualPaise: Long,
+  val expectedIncomeTotalPaise: Long,
+  val allocatedOutflowTotalPaise: Long,
+  val plannedToSavePaise: Long,
+  val actualSavedPaise: Long,
+  val categoryRows: List<CategoryBudgetRow>,
+  val wantNeedByType: List<WantNeedTypeRow>,
+  val incomeTable: List<IncomeCategoryTableRow>,
+  val expenseTable: List<ExpenseCategoryTableRow>,
+)
+
+data class MonthlyCategoryMatrixRow(
+  val category: CategoryEntity,
+  val monthlyPaise: List<Long>,
+  val totalPaise: Long,
+)
+
+data class MonthlyCategoryMatrix(
+  val year: Int,
+  val rows: List<MonthlyCategoryMatrixRow>,
+  val savedByMonthPaise: List<Long>,
+)
+
+data class YearlyCategoryMatrixRow(
+  val category: CategoryEntity,
+  val paiseByYear: Map<Int, Long>,
+  val totalPaise: Long,
+)
+
+data class YearlyCategoryMatrix(
+  val years: List<Int>,
+  val rows: List<YearlyCategoryMatrixRow>,
+  val savedByYearPaise: Map<Int, Long>,
+)
 
 data class EntryBudgetLiveMetrics(
   val monthlyBudgetPaise: Long,

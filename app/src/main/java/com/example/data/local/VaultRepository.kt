@@ -3,15 +3,18 @@ package com.example.data.local
 import android.content.Context
 import android.net.Uri
 import androidx.room.withTransaction
+import com.example.data.prefs.VaultSettingsState
 import com.example.data.security.BackupResult
 import com.example.data.security.CryptoBackupManager
 import com.example.data.security.CsvImportPreviewResult
 import com.example.data.security.RestoreResult
+import com.example.data.security.SetupConfigReadResult
 import com.example.domain.BudgetAlertMonitor
 import com.example.domain.CsvImportPreview
 import com.example.domain.CsvLedgerCodec
 import com.example.domain.LedgerEngine
 import com.example.domain.RecurringScheduler
+import com.example.domain.SetupConfigBackup
 import com.example.domain.VaultSnapshot
 import com.example.widget.BudgetWidgetProvider
 import kotlinx.coroutines.Dispatchers
@@ -82,11 +85,22 @@ class VaultRepository(
   }
 
   suspend fun saveCategory(category: CategoryEntity): Long = withContext(Dispatchers.IO) {
-    if (category.id == 0L) db().categoryDao().insert(category)
+    val id = if (category.id == 0L) db().categoryDao().insert(category)
     else {
       db().categoryDao().update(category)
       category.id
     }
+    BudgetAlertMonitor.checkAndNotify(context)
+    BudgetWidgetProvider.requestRefresh(context)
+    id
+  }
+
+  suspend fun updateCategoriesOrder(categories: List<CategoryEntity>) = withContext(Dispatchers.IO) {
+    db().categoryDao().updateAll(categories)
+  }
+
+  suspend fun updateSubCategoriesOrder(subs: List<SubCategoryEntity>) = withContext(Dispatchers.IO) {
+    db().subCategoryDao().updateAll(subs)
   }
 
   suspend fun deleteCategory(id: Long) = withContext(Dispatchers.IO) {
@@ -224,6 +238,15 @@ class VaultRepository(
     BudgetWidgetProvider.requestRefresh(context)
   }
 
+  suspend fun eraseEntriesOnly() = withContext(Dispatchers.IO) {
+    val database = db()
+    database.withTransaction {
+      database.valuationDao().deleteAll()
+      database.transactionDao().deleteAll()
+    }
+    BudgetWidgetProvider.requestRefresh(context)
+  }
+
   suspend fun exportEncryptedBackup(targetUri: Uri, passphrase: String): BackupResult {
     return cryptoBackupManager.exportEncryptedDatabase(targetUri, passphrase, db())
   }
@@ -240,8 +263,219 @@ class VaultRepository(
     return result
   }
 
-  suspend fun exportCsv(targetUri: Uri, snapshot: VaultSnapshot): BackupResult {
-    return cryptoBackupManager.exportCsv(targetUri, snapshot)
+  suspend fun exportCsv(
+    targetUri: Uri,
+    snapshot: VaultSnapshot,
+    fromMillis: Long? = null,
+    toMillis: Long? = null,
+  ): BackupResult {
+    return cryptoBackupManager.exportCsv(targetUri, snapshot, fromMillis, toMillis)
+  }
+
+  suspend fun exportSetupConfig(
+    targetUri: Uri,
+    snapshot: VaultSnapshot,
+    settings: VaultSettingsState,
+  ): BackupResult {
+    return cryptoBackupManager.exportSetupConfig(targetUri, snapshot, settings)
+  }
+
+  suspend fun importSetupConfig(sourceUri: Uri): SetupConfigReadResult = withContext(Dispatchers.IO) {
+    when (val read = cryptoBackupManager.readSetupConfig(sourceUri)) {
+      is SetupConfigReadResult.Failure -> read
+      is SetupConfigReadResult.Ready -> {
+        applySetupConfigBackup(read.backup)
+        read
+      }
+    }
+  }
+
+  private suspend fun applySetupConfigBackup(backup: SetupConfigBackup) {
+    val database = db()
+    database.withTransaction {
+      val existingPersons = database.personDao().getAllOnce().toMutableList()
+      val existingAccounts = database.accountDao().getAllOnce().toMutableList()
+      val existingCats = database.categoryDao().getAllOnce().toMutableList()
+      val existingSubs = database.subCategoryDao().getAllOnce().toMutableList()
+      val existingRules = database.recurringRuleDao().getAllOnce().toMutableList()
+
+      val personByKey = existingPersons.associateBy { CsvLedgerCodec.normalizeKey(it.name) }.toMutableMap()
+      val oldPersonToNewId = mutableMapOf<Long, Long>()
+      val selfPerson = existingPersons.firstOrNull { it.isSelf }
+
+      backup.persons.forEach { dto ->
+        val matched = if (dto.isSelf) selfPerson else personByKey[CsvLedgerCodec.normalizeKey(dto.name)]
+        if (matched != null) {
+          val updated = matched.copy(
+            name = dto.name.trim(),
+            icon = dto.icon.ifBlank { matched.icon },
+            openingDuePaise = if (matched.isSelf) 0L else dto.openingDuePaise,
+          )
+          database.personDao().update(updated)
+          oldPersonToNewId[dto.id] = updated.id
+        } else {
+          val entity = PersonEntity(
+            name = dto.name.trim(),
+            icon = dto.icon.ifBlank { "👤" },
+            isSelf = dto.isSelf && selfPerson == null,
+            openingDuePaise = if (dto.isSelf) 0L else dto.openingDuePaise,
+          )
+          val newId = database.personDao().insert(entity)
+          val saved = entity.copy(id = newId)
+          existingPersons.add(saved)
+          personByKey[CsvLedgerCodec.normalizeKey(saved.name)] = saved
+          oldPersonToNewId[dto.id] = newId
+        }
+      }
+      val fallbackMeId = existingPersons.firstOrNull { it.isSelf }?.id ?: existingPersons.firstOrNull()?.id ?: 1L
+
+      val accByKey = existingAccounts.associateBy { CsvLedgerCodec.normalizeKey(it.name) }.toMutableMap()
+      val oldAccToNewId = mutableMapOf<Long, Long>()
+      backup.accounts.forEach { dto ->
+        val ownerId = oldPersonToNewId[dto.ownerPersonId] ?: fallbackMeId
+        val matched = accByKey[CsvLedgerCodec.normalizeKey(dto.name)]
+        if (matched != null) {
+          val updated = matched.copy(
+            name = dto.name.trim(),
+            icon = dto.icon.ifBlank { matched.icon },
+            kind = dto.kind,
+            ownerPersonId = ownerId,
+            openingBalancePaise = dto.openingBalancePaise,
+            archived = dto.archived,
+          )
+          database.accountDao().update(updated)
+          oldAccToNewId[dto.id] = updated.id
+        } else {
+          val entity = AccountEntity(
+            name = dto.name.trim(),
+            icon = dto.icon.ifBlank { "🏦" },
+            kind = dto.kind,
+            ownerPersonId = ownerId,
+            openingBalancePaise = dto.openingBalancePaise,
+            archived = dto.archived,
+          )
+          val newId = database.accountDao().insert(entity)
+          val saved = entity.copy(id = newId)
+          existingAccounts.add(saved)
+          accByKey[CsvLedgerCodec.normalizeKey(saved.name)] = saved
+          oldAccToNewId[dto.id] = newId
+        }
+      }
+
+      val catByKey = existingCats.associateBy { "${CsvLedgerCodec.normalizeKey(it.name)}|${it.type.name}" }.toMutableMap()
+      val oldCatToNewId = mutableMapOf<Long, Long>()
+      backup.categories.forEach { dto ->
+        val key = "${CsvLedgerCodec.normalizeKey(dto.name)}|${dto.type.name}"
+        val matched = catByKey[key]
+        if (matched != null) {
+          val updated = matched.copy(
+            name = dto.name.trim(),
+            icon = dto.icon.ifBlank { matched.icon },
+            sortOrder = dto.sortOrder,
+            monthlyBudgetPaise = dto.monthlyBudgetPaise,
+            allocationUsesPercent = dto.allocationUsesPercent,
+            budgetPercent = dto.budgetPercent,
+          )
+          database.categoryDao().update(updated)
+          oldCatToNewId[dto.id] = updated.id
+        } else {
+          val entity = CategoryEntity(
+            name = dto.name.trim(),
+            icon = dto.icon.ifBlank { "📁" },
+            type = dto.type,
+            sortOrder = dto.sortOrder,
+            monthlyBudgetPaise = dto.monthlyBudgetPaise,
+            allocationUsesPercent = dto.allocationUsesPercent,
+            budgetPercent = dto.budgetPercent,
+          )
+          val newId = database.categoryDao().insert(entity)
+          val saved = entity.copy(id = newId)
+          existingCats.add(saved)
+          catByKey[key] = saved
+          oldCatToNewId[dto.id] = newId
+        }
+      }
+
+      val subByKey = existingSubs.associateBy { "${it.categoryId}|${CsvLedgerCodec.normalizeKey(it.name)}" }.toMutableMap()
+      val oldSubToNewId = mutableMapOf<Long, Long>()
+      backup.subCategories.forEach { dto ->
+        val mappedCatId = oldCatToNewId[dto.categoryId] ?: return@forEach
+        val key = "$mappedCatId|${CsvLedgerCodec.normalizeKey(dto.name)}"
+        val matched = subByKey[key]
+        if (matched != null) {
+          val updated = matched.copy(
+            name = dto.name.trim(),
+            icon = dto.icon.ifBlank { matched.icon },
+            monthlyBudgetPaise = dto.monthlyBudgetPaise,
+            needWant = dto.needWant,
+            paysLoan = dto.paysLoan,
+            openingInvestedPaise = dto.openingInvestedPaise,
+            sortOrder = dto.sortOrder,
+          )
+          database.subCategoryDao().update(updated)
+          oldSubToNewId[dto.id] = updated.id
+        } else {
+          val entity = SubCategoryEntity(
+            categoryId = mappedCatId,
+            name = dto.name.trim(),
+            icon = dto.icon.ifBlank { "•" },
+            monthlyBudgetPaise = dto.monthlyBudgetPaise,
+            needWant = dto.needWant,
+            paysLoan = dto.paysLoan,
+            openingInvestedPaise = dto.openingInvestedPaise,
+            sortOrder = dto.sortOrder,
+          )
+          val newId = database.subCategoryDao().insert(entity)
+          val saved = entity.copy(id = newId)
+          existingSubs.add(saved)
+          subByKey[key] = saved
+          oldSubToNewId[dto.id] = newId
+        }
+      }
+
+      val ruleByKey = existingRules.associateBy { "${CsvLedgerCodec.normalizeKey(it.title)}|${it.subCategoryId}" }
+      backup.recurringRules.forEach { dto ->
+        val mappedSubId = oldSubToNewId[dto.subCategoryId] ?: return@forEach
+        val mappedPersonId = oldPersonToNewId[dto.personId] ?: fallbackMeId
+        val mappedFromId = dto.fromAccountId?.let { oldAccToNewId[it] }
+        val mappedToId = dto.toAccountId?.let { oldAccToNewId[it] }
+        val key = "${CsvLedgerCodec.normalizeKey(dto.title)}|$mappedSubId"
+        val matched = ruleByKey[key]
+        if (matched != null) {
+          database.recurringRuleDao().update(
+            matched.copy(
+              amountPaise = dto.amountPaise,
+              fromAccountId = mappedFromId,
+              toAccountId = mappedToId,
+              personId = mappedPersonId,
+              important = dto.important,
+              note = dto.note,
+              frequency = dto.frequency,
+              nextDueTimestamp = dto.nextDueTimestamp,
+              isActive = dto.isActive,
+            ),
+          )
+        } else {
+          database.recurringRuleDao().insert(
+            RecurringRuleEntity(
+              title = dto.title,
+              amountPaise = dto.amountPaise,
+              subCategoryId = mappedSubId,
+              fromAccountId = mappedFromId,
+              toAccountId = mappedToId,
+              personId = mappedPersonId,
+              important = dto.important,
+              note = dto.note,
+              frequency = dto.frequency,
+              nextDueTimestamp = dto.nextDueTimestamp,
+              isActive = dto.isActive,
+            ),
+          )
+        }
+      }
+    }
+    BudgetAlertMonitor.checkAndNotify(context)
+    BudgetWidgetProvider.requestRefresh(context)
   }
 
   suspend fun exportSampleCsv(targetUri: Uri, snapshot: VaultSnapshot): BackupResult {
@@ -252,17 +486,24 @@ class VaultRepository(
     return cryptoBackupManager.readCsvPreview(sourceUri, snapshot)
   }
 
-  suspend fun commitCsvImport(preview: CsvImportPreview, skipDuplicates: Boolean): Int =
+  suspend fun commitCsvImport(
+    preview: CsvImportPreview,
+    skipDuplicates: Boolean,
+    replaceExisting: Boolean = false,
+  ): Int =
     withContext(Dispatchers.IO) {
-      val rowsToImport = if (skipDuplicates) {
-        preview.parsedEntries.filter { !it.isDuplicate }
-      } else {
+      val rowsToImport = if (replaceExisting || !skipDuplicates) {
         preview.parsedEntries
+      } else {
+        preview.parsedEntries.filter { !it.isDuplicate }
       }
-      if (rowsToImport.isEmpty()) return@withContext 0
+      if (rowsToImport.isEmpty() && !replaceExisting) return@withContext 0
 
       val database = db()
       val insertedCount = database.withTransaction {
+        if (replaceExisting) {
+          database.transactionDao().deleteAll()
+        }
         val persons = database.personDao().getAllOnce().toMutableList()
         val accounts = database.accountDao().getAllOnce().toMutableList()
         val categories = database.categoryDao().getAllOnce().toMutableList()

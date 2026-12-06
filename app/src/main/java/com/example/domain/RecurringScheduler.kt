@@ -25,6 +25,7 @@ object RecurringScheduler {
       RecurrenceFrequency.WEEKLY -> zoned.plusWeeks(1)
       RecurrenceFrequency.MONTHLY -> zoned.plusMonths(1)
       RecurrenceFrequency.QUARTERLY -> zoned.plusMonths(3)
+      RecurrenceFrequency.YEARLY -> zoned.plusYears(1)
     }
     return next.toInstant().toEpochMilli()
   }

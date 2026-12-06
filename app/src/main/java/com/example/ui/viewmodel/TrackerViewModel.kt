@@ -26,6 +26,7 @@ import com.example.data.local.VaultRepository
 import com.example.data.security.BackupResult
 import com.example.data.security.CsvImportPreviewResult
 import com.example.data.security.RestoreResult
+import com.example.data.security.SetupConfigReadResult
 import com.example.domain.BudgetAlertLevel
 import com.example.domain.BudgetEngine
 import com.example.domain.CsvImportPreview
@@ -40,7 +41,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.Instant
 import java.time.YearMonth
+import java.time.ZoneId
 
 data class SplitShareDraft(
   val personId: Long? = null,
@@ -90,14 +93,26 @@ data class BudgetWarningBanner(
   val budgetPaise: Long,
 )
 
+fun defaultMonthStartMillis(
+  ym: YearMonth = YearMonth.now(),
+  zone: ZoneId = ZoneId.systemDefault(),
+): Long = ym.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+
+fun defaultMonthEndMillis(
+  ym: YearMonth = YearMonth.now(),
+  zone: ZoneId = ZoneId.systemDefault(),
+): Long = ym.atEndOfMonth().atTime(23, 59, 59, 999_000_000).atZone(zone).toInstant().toEpochMilli()
+
 data class TrackerUiState(
   val snapshot: VaultSnapshot = VaultSnapshot(),
   val settings: VaultSettingsState = VaultSettingsState(),
   val draft: EntryDraft = EntryDraft(),
   val entriesFilter: EntriesFilterState = EntriesFilterState(),
   val dashboardMonth: YearMonth = YearMonth.now(),
+  val dashboardFromMillis: Long = defaultMonthStartMillis(),
+  val dashboardToMillis: Long = defaultMonthEndMillis(),
   val trendRange: DashboardTrendRange = DashboardTrendRange.SIX_MONTHS,
-  val moneySubTab: MoneySubTab = MoneySubTab.ACCOUNTS,
+  val moneySubTab: MoneySubTab = MoneySubTab.NET_WORTH,
   val csvImportPreview: CsvImportPreview? = null,
   val toastMessage: String? = null,
 )
@@ -110,8 +125,9 @@ class TrackerViewModel(
   private val draftFlow = MutableStateFlow(EntryDraft())
   private val entriesFilterFlow = MutableStateFlow(EntriesFilterState())
   private val dashboardMonthFlow = MutableStateFlow(YearMonth.now())
+  private val dashboardRangeFlow = MutableStateFlow(defaultMonthStartMillis() to defaultMonthEndMillis())
   private val trendRangeFlow = MutableStateFlow(DashboardTrendRange.SIX_MONTHS)
-  private val moneySubTabFlow = MutableStateFlow(MoneySubTab.ACCOUNTS)
+  private val moneySubTabFlow = MutableStateFlow(MoneySubTab.NET_WORTH)
   private val csvImportPreviewFlow = MutableStateFlow<CsvImportPreview?>(null)
   private val toastFlow = MutableStateFlow<String?>(null)
 
@@ -125,6 +141,7 @@ class TrackerViewModel(
     draftFlow,
     entriesFilterFlow,
     dashboardMonthFlow,
+    dashboardRangeFlow,
     trendRangeFlow,
     moneySubTabFlow,
     csvImportPreviewFlow,
@@ -135,10 +152,12 @@ class TrackerViewModel(
     val rawDraft = values[2] as EntryDraft
     val filter = values[3] as EntriesFilterState
     val month = values[4] as YearMonth
-    val range = values[5] as DashboardTrendRange
-    val moneyTab = values[6] as MoneySubTab
-    val csvPreview = values[7] as CsvImportPreview?
-    val toast = values[8] as String?
+    @Suppress("UNCHECKED_CAST")
+    val dashRange = values[5] as Pair<Long, Long>
+    val trendRange = values[6] as DashboardTrendRange
+    val moneyTab = values[7] as MoneySubTab
+    val csvPreview = values[8] as CsvImportPreview?
+    val toast = values[9] as String?
 
     val hydratedDraft = if (!rawDraft.initialized && snapshot.persons.isNotEmpty()) {
       freshDraft(snapshot, settings)
@@ -152,7 +171,9 @@ class TrackerViewModel(
       draft = hydratedDraft,
       entriesFilter = filter,
       dashboardMonth = month,
-      trendRange = range,
+      dashboardFromMillis = dashRange.first,
+      dashboardToMillis = dashRange.second,
+      trendRange = trendRange,
       moneySubTab = moneyTab,
       csvImportPreview = csvPreview,
       toastMessage = toast,
@@ -597,8 +618,23 @@ class TrackerViewModel(
     entriesFilterFlow.update(transform)
   }
 
+  fun setDashboardRange(fromMillis: Long, toMillis: Long) {
+    val startMs = minOf(fromMillis, toMillis)
+    val endMs = maxOf(fromMillis, toMillis)
+    dashboardRangeFlow.value = startMs to endMs
+    val endYm = YearMonth.from(Instant.ofEpochMilli(endMs).atZone(ZoneId.systemDefault()))
+    dashboardMonthFlow.value = endYm
+  }
+
+  fun selectDashboardMonthPreset(ym: YearMonth) {
+    dashboardMonthFlow.value = ym
+    dashboardRangeFlow.value = defaultMonthStartMillis(ym) to defaultMonthEndMillis(ym)
+  }
+
   fun shiftDashboardMonth(delta: Long) {
-    dashboardMonthFlow.update { it.plusMonths(delta) }
+    val nextYm = dashboardMonthFlow.value.plusMonths(delta)
+    dashboardMonthFlow.value = nextYm
+    dashboardRangeFlow.value = defaultMonthStartMillis(nextYm) to defaultMonthEndMillis(nextYm)
   }
 
   fun setTrendRange(range: DashboardTrendRange) {
@@ -646,6 +682,71 @@ class TrackerViewModel(
     viewModelScope.launch {
       repository.saveCategory(category)
       showToast("Saved ${category.name}")
+    }
+  }
+
+  fun saveCategoryAllocation(
+    category: CategoryEntity,
+    usesPercent: Boolean,
+    percent: Double,
+    directPaise: Long,
+  ) {
+    viewModelScope.launch {
+      repository.saveCategory(
+        category.copy(
+          allocationUsesPercent = usesPercent,
+          budgetPercent = if (usesPercent) percent.coerceAtLeast(0.0) else category.budgetPercent,
+          monthlyBudgetPaise = if (!usesPercent) directPaise.coerceAtLeast(0L) else category.monthlyBudgetPaise,
+        ),
+      )
+      showToast("Saved allocation for ${category.name}")
+    }
+  }
+
+  fun saveCategoryExpectedIncome(
+    category: CategoryEntity,
+    expectedPaise: Long,
+  ) {
+    viewModelScope.launch {
+      repository.saveCategory(
+        category.copy(
+          allocationUsesPercent = false,
+          budgetPercent = 0.0,
+          monthlyBudgetPaise = expectedPaise.coerceAtLeast(0L),
+        ),
+      )
+      showToast("Saved expected income for ${category.name}")
+    }
+  }
+
+  fun moveCategory(categoryId: Long, delta: Int) {
+    val ordered = uiState.value.snapshot.categories.sortedBy { it.sortOrder }.toMutableList()
+    val idx = ordered.indexOfFirst { it.id == categoryId }
+    if (idx < 0) return
+    val targetIdx = idx + delta
+    if (targetIdx !in ordered.indices) return
+    val moved = ordered.removeAt(idx)
+    ordered.add(targetIdx, moved)
+    val reindexed = ordered.mapIndexed { i, item -> item.copy(sortOrder = i) }
+    viewModelScope.launch {
+      repository.updateCategoriesOrder(reindexed)
+    }
+  }
+
+  fun moveSubCategory(categoryId: Long, subId: Long, delta: Int) {
+    val ordered = uiState.value.snapshot.subCategories
+      .filter { it.categoryId == categoryId }
+      .sortedBy { it.sortOrder }
+      .toMutableList()
+    val idx = ordered.indexOfFirst { it.id == subId }
+    if (idx < 0) return
+    val targetIdx = idx + delta
+    if (targetIdx !in ordered.indices) return
+    val moved = ordered.removeAt(idx)
+    ordered.add(targetIdx, moved)
+    val reindexed = ordered.mapIndexed { i, item -> item.copy(sortOrder = i) }
+    viewModelScope.launch {
+      repository.updateSubCategoriesOrder(reindexed)
     }
   }
 
@@ -786,10 +887,39 @@ class TrackerViewModel(
     }
   }
 
-  fun exportCsv(uri: Uri) {
+  fun exportSetupConfig(uri: Uri) {
+    val state = uiState.value
     viewModelScope.launch {
-      when (val res = repository.exportCsv(uri, uiState.value.snapshot)) {
-        is BackupResult.Success -> showToast("Exported ${uiState.value.snapshot.transactions.size} entries to ${res.fileName}")
+      when (val res = repository.exportSetupConfig(uri, state.snapshot, state.settings)) {
+        is BackupResult.Success -> showToast("Setup saved to ${res.fileName}")
+        is BackupResult.Failure -> showToast(res.message)
+      }
+    }
+  }
+
+  fun importSetupConfig(uri: Uri) {
+    viewModelScope.launch {
+      when (val res = repository.importSetupConfig(uri)) {
+        is SetupConfigReadResult.Ready -> {
+          val b = res.backup
+          preferences.setTargets(b.savingsTargetPct, b.wantsLimitPct, b.emergencyMonths)
+          resetDraftToFresh()
+          showToast("Uploaded setup: ${b.accounts.size} accounts, ${b.categories.size} categories")
+        }
+        is SetupConfigReadResult.Failure -> showToast(res.message)
+      }
+    }
+  }
+
+  fun exportCsv(uri: Uri, fromMillis: Long? = null, toMillis: Long? = null) {
+    val snap = uiState.value.snapshot
+    val count = snap.transactions.count { tx ->
+      (fromMillis == null || tx.timestamp >= fromMillis) &&
+        (toMillis == null || tx.timestamp <= toMillis)
+    }
+    viewModelScope.launch {
+      when (val res = repository.exportCsv(uri, snap, fromMillis, toMillis)) {
+        is BackupResult.Success -> showToast("Exported $count entries to ${res.fileName}")
         is BackupResult.Failure -> showToast(res.message)
       }
     }
@@ -820,15 +950,17 @@ class TrackerViewModel(
     }
   }
 
-  fun confirmCsvImport(skipDuplicates: Boolean) {
+  fun confirmCsvImport(skipDuplicates: Boolean, replaceExisting: Boolean = false) {
     val preview = csvImportPreviewFlow.value ?: return
     csvImportPreviewFlow.value = null
     viewModelScope.launch {
-      val imported = repository.commitCsvImport(preview, skipDuplicates)
-      val skippedDup = if (skipDuplicates) preview.duplicateCount else 0
+      val imported = repository.commitCsvImport(preview, skipDuplicates, replaceExisting)
+      val skippedDup = if (!replaceExisting && skipDuplicates) preview.duplicateCount else 0
       val msg = when {
-        imported > 0 && skippedDup > 0 -> "Imported $imported entries (skipped $skippedDup duplicates)"
-        imported > 0 -> "Imported $imported historical ${if (imported == 1) "entry" else "entries"}"
+        replaceExisting && imported > 0 -> "Replaced all entries with $imported imported ${if (imported == 1) "entry" else "entries"}"
+        replaceExisting -> "Cleared entries (0 valid rows imported)"
+        imported > 0 && skippedDup > 0 -> "Updated ledger with $imported entries (skipped $skippedDup duplicates)"
+        imported > 0 -> "Updated ledger with $imported ${if (imported == 1) "entry" else "entries"}"
         skippedDup > 0 -> "No new entries imported ($skippedDup duplicates skipped)"
         else -> "No entries imported"
       }
@@ -838,6 +970,14 @@ class TrackerViewModel(
 
   fun dismissCsvImport() {
     csvImportPreviewFlow.value = null
+  }
+
+  fun eraseEntriesOnly() {
+    viewModelScope.launch {
+      repository.eraseEntriesOnly()
+      resetDraftToFresh()
+      showToast("All entries erased · Setup preserved")
+    }
   }
 
   fun resetAllData() {
