@@ -6,21 +6,34 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -43,21 +56,31 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.local.CategoryType
 import com.example.data.prefs.CurrencyFormatter
 import com.example.data.prefs.VaultCurrency
 import com.example.domain.BreakdownTimePoint
 import com.example.domain.BudgetSpendingTrendPoint
+import com.example.domain.BudgetVsActualSummary
+import com.example.domain.WantNeedTypeRow
 import com.example.ui.theme.ChartOtherSlice
 import com.example.ui.theme.ChartSlicePalette
 import com.example.ui.theme.CoolSapphire
 import com.example.ui.theme.ElectricMint
 import com.example.ui.theme.ExpenseRed
+import com.example.ui.theme.IncomeGreen
+import com.example.ui.theme.InvestmentYellow
+import com.example.ui.theme.LoanBlue
 import com.example.ui.theme.WarmAmber
 import kotlin.math.atan2
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.math.sqrt
 
@@ -179,9 +202,8 @@ fun TrackerDonutChart(
           horizontalAlignment = Alignment.CenterHorizontally,
         ) {
           if (activeSlice != null) {
-            val pct = ((activeSlice.second * 100.0) / total).roundToLong()
             Text(
-              text = "$pct%",
+              text = CurrencyFormatter.formatPercent(activeSlice.second, total),
               style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
               color = activeSlice.third,
             )
@@ -215,7 +237,7 @@ fun TrackerDonutChart(
         verticalArrangement = Arrangement.spacedBy(4.dp),
       ) {
         slices.forEachIndexed { idx, (name, value, color) ->
-          val pct = ((value * 100.0) / total).roundToLong()
+          val pctStr = CurrencyFormatter.formatPercent(value, total)
           val isSelected = selectedIndex == idx
           Row(
             modifier = Modifier
@@ -251,7 +273,7 @@ fun TrackerDonutChart(
             )
             Spacer(Modifier.width(6.dp))
             Text(
-              text = "$pct%",
+              text = pctStr,
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -261,7 +283,7 @@ fun TrackerDonutChart(
     }
 
     if (activeSlice != null) {
-      val pct = ((activeSlice.second * 100.0) / total).roundToLong()
+      val pctStr = CurrencyFormatter.formatPercent(activeSlice.second, total)
       Spacer(Modifier.height(8.dp))
       Surface(
         shape = RoundedCornerShape(8.dp),
@@ -293,7 +315,7 @@ fun TrackerDonutChart(
             )
           }
           Text(
-            text = "${CurrencyFormatter.formatPaise(activeSlice.second, currency)} ($pct%)",
+            text = "${CurrencyFormatter.formatPaise(activeSlice.second, currency)} ($pctStr)",
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
             color = activeSlice.third,
           )
@@ -706,8 +728,8 @@ fun TrackerSpendingTrendLineChart(
     if (sel != null) {
       val prev = selectedIdx?.let { if (it > 0) points[it - 1] else null }
       val momDelta = if (prev != null && prev.spentPaise > 0L) {
-        val pct = (((sel.spentPaise - prev.spentPaise) * 100.0) / prev.spentPaise).roundToLong()
-        if (pct >= 0L) " · +$pct% vs ${prev.label}" else " · $pct% vs ${prev.label}"
+        val rawPct = ((sel.spentPaise - prev.spentPaise) * 100.0) / prev.spentPaise
+        " · ${CurrencyFormatter.formatPercent(rawPct, showPlus = true)} vs ${prev.label}"
       } else ""
       val diff = sel.plannedBudgetPaise - sel.spentPaise
       val status = when {
@@ -836,7 +858,7 @@ fun TrackerWantNeedPercentChart(
             color = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
           )
           Text(
-            text = "${row.needPct.roundToLong()}% / ${row.wantPct.roundToLong()}%",
+            text = "${CurrencyFormatter.formatPercent(row.needPct)} / ${CurrencyFormatter.formatPercent(row.wantPct)}",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -868,7 +890,7 @@ fun TrackerWantNeedPercentChart(
         modifier = Modifier.fillMaxWidth(),
       ) {
         Text(
-          text = "${sel.label} — Need: ${sel.needPct.roundToLong()}% (${CurrencyFormatter.formatPaise(sel.needPaise, currency)}) · Want: ${sel.wantPct.roundToLong()}% (${CurrencyFormatter.formatPaise(sel.wantPaise, currency)})",
+          text = "${sel.label} — Need: ${CurrencyFormatter.formatPercent(sel.needPct)} (${CurrencyFormatter.formatPaise(sel.needPaise, currency)}) · Want: ${CurrencyFormatter.formatPercent(sel.wantPct)} (${CurrencyFormatter.formatPaise(sel.wantPaise, currency)})",
           style = MaterialTheme.typography.labelSmall,
           color = MaterialTheme.colorScheme.onSurface,
           modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
@@ -978,9 +1000,9 @@ fun CompactPieChart(
     }
 
     if (active != null) {
-      val pct = ((active.second * 100.0) / total).roundToLong()
+      val pctStr = CurrencyFormatter.formatPercent(active.second, total)
       Text(
-        text = "${active.first}: $pct%",
+        text = "${active.first}: $pctStr",
         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
         color = active.third,
         maxLines = 2,
@@ -1041,7 +1063,7 @@ fun CategoryPieWithLegend(
       verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
       slices.take(6).forEach { (name, value, color) ->
-        val pct = ((value * 100.0) / total).roundToLong()
+        val pctStr = CurrencyFormatter.formatPercent(value, total)
         Row(
           modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,
@@ -1062,7 +1084,7 @@ fun CategoryPieWithLegend(
           )
           Spacer(Modifier.width(6.dp))
           Text(
-            text = "$pct% · ${CurrencyFormatter.formatCompactPaise(value, currency)}",
+            text = "$pctStr · ${CurrencyFormatter.formatCompactPaise(value, currency)}",
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
@@ -1436,6 +1458,598 @@ fun CategoryBreakdownLineChart(
           color = MaterialTheme.colorScheme.onSurface,
           modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
         )
+      }
+    }
+  }
+}
+
+private val NeedOrange = Color(0xFFFF9F0A)
+private val WantCyan = Color(0xFF00E5FF)
+
+@Composable
+fun DashboardTopOverviewWidget(
+  monthLabel: String,
+  onPrevMonth: () -> Unit,
+  onNextMonth: () -> Unit,
+  incomeActualPaise: Long,
+  expenseActualPaise: Long,
+  investActualPaise: Long,
+  loanActualPaise: Long,
+  plannedBudgetPaise: Long,
+  wantNeedByType: List<WantNeedTypeRow>,
+  currency: VaultCurrency,
+  modifier: Modifier = Modifier,
+) {
+  val basis = if (plannedBudgetPaise > 0L) plannedBudgetPaise else incomeActualPaise
+  val basisWord = if (plannedBudgetPaise > 0L) "Budget" else "Income"
+  fun pctText(amount: Long): String {
+    val pctStr = CurrencyFormatter.formatPercent(amount, basis)
+    return "$pctStr of $basisWord"
+  }
+
+  val orderedTypes = listOf(
+    CategoryType.INCOME to "Income",
+    CategoryType.EXPENSE to "Expense",
+    CategoryType.INVESTMENT to "Investment",
+    CategoryType.LOAN to "Loan",
+  )
+  val rowsByType = remember(wantNeedByType) { wantNeedByType.associateBy { it.type } }
+  val totalNeedPaise = remember(wantNeedByType) { wantNeedByType.sumOf { it.needPaise } }
+  val totalWantPaise = remember(wantNeedByType) { wantNeedByType.sumOf { it.wantPaise } }
+  val totalNeedWant = totalNeedPaise + totalWantPaise
+  val overallNeedPct = if (totalNeedWant > 0L) ((totalNeedPaise * 100.0) / totalNeedWant).roundToLong() else 0L
+  val overallWantPct = if (totalNeedWant > 0L) (100L - overallNeedPct).coerceAtLeast(0L) else 0L
+
+  var selectedGroupIdx by remember(wantNeedByType) { mutableStateOf<Int?>(null) }
+
+  Column(
+    modifier = modifier.fillMaxWidth(),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    // Centered < Month Year > header
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      IconButton(
+        onClick = onPrevMonth,
+        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("dash_prev_month"),
+      ) {
+        Icon(
+          imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+          contentDescription = "Previous month",
+        )
+      }
+      Text(
+        text = monthLabel,
+        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.testTag("dash_month_label"),
+      )
+      IconButton(
+        onClick = onNextMonth,
+        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("dash_next_month"),
+      ) {
+        Icon(
+          imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+          contentDescription = "Next month",
+        )
+      }
+    }
+
+    // Combined KPI + Want Vs Need card
+    TrackerCard(modifier = Modifier.testTag("dashboard_top_overview_card")) {
+      // 4-column summary KPI row aligned to the bottom so amounts align nicely
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.Bottom,
+      ) {
+        OverviewTypeMetricCell(
+          topSub = null,
+          amountText = CurrencyFormatter.formatCompactPaise(incomeActualPaise, currency),
+          label = "Income",
+          amountColor = IncomeGreen,
+          modifier = Modifier.weight(1f).testTag("overview_kpi_income"),
+        )
+        OverviewTypeMetricCell(
+          topSub = pctText(expenseActualPaise),
+          amountText = CurrencyFormatter.formatCompactPaise(expenseActualPaise, currency),
+          label = "Expense",
+          amountColor = ExpenseRed,
+          modifier = Modifier.weight(1f).testTag("overview_kpi_expense"),
+        )
+        OverviewTypeMetricCell(
+          topSub = pctText(investActualPaise),
+          amountText = CurrencyFormatter.formatCompactPaise(investActualPaise, currency),
+          label = "Investment",
+          amountColor = InvestmentYellow,
+          modifier = Modifier.weight(1f).testTag("overview_kpi_investment"),
+        )
+        OverviewTypeMetricCell(
+          topSub = pctText(loanActualPaise),
+          amountText = CurrencyFormatter.formatCompactPaise(loanActualPaise, currency),
+          label = "Loan",
+          amountColor = LoanBlue,
+          modifier = Modifier.weight(1f).testTag("overview_kpi_loan"),
+        )
+      }
+
+      Spacer(Modifier.height(12.dp))
+      HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+      Spacer(Modifier.height(12.dp))
+
+      // Want Vs Need Header + Overall Need/Want legend
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = "Want Vs Need",
+          style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+        )
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(NeedOrange))
+            Spacer(Modifier.width(4.dp))
+            Text(
+              text = "${CurrencyFormatter.formatPercent(overallNeedPct.toDouble())} Need",
+              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+              color = NeedOrange,
+            )
+          }
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(WantCyan))
+            Spacer(Modifier.width(4.dp))
+            Text(
+              text = "${CurrencyFormatter.formatPercent(overallWantPct.toDouble())} Want",
+              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+              color = WantCyan,
+            )
+          }
+        }
+      }
+
+      Spacer(Modifier.height(12.dp))
+
+      // 4 Grouped Need/Want Bar Columns (Income, Expense, Investment, Loan)
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.Bottom,
+      ) {
+        orderedTypes.forEachIndexed { idx, (type, displayLabel) ->
+          val row = rowsByType[type]
+          val needPaise = row?.needPaise ?: 0L
+          val wantPaise = row?.wantPaise ?: 0L
+          val needPctStr = CurrencyFormatter.formatPercent(row?.needPct ?: 0.0)
+          val wantPctStr = CurrencyFormatter.formatPercent(row?.wantPct ?: 0.0)
+          val isSel = selectedGroupIdx == idx
+
+          Column(
+            modifier = Modifier
+              .weight(1f)
+              .clip(RoundedCornerShape(8.dp))
+              .background(if (isSel) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
+              .clickable { selectedGroupIdx = if (isSel) null else idx }
+              .padding(vertical = 4.dp, horizontal = 2.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+          ) {
+            // % row above bars
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+              Text(
+                text = needPctStr,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+              )
+              Text(
+                text = wantPctStr,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+              )
+            }
+            Spacer(Modifier.height(4.dp))
+
+            // Vertical pair of Need (orange) and Want (cyan) bars
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp),
+              horizontalArrangement = Arrangement.SpaceEvenly,
+              verticalAlignment = Alignment.Bottom,
+            ) {
+              val needFrac = ((row?.needPct ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f)
+              val wantFrac = ((row?.wantPct ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f)
+              Box(
+                modifier = Modifier
+                  .width(22.dp)
+                  .height((60.dp * needFrac).coerceAtLeast(5.dp))
+                  .clip(RoundedCornerShape(5.dp))
+                  .background(NeedOrange),
+              )
+              Box(
+                modifier = Modifier
+                  .width(22.dp)
+                  .height((60.dp * wantFrac).coerceAtLeast(5.dp))
+                  .clip(RoundedCornerShape(5.dp))
+                  .background(WantCyan),
+              )
+            }
+
+            Spacer(Modifier.height(4.dp))
+
+            // Amounts below bars
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+              Text(
+                text = CurrencyFormatter.formatCompactPaise(needPaise, currency),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              Text(
+                text = CurrencyFormatter.formatCompactPaise(wantPaise, currency),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+
+            Spacer(Modifier.height(5.dp))
+            HorizontalDivider(
+              modifier = Modifier.fillMaxWidth(0.86f),
+              color = MaterialTheme.colorScheme.outline,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+              text = displayLabel,
+              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+              color = MaterialTheme.colorScheme.onSurface,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+      }
+
+      val selIdx = selectedGroupIdx
+      if (selIdx != null && selIdx in orderedTypes.indices) {
+        val (type, label) = orderedTypes[selIdx]
+        val row = rowsByType[type]
+        val nVal = CurrencyFormatter.formatPaise(row?.needPaise ?: 0L, currency)
+        val wVal = CurrencyFormatter.formatPaise(row?.wantPaise ?: 0L, currency)
+        Spacer(Modifier.height(8.dp))
+        Surface(
+          shape = RoundedCornerShape(8.dp),
+          color = MaterialTheme.colorScheme.surfaceVariant,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Text(
+            text = "$label — Need: ${CurrencyFormatter.formatPercent(row?.needPct ?: 0.0)} ($nVal) · Want: ${CurrencyFormatter.formatPercent(row?.wantPct ?: 0.0)} ($wVal)",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun OverviewTypeMetricCell(
+  topSub: String?,
+  amountText: String,
+  label: String,
+  amountColor: Color,
+  modifier: Modifier = Modifier,
+) {
+  Column(
+    modifier = modifier.padding(horizontal = 2.dp),
+    horizontalAlignment = Alignment.Start,
+  ) {
+    if (topSub != null) {
+      Text(
+        text = topSub,
+        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    } else {
+      Spacer(Modifier.height(14.dp))
+    }
+    Text(
+      text = amountText,
+      style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+      color = amountColor,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
+    Text(
+      text = label,
+      style = MaterialTheme.typography.labelSmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
+  }
+}
+
+@Composable
+fun BudgetVsActualColumnChart(
+  summary: BudgetVsActualSummary,
+  currency: VaultCurrency,
+  modifier: Modifier = Modifier,
+) {
+  val items = summary.items
+  val maxPaise = remember(items) {
+    items.maxOfOrNull { maxOf(it.budgetPaise, it.actualPaise) }?.coerceAtLeast(1L) ?: 1L
+  }
+  var selectedCatId by remember(items) { mutableStateOf<Long?>(null) }
+  val outlineColor = MaterialTheme.colorScheme.outline
+  val barBaseColor = MaterialTheme.colorScheme.background
+  val underCapColor = Color(0xFF00E676)
+  val overCapColor = Color(0xFFFF1744)
+  val chartBarHeight = 160.dp
+
+  TrackerCard(modifier = modifier.testTag("budget_vs_actual_card")) {
+    // Header: Budget Vs Actual + Under/Over budget summary
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+        text = "Budget Vs Actual",
+        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+      )
+      Column(horizontalAlignment = Alignment.End) {
+        Text(
+          text = "Under Budget : ${CurrencyFormatter.formatPercent(summary.underBudgetPct)} | ${summary.underBudgetCount} items",
+          style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+          color = IncomeGreen,
+        )
+        Text(
+          text = "Over Budget : ${CurrencyFormatter.formatPercent(summary.overBudgetPct)} | ${summary.overBudgetCount} items",
+          style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+          color = ExpenseRed,
+        )
+      }
+    }
+
+    Spacer(Modifier.height(10.dp))
+
+    if (items.isEmpty()) {
+      Text(
+        text = "No expense, investment, or loan categories yet.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      return@TrackerCard
+    }
+
+    val yTicks = remember(maxPaise) {
+      listOf(
+        maxPaise,
+        (maxPaise * 3L) / 4L,
+        maxPaise / 2L,
+        maxPaise / 4L,
+        0L,
+      )
+    }
+
+    Row(modifier = Modifier.fillMaxWidth()) {
+      // Sticky left Y-axis aligned with the bar area
+      Column(
+        modifier = Modifier.width(42.dp),
+        horizontalAlignment = Alignment.End,
+      ) {
+        Column(
+          modifier = Modifier.height(chartBarHeight).padding(end = 6.dp),
+          verticalArrangement = Arrangement.SpaceBetween,
+          horizontalAlignment = Alignment.End,
+        ) {
+          yTicks.forEach { tick ->
+            Text(
+              text = CurrencyFormatter.formatCompactPaise(tick, currency),
+              style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+            )
+          }
+        }
+      }
+
+      // Vertical Y-axis divider line
+      Box(
+        modifier = Modifier
+          .width(1.dp)
+          .height(chartBarHeight)
+          .background(outlineColor),
+      )
+
+      // Horizontally scrollable category columns
+      Row(
+        modifier = Modifier
+          .weight(1f)
+          .horizontalScroll(rememberScrollState()),
+        verticalAlignment = Alignment.Top,
+      ) {
+        items.forEachIndexed { idx, item ->
+          val isSel = selectedCatId == item.category.id
+          val totalTopVal = maxOf(item.budgetPaise, item.actualPaise)
+          val totalFrac = (totalTopVal.toFloat() / maxPaise.toFloat()).coerceIn(0f, 1f)
+          val baseVal = minOf(item.budgetPaise, item.actualPaise)
+          val baseFracOfTop = if (totalTopVal > 0L) (baseVal.toFloat() / totalTopVal.toFloat()).coerceIn(0f, 1f) else 0f
+          val capColor = if (item.isOverBudget) overCapColor else underCapColor
+          val pctTextColor = if (item.isOverBudget) ExpenseRed else IncomeGreen
+
+          Row(modifier = Modifier.height(IntrinsicSize.Min)) {
+            Column(
+              modifier = Modifier
+                .width(44.dp)
+                .background(if (isSel) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
+                .clickable { selectedCatId = if (isSel) null else item.category.id },
+              horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+              // Bar zone
+              Box(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .height(chartBarHeight),
+                contentAlignment = Alignment.BottomCenter,
+              ) {
+                if (totalTopVal > 0L) {
+                  val barTotalDp = (152f * totalFrac).dp.coerceAtLeast(6.dp)
+                  Column(
+                    modifier = Modifier
+                      .width(26.dp)
+                      .height(barTotalDp)
+                      .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                      .background(capColor)
+                      .border(1.dp, outlineColor.copy(alpha = 0.55f), RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)),
+                    verticalArrangement = Arrangement.Bottom,
+                  ) {
+                    if (baseVal > 0L) {
+                      Box(
+                        modifier = Modifier
+                          .fillMaxWidth()
+                          .fillMaxHeight(baseFracOfTop)
+                          .background(barBaseColor),
+                      )
+                    }
+                  }
+                } else {
+                  Box(
+                    modifier = Modifier
+                      .width(26.dp)
+                      .height(3.dp)
+                      .background(outlineColor.copy(alpha = 0.4f)),
+                  )
+                }
+              }
+
+              // Baseline at ₹0
+              HorizontalDivider(color = outlineColor)
+
+              // % label below baseline
+              Spacer(Modifier.height(4.dp))
+              Text(
+                text = CurrencyFormatter.formatPercent(item.pctOfBudget),
+                style = MaterialTheme.typography.labelSmall.copy(
+                  fontSize = 10.sp,
+                  fontWeight = FontWeight.Bold,
+                ),
+                color = pctTextColor,
+                maxLines = 1,
+              )
+
+              // Vertical rotated category name + emoji icon
+              Spacer(Modifier.height(4.dp))
+              Box(
+                modifier = Modifier.height(66.dp),
+                contentAlignment = Alignment.Center,
+              ) {
+                VerticalRotatedText(
+                  text = item.category.name,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+              }
+              Text(
+                text = item.category.icon,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(top = 2.dp, bottom = 6.dp),
+              )
+            }
+
+            if (idx < items.lastIndex) {
+              Box(
+                modifier = Modifier
+                  .width(1.dp)
+                  .fillMaxHeight()
+                  .background(outlineColor.copy(alpha = 0.45f)),
+              )
+            }
+          }
+        }
+      }
+    }
+
+    val selItem = selectedCatId?.let { id -> items.firstOrNull { it.category.id == id } }
+    if (selItem != null) {
+      val variance = selItem.budgetPaise - selItem.actualPaise
+      val status = if (variance >= 0L) {
+        "Under by ${CurrencyFormatter.formatPaise(variance, currency)}"
+      } else {
+        "Over by ${CurrencyFormatter.formatPaise(-variance, currency)}"
+      }
+      Spacer(Modifier.height(8.dp))
+      Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, (if (selItem.isOverBudget) ExpenseRed else IncomeGreen).copy(alpha = 0.5f)),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Text(
+          text = "${selItem.category.icon} ${selItem.category.name} — Budget: ${CurrencyFormatter.formatPaise(selItem.budgetPaise, currency)} · Actual: ${CurrencyFormatter.formatPaise(selItem.actualPaise, currency)} ($status)",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurface,
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun VerticalRotatedText(
+  text: String,
+  color: Color,
+  modifier: Modifier = Modifier,
+) {
+  Layout(
+    modifier = modifier,
+    content = {
+      Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+        color = color,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    },
+  ) { measurables, constraints ->
+    val maxTextWidth = if (constraints.hasBoundedHeight) constraints.maxHeight else 200
+    val placeable = measurables.first().measure(
+      constraints.copy(
+        minWidth = 0,
+        maxWidth = maxTextWidth,
+        minHeight = 0,
+      ),
+    )
+    layout(placeable.height, placeable.width) {
+      placeable.placeWithLayer(
+        x = (placeable.height - placeable.width) / 2,
+        y = (placeable.width - placeable.height) / 2,
+      ) {
+        rotationZ = -90f
       }
     }
   }

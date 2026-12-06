@@ -9,6 +9,7 @@ import java.time.ZoneId
 data class MaterializedSchedule(
   val transactions: List<TransactionEntity>,
   val updatedRule: RecurringRuleEntity,
+  val dueTimestamps: List<Long> = emptyList(),
 )
 
 object RecurringScheduler {
@@ -35,35 +36,50 @@ object RecurringScheduler {
     nowMillis: Long,
     zoneId: ZoneId = ZoneId.systemDefault(),
   ): MaterializedSchedule {
-    if (!rule.isActive || rule.amountPaise <= 0L || rule.nextDueTimestamp > nowMillis) {
+    if (!rule.isActive || rule.amountPaise <= 0L) {
+      return MaterializedSchedule(emptyList(), rule)
+    }
+    val endCap = rule.endTimestamp
+    if (endCap != null && rule.nextDueTimestamp > endCap) {
+      return MaterializedSchedule(emptyList(), rule.copy(isActive = false))
+    }
+    if (rule.nextDueTimestamp > nowMillis) {
       return MaterializedSchedule(emptyList(), rule)
     }
 
+    val cutoff = if (endCap != null) minOf(nowMillis, endCap) else nowMillis
     val generated = mutableListOf<TransactionEntity>()
+    val dueTimes = mutableListOf<Long>()
     var due = rule.nextDueTimestamp
     var lastRun = rule.lastRunTimestamp
 
-    while (due <= nowMillis && generated.size < MAX_CATCH_UP_OCCURRENCES) {
-      generated.add(buildTransaction(rule = rule, timestampMillis = due))
+    while (due <= cutoff && dueTimes.size < MAX_CATCH_UP_OCCURRENCES) {
+      dueTimes.add(due)
+      if (!rule.isReminderOnly) {
+        generated.add(buildTransaction(rule = rule, timestampMillis = due))
+      }
       lastRun = due
       due = advanceTimestamp(due, rule.frequency, zoneId)
     }
 
     var safetySteps = 0
-    while (due <= nowMillis && safetySteps < 5_000) {
+    while (due <= cutoff && safetySteps < 5_000) {
       due = advanceTimestamp(due, rule.frequency, zoneId)
       safetySteps++
     }
-    if (due <= nowMillis) {
-      due = advanceTimestamp(nowMillis, rule.frequency, zoneId)
+    if (due <= cutoff) {
+      due = advanceTimestamp(cutoff, rule.frequency, zoneId)
     }
 
+    val stillActive = endCap == null || due <= endCap
     return MaterializedSchedule(
       transactions = generated,
       updatedRule = rule.copy(
         nextDueTimestamp = due,
         lastRunTimestamp = lastRun,
+        isActive = stillActive,
       ),
+      dueTimestamps = dueTimes,
     )
   }
 
@@ -72,18 +88,21 @@ object RecurringScheduler {
     nowMillis: Long = System.currentTimeMillis(),
     zoneId: ZoneId = ZoneId.systemDefault(),
   ): MaterializedSchedule {
-    val tx = buildTransaction(rule = rule, timestampMillis = nowMillis)
+    val tx = if (rule.isReminderOnly) null else buildTransaction(rule = rule, timestampMillis = nowMillis)
     val nextDue = if (rule.nextDueTimestamp <= nowMillis) {
       advanceTimestamp(nowMillis, rule.frequency, zoneId)
     } else {
       rule.nextDueTimestamp
     }
+    val stillActive = rule.endTimestamp == null || nextDue <= rule.endTimestamp
     return MaterializedSchedule(
-      transactions = listOf(tx),
+      transactions = listOfNotNull(tx),
       updatedRule = rule.copy(
         nextDueTimestamp = nextDue,
         lastRunTimestamp = nowMillis,
+        isActive = stillActive,
       ),
+      dueTimestamps = listOf(nowMillis),
     )
   }
 
@@ -103,5 +122,52 @@ object RecurringScheduler {
       note = rule.note.ifBlank { rule.title },
       recurringRuleId = rule.id,
     )
+  }
+}
+
+object BulkEntryGenerator {
+  const val MAX_BULK_OCCURRENCES = 1000
+
+  fun generateOccurrences(
+    fromMillis: Long,
+    toMillis: Long,
+    frequency: RecurrenceFrequency,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+  ): List<Long> {
+    val start = minOf(fromMillis, toMillis)
+    val end = maxOf(fromMillis, toMillis)
+    val startZoned = Instant.ofEpochMilli(start).atZone(zoneId)
+    val out = mutableListOf<Long>()
+    var step = 0L
+    while (out.size < MAX_BULK_OCCURRENCES) {
+      val nextZoned = when (frequency) {
+        RecurrenceFrequency.DAILY -> startZoned.plusDays(step)
+        RecurrenceFrequency.WEEKLY -> startZoned.plusWeeks(step)
+        RecurrenceFrequency.MONTHLY -> startZoned.plusMonths(step)
+        RecurrenceFrequency.QUARTERLY -> startZoned.plusMonths(step * 3L)
+        RecurrenceFrequency.YEARLY -> startZoned.plusYears(step)
+      }
+      val ts = nextZoned.toInstant().toEpochMilli()
+      if (ts > end) break
+      out.add(ts)
+      step++
+    }
+    return out
+  }
+
+  fun generateTransactions(
+    fromMillis: Long,
+    toMillis: Long,
+    frequency: RecurrenceFrequency,
+    template: TransactionEntity,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+  ): List<TransactionEntity> {
+    return generateOccurrences(fromMillis, toMillis, frequency, zoneId).map { ts ->
+      template.copy(
+        id = 0L,
+        timestamp = ts,
+        recurringRuleId = null,
+      )
+    }
   }
 }

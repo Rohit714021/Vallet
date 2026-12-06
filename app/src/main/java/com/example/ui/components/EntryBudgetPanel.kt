@@ -5,14 +5,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -20,10 +21,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.prefs.CurrencyFormatter
 import com.example.data.prefs.VaultCurrency
 import com.example.domain.BudgetAlertLevel
@@ -33,7 +36,13 @@ import com.example.ui.theme.CoralCrimsonDark
 import com.example.ui.theme.ElectricMint
 import com.example.ui.theme.WarmAmber
 import com.example.ui.theme.WarmAmberDark
-import java.util.Locale
+
+private val HudLimeYellow = Color(0xFFD9F94D)
+private val HudPerDayBlue = Color(0xFF3987E5)
+private val HudSubOrange = Color(0xFFFF9F0A)
+private val HudCardCyan = Color(0xFF00E5FF)
+private val HudEmiPurple = Color(0xFF9085E9)
+private val HudSaveGold = Color(0xFFFACC15)
 
 @Composable
 fun EntryBudgetPanel(
@@ -50,108 +59,205 @@ fun EntryBudgetPanel(
     else -> MaterialTheme.colorScheme.outline
   }
 
+  val leftAmountColor = when {
+    metrics.monthlyBudgetPaise <= 0L -> MaterialTheme.colorScheme.onSurfaceVariant
+    metrics.monthlyLeftPaise < 0L -> CoralCrimson
+    else -> HudLimeYellow
+  }
+
+  val subBudgetLeftOrPlan = if (metrics.subPlannedPaise > 0L) {
+    metrics.subPlannedPaise - (metrics.subSpentBeforePaise + metrics.txCountedPaise)
+  } else {
+    0L
+  }
+  val subOrangeColor = if (metrics.subPlannedPaise > 0L && subBudgetLeftOrPlan < 0L) CoralCrimson else HudSubOrange
+
   Surface(
     modifier = modifier
       .fillMaxWidth()
       .background(MaterialTheme.colorScheme.background)
-      .padding(horizontal = 12.dp, vertical = 6.dp)
+      .padding(horizontal = 10.dp, vertical = 6.dp)
       .testTag("entry_budget_quarter_panel"),
-    shape = RoundedCornerShape(12.dp),
+    shape = RoundedCornerShape(16.dp),
     color = MaterialTheme.colorScheme.surface,
     border = BorderStroke(1.dp, borderColor),
   ) {
     Column(
       modifier = Modifier
         .fillMaxWidth()
-        .verticalScroll(rememberScrollState())
-        .padding(horizontal = 12.dp, vertical = 8.dp),
-      verticalArrangement = Arrangement.spacedBy(6.dp),
+        .padding(horizontal = 12.dp, vertical = 10.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      // Row 1: Monthly Budget & Daily Budget
       Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
       ) {
-        Column(modifier = Modifier.weight(1f)) {
+        // Left column: Monthly Budget Left + Already Spend %
+        Column(
+          modifier = Modifier.weight(1.05f),
+          verticalArrangement = Arrangement.Center,
+        ) {
           Text(
-            text = "Monthly budget",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-          Text(
-            text = if (metrics.monthlyBudgetPaise > 0L) {
-              CurrencyFormatter.formatPaise(metrics.monthlyBudgetPaise, currency)
-            } else "Not set",
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            text = "Monthly Budget Left",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+            color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
-          if (metrics.monthlyBudgetPaise > 0L) {
-            val spentTotal = metrics.monthlySpentBeforePaise + metrics.txCountedPaise
+          Spacer(Modifier.height(2.dp))
+          Text(
+            text = if (metrics.monthlyBudgetPaise > 0L) {
+              CurrencyFormatter.formatPaise(metrics.monthlyLeftPaise, currency)
+            } else {
+              CurrencyFormatter.formatPaise(0L, currency)
+            },
+            style = MaterialTheme.typography.titleLarge.copy(
+              fontSize = 20.sp,
+              fontWeight = FontWeight.ExtraBold,
+            ),
+            color = leftAmountColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+          Spacer(Modifier.height(2.dp))
+          Text(
+            text = "Already Spend ${CurrencyFormatter.formatPercent(metrics.alreadySpentPct)}",
+            style = MaterialTheme.typography.labelSmall.copy(
+              fontSize = 10.sp,
+              fontWeight = FontWeight.SemiBold,
+            ),
+            color = CoralCrimson,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+
+        // Middle column: Per day + Budget for < Sub category >
+        Column(
+          modifier = Modifier.weight(0.95f),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Column {
             Text(
-              text = "This tx: +${fmtPct(metrics.txMonthlyPct)} · Total ${fmtPct(metrics.projectedMonthlyPct)} (${CurrencyFormatter.formatCompactPaise(spentTotal, currency)})",
-              style = MaterialTheme.typography.labelSmall,
-              color = alertTextColor(metrics.monthlyAlert),
+              text = "Per day",
+              style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+              color = MaterialTheme.colorScheme.onSurface,
+              maxLines = 1,
+            )
+            Text(
+              text = CurrencyFormatter.formatPaise(metrics.dailyBudgetPaise, currency),
+              style = MaterialTheme.typography.titleMedium.copy(
+                fontSize = 16.sp,
+                fontWeight = FontWeight.ExtraBold,
+              ),
+              color = HudPerDayBlue,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+
+          Column {
+            Text(
+              text = "Budget for",
+              style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+              color = MaterialTheme.colorScheme.onSurface,
+              maxLines = 1,
+            )
+            Text(
+              text = metrics.selectedSubName ?: "< Sub category >",
+              style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+              text = CurrencyFormatter.formatPaise(subBudgetLeftOrPlan, currency),
+              style = MaterialTheme.typography.titleMedium.copy(
+                fontSize = 16.sp,
+                fontWeight = FontWeight.ExtraBold,
+              ),
+              color = subOrangeColor,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
             )
           }
         }
 
-        Column(modifier = Modifier.weight(0.75f), horizontalAlignment = Alignment.End) {
+        // Vertical Divider
+        Box(
+          modifier = Modifier
+            .width(1.dp)
+            .fillMaxHeight()
+            .padding(vertical = 2.dp)
+            .background(MaterialTheme.colorScheme.outline),
+        )
+
+        // Right column: Fund (HDFC), Card due, EMI, Save vs Target
+        Column(
+          modifier = Modifier.weight(1.3f),
+          verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
           Text(
-            text = "Budget / day",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-          Text(
-            text = if (metrics.monthlyBudgetPaise > 0L) {
-              CurrencyFormatter.formatPaise(metrics.dailyBudgetPaise, currency)
-            } else "—",
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            text = "🚨 Fund : ${CurrencyFormatter.formatPaise(metrics.hdfcEmergencyFundPaise, currency)} | ${CurrencyFormatter.formatPercent(metrics.hdfcEmergencyPct)}",
+            style = MaterialTheme.typography.labelSmall.copy(
+              fontSize = 11.sp,
+              fontWeight = FontWeight.SemiBold,
+            ),
+            color = CoralCrimson,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.testTag("hud_hdfc_fund"),
           )
-          if (metrics.monthlyBudgetPaise > 0L) {
-            val remaining = metrics.monthlyBudgetPaise - (metrics.monthlySpentBeforePaise + metrics.txCountedPaise)
-            Text(
-              text = if (remaining >= 0L) "${CurrencyFormatter.formatCompactPaise(remaining, currency)} left" else "Over ${CurrencyFormatter.formatCompactPaise(-remaining, currency)}",
-              style = MaterialTheme.typography.labelSmall,
-              color = if (remaining < 0L) CoralCrimson else ElectricMint,
-              maxLines = 1,
-            )
-          }
+          Text(
+            text = "💳 Card : ${CurrencyFormatter.formatPaise(metrics.cardDuePaise, currency)} | ${CurrencyFormatter.formatPercent(metrics.cardDuePct)}",
+            style = MaterialTheme.typography.labelSmall.copy(
+              fontSize = 11.sp,
+              fontWeight = FontWeight.SemiBold,
+            ),
+            color = HudCardCyan,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.testTag("hud_card_due"),
+          )
+          Text(
+            text = "📆 EMI : ${CurrencyFormatter.formatPaise(metrics.emiPaise, currency)} | ${CurrencyFormatter.formatPercent(metrics.emiPct)}",
+            style = MaterialTheme.typography.labelSmall.copy(
+              fontSize = 11.sp,
+              fontWeight = FontWeight.SemiBold,
+            ),
+            color = HudEmiPurple,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.testTag("hud_emi"),
+          )
+          Text(
+            text = "💰 Save 🎯 : ${CurrencyFormatter.formatPercent(metrics.actualSavedPct)} | ⏱️ : ${CurrencyFormatter.formatPercent(metrics.targetSavePct)}",
+            style = MaterialTheme.typography.labelSmall.copy(
+              fontSize = 11.sp,
+              fontWeight = FontWeight.SemiBold,
+            ),
+            color = HudSaveGold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.testTag("hud_save_target"),
+          )
         }
       }
 
-      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-      // Row 2: Selected Sub-Category Budget Progress Bar
-      if (metrics.selectedSubName != null) {
-        if (metrics.subPlannedPaise > 0L) {
-          val subAfter = metrics.subSpentBeforePaise + metrics.txCountedPaise
-          BudgetProgressBar(
-            label = "${metrics.selectedSubName} (${metrics.selectedCategoryName ?: ""})",
-            spentPaise = subAfter,
-            budgetPaise = metrics.subPlannedPaise,
-            currency = currency,
-            modifier = Modifier.padding(vertical = 2.dp),
-          )
-        } else {
-          Text(
-            text = "${metrics.selectedSubName} (${metrics.selectedCategoryName ?: ""}) - No monthly plan set",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-      } else {
-        Text(
-          text = "Select a sub-category below to see its planned monthly budget and % impact.",
-          style = MaterialTheme.typography.labelSmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+      if (metrics.selectedSubName != null && metrics.subPlannedPaise > 0L) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        val subAfter = metrics.subSpentBeforePaise + metrics.txCountedPaise
+        BudgetProgressBar(
+          label = "${metrics.selectedSubName} (${metrics.selectedCategoryName ?: ""})",
+          spentPaise = subAfter,
+          budgetPaise = metrics.subPlannedPaise,
+          currency = currency,
         )
       }
 
-      // Row 3: Compact overspending / near-budget warning pill inside 1/4 HUD
       if (isAnyOver || isAnyNear) {
         val warnMsg = buildString {
           if (metrics.subAlert == BudgetAlertLevel.OVER) {
@@ -159,9 +265,9 @@ fun EntryBudgetPanel(
           } else if (metrics.monthlyAlert == BudgetAlertLevel.OVER) {
             append("⚠ Over monthly budget by ${CurrencyFormatter.formatPaise(metrics.monthlyOverPaise, currency)}")
           } else if (metrics.subAlert == BudgetAlertLevel.NEAR) {
-            append("◔ ${metrics.selectedSubName ?: "Sub-category"} at ${fmtPct(metrics.projectedSubPct)} of plan")
+            append("◔ ${metrics.selectedSubName ?: "Sub-category"} at ${CurrencyFormatter.formatPercent(metrics.projectedSubPct)} of plan")
           } else {
-            append("◔ Monthly spending at ${fmtPct(metrics.projectedMonthlyPct)} of budget")
+            append("◔ Monthly spending at ${CurrencyFormatter.formatPercent(metrics.projectedMonthlyPct)} of budget")
           }
         }
         Box(
@@ -186,14 +292,10 @@ fun EntryBudgetPanel(
   }
 }
 
-private fun fmtPct(pct: Double): String {
-  return if (pct > 0.0 && pct < 1.0) String.format(Locale.US, "%.1f%%", pct)
-  else "${kotlin.math.round(pct).toLong()}%"
-}
-
 @Composable
 private fun alertTextColor(level: BudgetAlertLevel) = when (level) {
   BudgetAlertLevel.OVER -> CoralCrimson
   BudgetAlertLevel.NEAR -> WarmAmber
-  BudgetAlertLevel.NONE -> MaterialTheme.colorScheme.onSurfaceVariant
+  BudgetAlertLevel.NONE -> ElectricMint
 }
+

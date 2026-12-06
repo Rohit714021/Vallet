@@ -62,12 +62,20 @@ input:not([type=checkbox]), select { width:100%; min-height:44px; padding:8px 10
 .banner.warn { border-left-color:var(--warn); background:var(--warn-bg); }
 .banner.good { border-left-color:var(--good); background:var(--good-bg); }
 section, .panel { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; margin-bottom:10px; }
-.hud { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px 12px; margin-bottom:12px; }
-.hud-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:6px; }
-.hud-stat span { display:block; font-size:11px; color:var(--muted); }
-.hud-stat b { font-size:15px; }
+.hud { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:12px 14px; margin-bottom:12px; }
+.hud-3col { display:grid; grid-template-columns:1.1fr 0.95fr auto 1.35fr; gap:10px; align-items:center; }
+.hud-div { width:1px; align-self:stretch; background:var(--line); margin:2px 0; }
+.hud-right { display:flex; flex-direction:column; gap:5px; font-size:12px; font-variant-numeric:tabular-nums; min-width:0; }
+.hud-r-row { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-weight:600; }
+@media (max-width:430px) {
+  .hud-3col { grid-template-columns:1fr 1fr; }
+  .hud-div { display:none; }
+  .hud-right { grid-column:1/-1; border-top:1px solid var(--line); padding-top:8px; margin-top:2px; }
+}
 .panel .panel { border-radius:8px; padding:9px; margin:0 0 6px; }
 summary { cursor:pointer; }
+details.panel > summary { list-style:none; }
+details.panel > summary::-webkit-details-marker { display:none; }
 summary small { color:var(--muted); font-weight:400; display:block; }
 .panel[open] > summary { margin-bottom:8px; }
 .row { display:flex; align-items:center; gap:10px; width:100%; text-align:left; background:none; border:0; border-bottom:1px solid var(--line); padding:9px 2px; cursor:pointer; }
@@ -142,25 +150,57 @@ summary .num small { display:inline; }
 .range-pills button.on { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:700; }
 .date-pair { grid-column:1/-1; display:grid; grid-template-columns:1fr 1fr; gap:8px; }
 .date-pair label { margin:0; }
-.tbl-wrap { overflow-x:auto; border:1px solid var(--line); border-radius:10px; margin-top:6px; }
-.tbl { width:100%; border-collapse:collapse; font-size:12px; font-variant-numeric:tabular-nums; }
+.tbl-wrap { overflow-x:auto; border:1px solid var(--line); border-radius:10px; margin-top:6px; position:relative; }
+.tbl { width:100%; border-collapse:separate; border-spacing:0; font-size:12px; font-variant-numeric:tabular-nums; }
 .tbl th, .tbl td { padding:7px 8px; border-bottom:1px solid var(--line); text-align:right; white-space:nowrap; }
-.tbl th:first-child, .tbl td:first-child { text-align:left; position:sticky; left:0; background:var(--card); z-index:1; max-width:150px; overflow:hidden; text-overflow:ellipsis; }
+.tbl th:first-child, .tbl td:first-child { text-align:left; position:sticky; left:0; background:var(--card); z-index:2; width:114px; min-width:114px; max-width:114px; overflow:hidden; text-overflow:ellipsis; }
+.tbl th:nth-child(2), .tbl td:nth-child(2) { position:sticky; left:114px; background:var(--card); z-index:2; min-width:68px; border-right:1px solid var(--line); }
 .tbl th { font-size:11px; color:var(--muted); background:var(--field); font-weight:600; }
+.tbl thead th:first-child, .tbl thead th:nth-child(2) { background:var(--field); }
 .tbl tr:last-child td { border-bottom:0; }
-.tbl tr.saved-row td { font-weight:700; background:var(--field); border-top:2px solid var(--line); }
+.tbl tr.saved-row td { font-weight:700; background:var(--field); border-bottom:2px solid var(--line); }
 .pie-split { display:grid; grid-template-columns:140px 1fr; gap:10px; align-items:start; }
 @media (max-width:520px) { .pie-split { grid-template-columns:1fr; } .pie-split svg { max-width:160px; margin:0 auto; display:block; } }
-.pin-btn { border:1px solid var(--line); background:var(--field); color:var(--muted); border-radius:8px; min-width:34px; height:34px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; flex:none; }
-.pin-btn.on { border-color:var(--accent); background:var(--accent); color:#fff; }
-.move-group { display:inline-flex; gap:4px; align-items:center; flex:none; }
+[data-drag-kind="cat"] > summary, [data-drag-kind="sub"] { touch-action:pan-y; user-select:none; -webkit-user-select:none; }
+.dragging-item { outline:2px solid var(--accent); background:var(--toast); border-radius:8px; opacity:0.92; }
+.drag-target-over { outline:2px solid var(--accent); outline-offset:2px; border-radius:8px; }
 .alloc-row { display:grid; grid-template-columns:1fr auto 92px auto; gap:6px; align-items:center; padding:7px 0; border-bottom:1px solid var(--line); }
 .alloc-row:last-child { border-bottom:0; }
+.alloc-row span > small, .exp-row span > small { display:block; color:var(--muted); font-size:12px; }
 .alloc-row input:not([type=checkbox]) { min-height:36px; padding:5px 8px; font-size:13px; }
 .exp-row { display:grid; grid-template-columns:1fr 120px; gap:8px; align-items:center; padding:7px 0; border-bottom:1px solid var(--line); }
 .exp-row:last-child { border-bottom:0; }
 .exp-row input:not([type=checkbox]) { min-height:36px; padding:5px 8px; font-size:13px; }
-.subhdr { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:10px 0 6px; font-weight:700; }
+.subhdr { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:10px 0 6px; font-weight:700; display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.ov-kpis { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; align-items:end; padding-bottom:12px; border-bottom:1px solid var(--line); }
+.ov-kpi { min-width:0; }
+.ov-kpi small { display:block; font-size:10px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ov-kpi b { display:block; font-size:16px; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ov-kpi span { display:block; font-size:11px; color:var(--muted); }
+.wn-hdr { display:flex; justify-content:space-between; align-items:center; gap:8px; margin:12px 0 10px; flex-wrap:wrap; }
+.wn-dots { display:flex; gap:10px; font-size:12px; font-weight:600; }
+.wn-dots i { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:4px; }
+.wn-grid { display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; text-align:center; }
+.wn-pcts, .wn-amts { display:flex; justify-content:space-evenly; font-size:10px; color:var(--muted); }
+.wn-bars { display:flex; justify-content:space-evenly; align-items:flex-end; height:64px; padding:4px 0; }
+.wn-bars div { width:20px; border-radius:4px; min-height:4px; }
+.wn-lbl { border-top:1px solid var(--line); padding-top:4px; margin-top:4px; font-size:11px; font-weight:600; }
+.bva-hdr { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px; flex-wrap:wrap; }
+.bva-stats { text-align:right; font-size:11px; font-weight:600; line-height:1.35; }
+.bva-body { display:flex; align-items:flex-start; }
+.bva-y { width:44px; height:158px; display:flex; flex-direction:column; justify-content:space-between; align-items:flex-end; padding-right:6px; border-right:1px solid var(--line); font-size:9px; color:var(--muted); flex:none; }
+.bva-scroll { flex:1; overflow-x:auto; display:flex; }
+.bva-col { width:42px; flex:none; display:flex; flex-direction:column; align-items:center; border-right:1px solid var(--line); }
+.bva-col:last-child { border-right:0; }
+.bva-bar-wrap { width:100%; height:158px; display:flex; align-items:flex-end; justify-content:center; border-bottom:1px solid var(--line); }
+.bva-bar { width:24px; border-radius:4px 4px 0 0; display:flex; flex-direction:column; justify-content:flex-end; overflow:hidden; border:1px solid var(--line); }
+.bva-bar-base { width:100%; background:#060609; }
+.bva-pct { font-size:10px; font-weight:700; margin-top:4px; }
+.bva-name { height:64px; writing-mode:vertical-rl; transform:rotate(180deg); font-size:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:flex; align-items:center; margin-top:4px; }
+.bva-ico { font-size:15px; padding:3px 0 4px; }
+.bulk-item { display:flex; align-items:center; gap:8px; padding:7px 9px; border:1px solid var(--line); border-radius:8px; margin-bottom:5px; cursor:pointer; }
+.bulk-item.on { border-color:var(--accent); background:var(--toast); }
+.bulk-item input[type=checkbox] { width:17px; height:17px; accent-color:var(--accent); flex:none; margin:0; }
 </style>
 </head>
 <body>
@@ -199,10 +239,30 @@ const U = {
     const s = abs.toLocaleString('en-IN', { minimumFractionDigits: Number.isInteger(abs) ? 0 : 2, maximumFractionDigits: 2 });
     return (p < 0 ? '-₹' : '₹') + s;
   },
-  pct: (part, whole) => (whole > 0 ? Math.round(part / whole * 100) + '%' : '—'),
+  fmtPct(pct, decimals = 0) {
+    if (!Number.isFinite(pct)) return '—';
+    if (pct > 100) return '>100%';
+    const f = Math.pow(10, decimals);
+    const r = Math.round(pct * f) / f;
+    if (r > 100) return '>100%';
+    return (decimals > 0 ? r.toFixed(decimals) : String(Math.round(r))) + '%';
+  },
+  pct: (part, whole, decimals = 0) => (whole > 0 ? U.fmtPct((part / whole) * 100, decimals) : '—'),
   pad: n => String(n).padStart(2, '0'),
   toIsoLocal(d) {
     return `${d.getFullYear()}-${U.pad(d.getMonth() + 1)}-${U.pad(d.getDate())}T${U.pad(d.getHours())}:${U.pad(d.getMinutes())}`;
+  },
+  addStep(baseIso, freq, steps = 1) {
+    const d = new Date(baseIso);
+    if (isNaN(d.getTime())) return baseIso;
+    if (freq === 'daily') { d.setDate(d.getDate() + steps); return U.toIsoLocal(d); }
+    if (freq === 'weekly') { d.setDate(d.getDate() + 7 * steps); return U.toIsoLocal(d); }
+    const targetDay = d.getDate(), hh = d.getHours(), mm = d.getMinutes();
+    const addMo = freq === 'monthly' ? steps : freq === 'quarterly' ? steps * 3 : freq === 'yearly' ? steps * 12 : steps;
+    const totalMo = d.getFullYear() * 12 + d.getMonth() + addMo;
+    const yr = Math.floor(totalMo / 12), mo = ((totalMo % 12) + 12) % 12;
+    const maxDay = new Date(yr, mo + 1, 0).getDate();
+    return U.toIsoLocal(new Date(yr, mo, Math.min(targetDay, maxDay), hh, mm));
   },
   now() { return U.toIsoLocal(new Date()); },
   month: iso => iso.slice(0, 7),
@@ -619,6 +679,28 @@ const Budget = {
     });
     return { years, rows, savedByYear };
   },
+  budgetVsActualSummary(catRows) {
+    const items = catRows
+      .filter(r => r.type === 'expense' || r.type === 'investment' || r.type === 'loan')
+      .map(r => {
+        const budget = Math.max(0, r.budget || 0), actual = Math.max(0, r.actual || 0);
+        const pct = budget > 0 ? (actual / budget * 100) : (actual > 0 ? 100 : 0);
+        return { cat: r.cat, budget, actual, pct, isOver: actual > budget };
+      });
+    const active = items.filter(x => x.budget > 0 || x.actual > 0);
+    const overCount = active.filter(x => x.isOver).length;
+    const underCount = active.filter(x => !x.isOver && x.budget > 0).length;
+    const totBud = U.sum(items, x => x.budget);
+    const underHead = U.sum(active.filter(x => !x.isOver && x.budget > x.actual), x => x.budget - x.actual);
+    const overExc = U.sum(active.filter(x => x.isOver), x => x.actual - x.budget);
+    return {
+      items,
+      underCount,
+      overCount,
+      underPct: totBud > 0 ? (underHead / totBud * 100) : 0,
+      overPct: totBud > 0 ? (overExc / totBud * 100) : 0
+    };
+  },
   level(type, budget, actual) {
     if ((type !== 'expense' && type !== 'loan') || budget <= 0) return null;
     return actual > budget ? 'over' : actual >= budget * 0.8 ? 'near' : null;
@@ -645,51 +727,109 @@ const Budget = {
     const others = { ...db, txns: { ...db.txns } };
     if (editingId) delete others.txns[editingId];
     const rows = Budget.month(others, ym);
-    const expLoanBudget = U.sum(rows.filter(r => r.type === 'expense' || r.type === 'loan'), r => r.budget);
+    const plannedSubBudget = Budget.plannedMonthBudget(others, ym);
+    const expBudget = U.sum(rows.filter(r => r.type === 'expense' || r.type === 'loan'), r => r.budget);
+    const monthlyBudget = plannedSubBudget > 0 ? plannedSubBudget : expBudget;
     const expLoanSpent = U.sum(rows.filter(r => r.type === 'expense' || r.type === 'loan'), r => r.actual);
     const days = U.daysInMonth(ym);
-    const dailyBudget = Math.round(expLoanBudget / Math.max(1, days));
+    const dailyBudget = Math.round(monthlyBudget / Math.max(1, days));
     const txVal = (tx && !Ledger.validate(db, tx)) ? Budget.counted(db, tx) : (Number.isInteger(fallbackAmt) && fallbackAmt > 0 ? fallbackAmt : 0);
     const sub = subId ? db.subs[subId] : null;
     const cat = sub ? db.categories[sub.categoryId] : null;
     const subSpent = sub ? (Budget.actuals(others, ym)[sub.id] || 0) : 0;
-    const txMonthlyPct = expLoanBudget > 0 ? (txVal / expLoanBudget * 100) : 0;
+    const projMonthlySpent = expLoanSpent + (cat && (cat.type === 'expense' || cat.type === 'loan') ? txVal : 0);
+    const monthlyLeft = monthlyBudget > 0 ? (monthlyBudget - projMonthlySpent) : 0;
+    const alreadySpentPct = monthlyBudget > 0 ? (projMonthlySpent / monthlyBudget * 100) : 0;
+    const txMonthlyPct = monthlyBudget > 0 ? (txVal / monthlyBudget * 100) : 0;
     const txSubPct = (sub && sub.budget > 0) ? (txVal / sub.budget * 100) : 0;
     const subProjected = subSpent + txVal;
+    const subPct = (sub && sub.budget > 0) ? (subProjected / sub.budget * 100) : 0;
+    const subRemaining = (sub && sub.budget > 0) ? Math.max(0, sub.budget - subProjected) : 0;
     const level = sub && cat ? Budget.level(cat.type, sub.budget, subProjected) : null;
-    return { expLoanBudget, expLoanSpent, dailyBudget, sub, cat, subSpent, txVal, txMonthlyPct, txSubPct, subProjected, level };
+
+    // Live balances for HDFC Emergency Fund & Card Dues
+    const bal = Ledger.balances(others);
+    const liveAccs = Object.values(db.accounts).filter(a => !a.archived);
+    const hdfcFund = U.sum(liveAccs.filter(a => a.name.toLowerCase().includes('hdfc')), a => bal[a.id] || 0);
+    const needByMonth = {};
+    for (const t of Object.values(others.txns)) {
+      const ts = db.subs[t.subId], tc = ts && db.categories[ts.categoryId];
+      if (tc && tc.type === 'expense' && ts.need === 'need') {
+        const m = U.month(t.at);
+        needByMonth[m] = (needByMonth[m] || 0) + Budget.counted(others, t);
+      }
+    }
+    const recentNeedMonths = Object.keys(needByMonth).sort().reverse().slice(0, 3);
+    const avgNeed = recentNeedMonths.length ? Math.round(U.sum(recentNeedMonths, m => needByMonth[m]) / recentNeedMonths.length) : 0;
+    const s = db.settings.main || { emergencyMonths: 6, savingsTarget: 20 };
+    const hdfcTarget = avgNeed > 0 ? Math.round(avgNeed * (s.emergencyMonths || 6)) : 0;
+    const hdfcPct = hdfcTarget > 0 ? (hdfcFund / hdfcTarget * 100) : 0;
+
+    const incActual = U.sum(rows.filter(r => r.type === 'income'), r => r.actual);
+    const expActual = U.sum(rows.filter(r => r.type === 'expense'), r => r.actual);
+    const hudBasis = monthlyBudget > 0 ? monthlyBudget : incActual;
+    const cardDue = U.sum(liveAccs.filter(a => a.kind === 'card'), a => Math.max(0, -(bal[a.id] || 0)));
+    const cardDuePct = hudBasis > 0 ? (cardDue / hudBasis * 100) : 0;
+    const emiTotal = U.sum(rows.filter(r => r.type === 'expense'), r =>
+      r.cat.name.toLowerCase() === 'emi' ? r.actual : U.sum(r.subs.filter(x => x.sub.paysLoan), x => x.actual)
+    );
+    const emiPct = hudBasis > 0 ? (emiTotal / hudBasis * 100) : 0;
+    const saveBasis = monthlyBudget > 0 ? monthlyBudget : incActual;
+    const actualSaved = Math.max(0, incActual - expActual);
+    const actualSavedPct = saveBasis > 0 ? (actualSaved / saveBasis * 100) : 0;
+    const targetSavePct = s.savingsTarget ?? 20;
+
+    return {
+      expLoanBudget: monthlyBudget, expLoanSpent, monthlyLeft, alreadySpentPct, dailyBudget,
+      sub, cat, subSpent, txVal, txMonthlyPct, txSubPct, subProjected, subPct, subRemaining, level,
+      hdfcFund, hdfcPct, cardDue, cardDuePct, emiTotal, emiPct, actualSavedPct, targetSavePct
+    };
   }
 };
 
 const Recurring = {
   advance(iso, freq) {
-    const d = new Date(iso);
-    if (freq === 'daily') d.setDate(d.getDate() + 1);
-    else if (freq === 'weekly') d.setDate(d.getDate() + 7);
-    else if (freq === 'monthly') d.setMonth(d.getMonth() + 1);
-    else if (freq === 'quarterly') d.setMonth(d.getMonth() + 3);
-    else if (freq === 'yearly') d.setFullYear(d.getFullYear() + 1);
-    return U.toIsoLocal(d);
+    return U.addStep(iso, freq, 1);
   },
   processDue(silent) {
     const db = Store.data, now = U.now(), ops = [];
-    let count = 0;
+    let loggedCount = 0, remTitles = [];
     for (const r of Object.values(db.recurring)) {
       if (!r.active) continue;
-      let due = r.nextDue, ran = false;
-      while (due <= now && count < 120) {
-        ops.push({ op: 'put', c: 'txns', v: {
-          id: U.uid(), at: due, amount: r.amount, subId: r.subId, fromId: r.fromId || null, toId: r.toId || null,
-          personId: r.personId, important: !!r.important, note: r.note || r.title, direction: null, loanPersonId: null, split: null, recurringId: r.id
-        }});
-        due = Recurring.advance(due, r.freq);
-        ran = true; count++;
+      if (r.endAt && r.nextDue > r.endAt) {
+        ops.push({ op: 'put', c: 'recurring', v: { ...r, active: false } });
+        continue;
       }
-      if (ran) ops.push({ op: 'put', c: 'recurring', v: { ...r, nextDue: due, lastRun: now } });
+      const cutoff = (r.endAt && r.endAt < now) ? r.endAt : now;
+      let due = r.nextDue, ran = false, steps = 0;
+      while (due <= cutoff && steps < 120) {
+        if (r.reminderOnly) {
+          remTitles.push(`${r.title} (${U.money(r.amount)})`);
+        } else {
+          ops.push({ op: 'put', c: 'txns', v: {
+            id: U.uid(), at: due, amount: r.amount, subId: r.subId, fromId: r.fromId || null, toId: r.toId || null,
+            personId: r.personId, important: !!r.important, note: r.note || r.title, direction: null, loanPersonId: null, split: null, recurringId: r.id
+          }});
+          loggedCount++;
+        }
+        due = Recurring.advance(due, r.freq);
+        ran = true; steps++;
+      }
+      if (ran) {
+        const stillActive = !r.endAt || due <= r.endAt;
+        ops.push({ op: 'put', c: 'recurring', v: { ...r, nextDue: due, lastRun: now, active: stillActive } });
+      }
     }
     if (ops.length) Store.commit(ops);
-    if (count) App.toast(`Auto-logged ${count} recurring ${count === 1 ? 'entry' : 'entries'}`);
-    else if (!silent) App.toast('All recurring rules are up to date');
+    if (loggedCount && remTitles.length) {
+      App.toast(`Auto-logged ${loggedCount} · 🔔 Reminders: ${remTitles.slice(0, 2).join(', ')}`);
+    } else if (loggedCount) {
+      App.toast(`Auto-logged ${loggedCount} recurring ${loggedCount === 1 ? 'entry' : 'entries'}`);
+    } else if (remTitles.length) {
+      App.toast(`🔔 Reminder to log: ${remTitles.slice(0, 2).join(', ')}`);
+    } else if (!silent) {
+      App.toast('All recurring rules are up to date');
+    }
   }
 };
 
@@ -857,6 +997,79 @@ const Charts = {
     }).join('');
     return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Want vs Need percent">${grid}${body}</svg>
       <ul class="keys"><li><i style="background:var(--good)"></i>Need %</li><li><i style="background:var(--warn)"></i>Want %</li></ul>`;
+  },
+  topOverviewWidget(ym, rpt) {
+    const t = rpt.totals, base = rpt.plannedBudget > 0 ? rpt.plannedBudget : t.income.actual;
+    const baseWord = rpt.plannedBudget > 0 ? 'Budget' : 'Income';
+    const pctTxt = v => (base > 0 ? U.fmtPct(v / base * 100) : '0%') + ' of ' + baseWord;
+    const wnByType = Object.fromEntries(rpt.wantNeedByType.map(r => [r.type, r]));
+    const totNeed = U.sum(rpt.wantNeedByType, r => r.need), totWant = U.sum(rpt.wantNeedByType, r => r.want);
+    const totNW = totNeed + totWant;
+    const oNeedPct = totNW > 0 ? Math.round(totNeed / totNW * 100) : 0;
+    const oWantPct = totNW > 0 ? Math.max(0, 100 - oNeedPct) : 0;
+    const wnCols = [['income', 'Income'], ['expense', 'Expense'], ['investment', 'Investment'], ['loan', 'Loan']].map(([type, lbl]) => {
+      const r = wnByType[type] || { need: 0, want: 0, needPct: 0, wantPct: 0 };
+      const nh = Math.max(4, Math.round(Math.min(100, r.needPct || 0) / 100 * 56));
+      const wh = Math.max(4, Math.round(Math.min(100, r.wantPct || 0) / 100 * 56));
+      return `<div>
+        <div class="wn-pcts"><span>${U.fmtPct(r.needPct || 0)}</span><span>${U.fmtPct(r.wantPct || 0)}</span></div>
+        <div class="wn-bars"><div style="height:${nh}px;background:#ff9f0a"></div><div style="height:${wh}px;background:#00e5ff"></div></div>
+        <div class="wn-amts"><span>₹${Charts.short(r.need)}</span><span>₹${Charts.short(r.want)}</span></div>
+        <div class="wn-lbl">${lbl}</div>
+      </div>`;
+    }).join('');
+    return `<div class="monthnav">
+        <button type="button" data-act="mPrev" aria-label="Previous month">‹</button>
+        <b>${U.esc(U.monthName(ym, false))}</b>
+        <button type="button" data-act="mNext" aria-label="Next month">›</button>
+      </div>
+      <section>
+        <div class="ov-kpis">
+          <div class="ov-kpi"><b class="c-income">₹${Charts.short(t.income.actual)}</b><span>Income</span></div>
+          <div class="ov-kpi"><small>${pctTxt(t.expense.actual)}</small><b class="c-expense">₹${Charts.short(t.expense.actual)}</b><span>Expense</span></div>
+          <div class="ov-kpi"><small>${pctTxt(t.investment.actual)}</small><b class="c-investment">₹${Charts.short(t.investment.actual)}</b><span>Investment</span></div>
+          <div class="ov-kpi"><small>${pctTxt(t.loan.actual)}</small><b class="c-loan">₹${Charts.short(t.loan.actual)}</b><span>Loan</span></div>
+        </div>
+        <div class="wn-hdr">
+          <strong style="font-size:14px">Want Vs Need</strong>
+          <div class="wn-dots">
+            <span style="color:#ff9f0a"><i style="background:#ff9f0a"></i>${U.fmtPct(oNeedPct)} Need</span>
+            <span style="color:#00e5ff"><i style="background:#00e5ff"></i>${U.fmtPct(oWantPct)} Want</span>
+          </div>
+        </div>
+        <div class="wn-grid">${wnCols}</div>
+      </section>`;
+  },
+  budgetVsActual(summary) {
+    const items = summary.items, max = Math.max(1, ...items.map(x => Math.max(x.budget, x.actual)));
+    const yTicks = [max, Math.round(max * 0.75), Math.round(max * 0.5), Math.round(max * 0.25), 0]
+      .map(v => `<span>₹${Charts.short(v)}</span>`).join('');
+    const cols = items.map(x => {
+      const topVal = Math.max(x.budget, x.actual), baseVal = Math.min(x.budget, x.actual);
+      const hPx = topVal > 0 ? Math.max(6, Math.round(topVal / max * 150)) : 2;
+      const baseH = topVal > 0 ? Math.round(baseVal / topVal * hPx) : 0;
+      const capBg = x.isOver ? '#ff1744' : '#00e676';
+      const pctCls = x.isOver ? 'c-expense' : 'c-income';
+      return `<div class="bva-col" title="${U.esc(x.cat.name)}: Budget ${U.money(x.budget)} · Actual ${U.money(x.actual)}">
+        <div class="bva-bar-wrap">${topVal > 0 ? `<div class="bva-bar" style="height:${hPx}px;background:${capBg}">${baseH > 0 ? `<div class="bva-bar-base" style="height:${baseH}px"></div>` : ''}</div>` : `<div style="width:24px;height:2px;background:var(--line)"></div>`}</div>
+        <div class="bva-pct ${pctCls}">${U.fmtPct(x.pct)}</div>
+        <div class="bva-name">${U.esc(x.cat.name)}</div>
+        <div class="bva-ico">${U.esc(x.cat.icon)}</div>
+      </div>`;
+    }).join('');
+    return `<section>
+      <div class="bva-hdr">
+        <strong style="font-size:15px">Budget Vs Actual</strong>
+        <div class="bva-stats">
+          <div class="c-income">Under Budget : ${U.fmtPct(summary.underPct)} | ${summary.underCount} items</div>
+          <div class="c-expense">Over Budget : ${U.fmtPct(summary.overPct)} | ${summary.overCount} items</div>
+        </div>
+      </div>
+      <div class="bva-body">
+        <div class="bva-y">${yTicks}</div>
+        <div class="bva-scroll">${cols || '<p class="empty" style="padding:12px">No outflow categories yet.</p>'}</div>
+      </div>
+    </section>`;
   }
 };
 
@@ -900,19 +1113,45 @@ const Entry = {
   hudHtml() {
     const d = Entry.draft || Entry.fresh(), db = Store.data, ym = U.month(d.at || U.now()), fallback = U.paise(d.amount);
     const h = Budget.liveHud(db, ym, d.subId, Entry.toTxn(), fallback, d.id);
-    const subTxt = h.sub
-      ? (h.sub.budget > 0 ? `${U.money(h.sub.budget)} plan · ${h.txSubPct.toFixed(0)}% this tx` : 'No sub budget')
-      : 'Pick sub-category';
+    const leftColor = h.monthlyLeft < 0 ? 'var(--bad)' : '#e2f128';
+    const subBudget = h.sub && h.sub.budget > 0 ? h.sub.budget : 0;
+    const subName = h.sub ? h.sub.name : '< Sub category >';
+    const meterCls = h.subPct >= 100 ? 'over' : h.subPct >= 80 ? 'near' : '';
+    const meterHtml = (h.sub && subBudget > 0)
+      ? `<div style="margin-top:10px">
+          <div class="line" style="font-size:11px;color:var(--muted)">
+            <span>${U.esc(h.sub.name)} · ${U.money(h.subProjected)} / ${U.money(subBudget)}</span>
+            <b>${U.fmtPct(h.subPct)}</b>
+          </div>
+          <span class="meter ${meterCls}"><i style="width:${Math.min(100, h.subPct)}%"></i></span>
+        </div>` : '';
     const warn = h.level === 'over'
-      ? `<div class="banner bad" style="margin:6px 0 0">⚠ Over budget: ${U.esc(h.sub.name)} will reach ${U.money(h.subProjected)} of ${U.money(h.sub.budget)}</div>`
+      ? `<div class="banner bad" style="margin:8px 0 0">⚠ Over budget: ${U.esc(h.sub.name)} will reach ${U.money(h.subProjected)} of ${U.money(h.sub.budget)}</div>`
       : h.level === 'near'
-      ? `<div class="banner warn" style="margin:6px 0 0">◔ Near budget: ${U.esc(h.sub.name)} will reach ${U.money(h.subProjected)} of ${U.money(h.sub.budget)}</div>`
+      ? `<div class="banner warn" style="margin:8px 0 0">◔ Near budget: ${U.esc(h.sub.name)} will reach ${U.money(h.subProjected)} of ${U.money(h.sub.budget)}</div>`
       : '';
     return `<div class="hud">
-      <div class="hud-grid">
-        <div class="hud-stat"><span>Monthly budget</span><b>${h.expLoanBudget ? U.money(h.expLoanBudget) : 'Not set'}</b><small>${h.expLoanBudget ? `${U.money(h.expLoanSpent)} spent (${h.txMonthlyPct.toFixed(1)}% this tx)` : ''}</small></div>
-        <div class="hud-stat"><span>Budget per day</span><b>${h.dailyBudget ? U.money(h.dailyBudget) : '—'}</b><small>${U.esc(subTxt)}</small></div>
-      </div>${warn}</div>`;
+      <div class="hud-3col">
+        <div>
+          <div style="font-size:12px;color:var(--ink)">Monthly Budget Left</div>
+          <div style="font-size:24px;font-weight:800;line-height:1.15;color:${leftColor};margin:3px 0">${U.money(h.monthlyLeft)}</div>
+          <div style="font-size:11px;color:var(--bad);font-weight:600">Already Spend ${U.fmtPct(h.alreadySpentPct)}</div>
+        </div>
+        <div>
+          <div style="font-size:11px;color:var(--ink)">Per day</div>
+          <div style="font-size:17px;font-weight:700;color:#4f8ff7;margin-bottom:6px">${U.money(h.dailyBudget)}</div>
+          <div style="font-size:11px;color:var(--ink)">Budget for</div>
+          <div style="font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${U.esc(subName)}</div>
+          <div style="font-size:16px;font-weight:700;color:#f59e0b">${U.money(subBudget > 0 ? h.subRemaining : 0)}</div>
+        </div>
+        <div class="hud-div"></div>
+        <div class="hud-right">
+          <div class="hud-r-row" style="color:#ff5a52">🚨 Fund : ${U.money(h.hdfcFund)} | ${U.fmtPct(h.hdfcPct)}</div>
+          <div class="hud-r-row" style="color:#22d3ee">💳 Card : ${U.money(h.cardDue)} | ${U.fmtPct(h.cardDuePct)}</div>
+          <div class="hud-r-row" style="color:#a855f7">📆 EMI : ${U.money(h.emiTotal)} | ${U.fmtPct(h.emiPct)}</div>
+          <div class="hud-r-row" style="color:#facc15">💰 Save 🎯 : ${U.fmtPct(h.actualSavedPct)} | ⏱️ : ${U.fmtPct(h.targetSavePct)}</div>
+        </div>
+      </div>${meterHtml}${warn}</div>`;
   },
   render() {
     const d = Entry.draft || (Entry.draft = Entry.fresh()), db = Store.data, me = Ledger.selfId(db), type = Entry.type(), sub = db.subs[d.subId];
@@ -1048,7 +1287,7 @@ const Entry = {
         ops.push({ op: 'put', c: 'recurring', v: {
           id: U.uid(), title: t.note || (sub ? sub.name : 'Recurring'), amount: t.amount, subId: t.subId,
           fromId: t.fromId, toId: t.toId, personId: t.personId, important: t.important, note: t.note,
-          freq: d.repeatFreq, nextDue: Recurring.advance(t.at, d.repeatFreq), lastRun: t.at, active: true
+          freq: d.repeatFreq, nextDue: Recurring.advance(t.at, d.repeatFreq), lastRun: t.at, endAt: null, reminderOnly: false, active: true
         }});
       }
       if (!App.try(() => Store.commit(ops))) return;
@@ -1138,56 +1377,39 @@ const History_ = {
 App.views.entries = History_;
 
 const Dashboard = {
-  fromAt: '', toAt: '', incomeVisual: null, expenseVisual: null, matrixYear: new Date().getFullYear(), open: new Set(),
-  ensureRange() {
-    if (!Dashboard.fromAt || !Dashboard.toAt) {
-      const now = new Date(), ym = `${now.getFullYear()}-${U.pad(now.getMonth() + 1)}`;
-      Dashboard.fromAt = `${ym}-01T00:00`;
-      Dashboard.toAt = `${ym}-${U.pad(U.daysInMonth(ym))}T23:59`;
-    }
+  month: '', incomeVisual: null, expenseVisual: null, matrixYear: new Date().getFullYear(), open: new Set(['dash-m', 'dash-y']),
+  ensureMonth() {
+    if (!Dashboard.month) Dashboard.month = U.month(U.now());
+    return Dashboard.month;
   },
   render() {
-    Dashboard.ensureRange();
-    const db = Store.data, s = db.settings.main, ym = U.month(Dashboard.toAt || U.now());
-    const rpt = Budget.rangeReport(db, Dashboard.fromAt, Dashboard.toAt, s);
-    const t = rpt.totals, warns = Budget.warnings(rpt.catRows);
-    const tile = (label, v, sub, cls) => `<div class="tile"><span>${label}</span><b class="${cls}">${U.money(v)}</b><small>${sub}</small></div>`;
+    const db = Store.data, ym = Dashboard.ensureMonth();
+    const fromAt = `${ym}-01T00:00`, toAt = `${ym}-${U.pad(U.daysInMonth(ym))}T23:59`;
+    const s = db.settings.main, rpt = Budget.rangeReport(db, fromAt, toAt, s);
+    const t = rpt.totals, warns = Budget.warnings(rpt.catRows), bva = Budget.budgetVsActualSummary(rpt.catRows);
     const budgetBase = rpt.plannedBudget;
-    const savDiff = rpt.actualSaved - rpt.plannedToSave;
-
-    const bar = (type, budget, actual) => budget ? `<span class="meter ${Budget.level(type, budget, actual) || ''}"><i style="width:${Math.min(100, actual / budget * 100)}%"></i></span>` : '';
-    const outRows = rpt.catRows.filter(r => r.type !== 'transfer' && r.type !== 'income');
-    const budgetTable = list => list.filter(r => r.actual || r.budget).map(r => `
-      <details data-cat="${U.esc(r.cat.id)}" ${Dashboard.open.has(r.cat.id) ? 'open' : ''}><summary>
-        <span class="line"><b>${U.esc(U.label(r.cat))}</b><span class="num ${Ledger.typeColorClass(r.type)}">${U.money(r.actual)}${r.budget ? `<small> / ${U.money(r.budget)}</small>` : ''}</span></span>
-        ${bar(r.type, r.budget, r.actual)}
-      </summary>
-      ${r.subs.filter(x => x.actual || x.budget).map(x => `<div class="sub">
-        <span class="line"><span>${U.esc(U.label(x.sub))} <em class="tag">${x.sub.need}</em></span><span class="num">${U.money(x.actual)}${x.budget ? `<small> / ${U.money(x.budget)}</small>` : ''}</span></span>
-        ${bar(r.type, x.budget, x.actual)}</div>`).join('')}
-      </details>`).join('') || '<p class="empty">No entries or budgets yet.</p>';
 
     const incActual = t.income.actual, incExpected = t.income.budget;
     const incDiff = incActual - incExpected;
-    const incPct = incExpected > 0 ? Math.round(incActual / incExpected * 100) : 0;
-    const incGapPct = incExpected > 0 ? Math.round(Math.abs(incDiff) / incExpected * 100) : 0;
+    const incPct = incExpected > 0 ? (incActual / incExpected * 100) : 0;
+    const incGapPct = incExpected > 0 ? (Math.abs(incDiff) / incExpected * 100) : 0;
     const incSummary = incExpected <= 0
       ? `<div class="banner info">Received <b>${U.money(incActual)}</b> · Set expected income in Setup to track target %</div>`
       : incDiff >= 0
-      ? `<div class="banner good">Reached ${U.money(incExpected)} target · <b>${incPct}%</b> (+${U.money(incDiff)} / +${incGapPct}% above expected)</div>`
-      : `<div class="banner warn">Short of ${U.money(incExpected)} target by <b>${U.money(-incDiff)}</b> (${incPct}% met · ${incGapPct}% left)</div>`;
+      ? `<div class="banner good">Reached ${U.money(incExpected)} target · <b>${U.fmtPct(incPct)}</b> (+${U.money(incDiff)} / ${U.fmtPct(incGapPct)} above expected)</div>`
+      : `<div class="banner warn">Short of ${U.money(incExpected)} target by <b>${U.money(-incDiff)}</b> (${U.fmtPct(incPct)} met · ${U.fmtPct(incGapPct)} left)</div>`;
 
     const expActual = t.expense.actual;
     const expAllocSum = U.sum(rpt.expenseTable, x => x.allocated);
     const expTarget = expAllocSum > 0 ? expAllocSum : budgetBase;
     const expDiff = expTarget - expActual;
-    const expPct = expTarget > 0 ? Math.round(expActual / expTarget * 100) : 0;
-    const expGapPct = expTarget > 0 ? Math.round(Math.abs(expDiff) / expTarget * 100) : 0;
+    const expPct = expTarget > 0 ? (expActual / expTarget * 100) : 0;
+    const expGapPct = expTarget > 0 ? (Math.abs(expDiff) / expTarget * 100) : 0;
     const expSummary = expTarget <= 0
       ? `<div class="banner info">Spent <b>${U.money(expActual)}</b> · Set category budget or 'Budget' entry to track target %</div>`
       : expActual <= expTarget
-      ? `<div class="banner good">Within ${U.money(expTarget)} expected budget · <b>${expPct}%</b> used (${U.money(expDiff)} / ${expGapPct}% remaining)</div>`
-      : `<div class="banner bad">Exceeded ${U.money(expTarget)} expected budget by <b>${U.money(-expDiff)}</b> (${expPct}% used · +${expGapPct}% over)</div>`;
+      ? `<div class="banner good">Within ${U.money(expTarget)} expected budget · <b>${U.fmtPct(expPct)}</b> used (${U.money(expDiff)} / ${U.fmtPct(expGapPct)} remaining)</div>`
+      : `<div class="banner bad">Exceeded ${U.money(expTarget)} expected budget by <b>${U.money(-expDiff)}</b> (${U.fmtPct(expPct)} used · ${U.fmtPct(expGapPct)} over)</div>`;
 
     const visOpts = [['pie', 'Pie chart'], ['bar', 'Bar graph'], ['line', 'Line graph'], ['table', 'Table']];
     const visPills = (act, cur) => `<div class="range-pills" style="margin:6px 0 0">${visOpts.map(([k, l]) =>
@@ -1196,103 +1418,58 @@ const Dashboard = {
     let incBody = '';
     if (Dashboard.incomeVisual === 'pie') incBody = Charts.pieWithLegend(rpt.incomeTable.map(x => ({ name: U.label(x.cat), value: x.received })), 'Income breakdown');
     else if (Dashboard.incomeVisual === 'bar') incBody = Charts.catBars(rpt.incomeTable.map(x => ({ label: x.cat.name, actual: x.received, target: x.expected })), 'Received', 'Expected', 'var(--income)');
-    else if (Dashboard.incomeVisual === 'line') incBody = Charts.catTrendLine(Budget.breakdownSeries(db, Dashboard.fromAt, Dashboard.toAt, 'income', incExpected), 'Received', 'Expected', 'var(--income)');
+    else if (Dashboard.incomeVisual === 'line') incBody = Charts.catTrendLine(Budget.breakdownSeries(db, fromAt, toAt, 'income', incExpected), 'Received', 'Expected', 'var(--income)');
     else if (Dashboard.incomeVisual === 'table') {
       incBody = rpt.incomeTable.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Category</th><th>Received</th><th>% Recv</th><th>Expected</th><th>% Exp</th></tr></thead><tbody>
-        ${rpt.incomeTable.map(r => `<tr><td>${U.esc(U.label(r.cat))}</td><td class="c-income">${U.money(r.received)}</td><td>${r.recvPct.toFixed(0)}%</td><td>${r.expected ? U.money(r.expected) : '—'}</td><td>${r.expected ? r.expPct.toFixed(0) + '%' : '—'}</td></tr>`).join('')}
+        ${rpt.incomeTable.map(r => `<tr><td>${U.esc(U.label(r.cat))}</td><td class="c-income">${U.money(r.received)}</td><td>${U.fmtPct(r.recvPct)}</td><td>${r.expected ? U.money(r.expected) : '—'}</td><td>${r.expected ? U.fmtPct(r.expPct) : '—'}</td></tr>`).join('')}
         </tbody></table></div>` : '<p class="empty">No income or expected income set.</p>';
     }
 
     let expBody = '';
     if (Dashboard.expenseVisual === 'pie') expBody = Charts.pieWithLegend(rpt.expenseTable.map(x => ({ name: U.label(x.cat), value: x.spent })), 'Expense breakdown');
     else if (Dashboard.expenseVisual === 'bar') expBody = Charts.catBars(rpt.expenseTable.map(x => ({ label: x.cat.name, actual: x.spent, target: x.allocated })), 'Spent', 'Budget', 'var(--expense)');
-    else if (Dashboard.expenseVisual === 'line') expBody = Charts.catTrendLine(Budget.breakdownSeries(db, Dashboard.fromAt, Dashboard.toAt, 'expense', expTarget), 'Spent', 'Budget', 'var(--expense)');
+    else if (Dashboard.expenseVisual === 'line') expBody = Charts.catTrendLine(Budget.breakdownSeries(db, fromAt, toAt, 'expense', expTarget), 'Spent', 'Budget', 'var(--expense)');
     else if (Dashboard.expenseVisual === 'table') {
       expBody = rpt.expenseTable.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Category</th><th>Spent</th><th>% Spent</th><th>Budget</th><th>% Bud</th></tr></thead><tbody>
-        ${rpt.expenseTable.map(r => `<tr><td>${U.esc(U.label(r.cat))}</td><td class="c-expense">${U.money(r.spent)}</td><td>${r.spentPct.toFixed(0)}%</td><td>${r.allocated ? U.money(r.allocated) : '—'}</td><td>${r.allocated ? r.allocPct.toFixed(0) + '%' : '—'}</td></tr>`).join('')}
+        ${rpt.expenseTable.map(r => `<tr><td>${U.esc(U.label(r.cat))}</td><td class="c-expense">${U.money(r.spent)}</td><td>${U.fmtPct(r.spentPct)}</td><td>${r.allocated ? U.money(r.allocated) : '—'}</td><td>${r.allocated ? U.fmtPct(r.allocPct) : '—'}</td></tr>`).join('')}
         </tbody></table></div>` : '<p class="empty">No expenses or category budgets set.</p>';
     }
 
-    const mMat = Budget.monthlyMatrix(db, Dashboard.matrixYear);
+    const mMat = Budget.monthlyMatrix(db, Dashboard.matrixYear), yrSaved = U.sum(mMat.savedByMonth, v => v);
     const mShort = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const mHtml = `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Category</th>${mShort.map(m => `<th>${m}</th>`).join('')}<th>Total</th></tr></thead><tbody>
-      ${mMat.rows.map(r => `<tr><td>${U.esc(U.label(r.cat))}</td>${r.months.map(v => `<td>${v ? Charts.short(v) : '—'}</td>`).join('')}<td><b>${U.money(r.total)}</b></td></tr>`).join('')}
-      <tr class="saved-row"><td>Total saved</td>${mMat.savedByMonth.map(v => `<td class="${v >= 0 ? 'c-income' : 'c-expense'}">${Charts.short(v)}</td>`).join('')}<td>${U.money(U.sum(mMat.savedByMonth, v => v))}</td></tr>
+    const mHtml = `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Category</th><th>Total</th>${mShort.map(m => `<th>${m}</th>`).join('')}</tr></thead><tbody>
+      <tr class="saved-row"><td class="c-income">Total saved</td><td class="${yrSaved >= 0 ? 'c-income' : 'c-expense'}">${U.money(yrSaved)}</td>${mMat.savedByMonth.map(v => `<td class="${v >= 0 ? 'c-income' : 'c-expense'}">${Charts.short(v)}</td>`).join('')}</tr>
+      ${mMat.rows.map(r => `<tr><td>${U.esc(U.label(r.cat))}</td><td><b>${r.total ? Charts.short(r.total) : '—'}</b></td>${r.months.map(v => `<td>${v ? Charts.short(v) : '—'}</td>`).join('')}</tr>`).join('')}
       </tbody></table></div>`;
 
-    const yMat = Budget.yearlyMatrix(db);
-    const yHtml = `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Category</th>${yMat.years.map(y => `<th>${y}</th>`).join('')}<th>Total</th></tr></thead><tbody>
-      ${yMat.rows.map(r => `<tr><td>${U.esc(U.label(r.cat))}</td>${r.byYear.map(v => `<td>${v ? U.money(v) : '—'}</td>`).join('')}<td><b>${U.money(r.total)}</b></td></tr>`).join('')}
-      <tr class="saved-row"><td>Total saved</td>${yMat.savedByYear.map(v => `<td class="${v >= 0 ? 'c-income' : 'c-expense'}">${U.money(v)}</td>`).join('')}<td>${U.money(U.sum(yMat.savedByYear, v => v))}</td></tr>
+    const yMat = Budget.yearlyMatrix(db), grandSaved = U.sum(yMat.savedByYear, v => v);
+    const yHtml = `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Category</th><th>Total</th>${yMat.years.map(y => `<th>${y}</th>`).join('')}</tr></thead><tbody>
+      <tr class="saved-row"><td class="c-income">Total saved</td><td class="${grandSaved >= 0 ? 'c-income' : 'c-expense'}">${U.money(grandSaved)}</td>${yMat.savedByYear.map(v => `<td class="${v >= 0 ? 'c-income' : 'c-expense'}">${U.money(v)}</td>`).join('')}</tr>
+      ${yMat.rows.map(r => `<tr><td>${U.esc(U.label(r.cat))}</td><td><b>${r.total ? U.money(r.total) : '—'}</b></td>${r.byYear.map(v => `<td>${v ? U.money(v) : '—'}</td>`).join('')}</tr>`).join('')}
       </tbody></table></div>`;
 
-    return `<section>
-        <h3><span>Time Range</span><span class="range-pills">
-          <button type="button" data-act="preset" data-v="thisMonth">Month</button>
-          <button type="button" data-act="preset" data-v="lastMonth">Prev</button>
-          <button type="button" data-act="preset" data-v="3m">3M</button>
-          <button type="button" data-act="preset" data-v="year">Year</button>
-          <button type="button" data-act="preset" data-v="all">All</button>
-        </span></h3>
-        <div class="date-pair">
-          <label class="field"><span>From</span><input type="datetime-local" data-dash="fromAt" value="${U.esc(Dashboard.fromAt)}"></label>
-          <label class="field"><span>To</span><input type="datetime-local" data-dash="toAt" value="${U.esc(Dashboard.toAt)}"></label>
-        </div>
-        <div class="banner info" style="margin:8px 0 0">Planned Budget ("Budget" sub-category): <b>${budgetBase ? U.money(budgetBase) : 'Not logged in range'}</b></div>
-      </section>
-      <div class="tiles">
-        ${tile('Income', t.income.actual, t.income.budget ? `expected ${U.money(t.income.budget)}` : '', 'c-income')}
-        ${tile('Expense', t.expense.actual, budgetBase ? U.pct(t.expense.actual, budgetBase) + ' of budget' : U.pct(t.expense.actual, t.income.actual) + ' of income', 'c-expense')}
-        ${tile('Investment', t.investment.actual, budgetBase ? U.pct(t.investment.actual, budgetBase) + ' of budget' : U.pct(t.investment.actual, t.income.actual) + ' of income', 'c-investment')}
-        ${tile('Loan', t.loan.actual, budgetBase ? U.pct(t.loan.actual, budgetBase) + ' of budget' : U.pct(t.loan.actual, t.income.actual) + ' of income', 'c-loan')}
-      </div>
-      <section><h3>Savings target vs actually saved</h3>
-        <div class="kv"><span>Planned to save (${s.savingsTarget || 20}%)</span><b>${U.money(rpt.plannedToSave)}</b></div>
-        <div class="kv"><span>Actually saved (Income − Expense)</span><b class="${rpt.actualSaved >= rpt.plannedToSave ? 'c-income' : 'c-expense'}">${U.money(rpt.actualSaved)}</b></div>
-        <small class="note">${savDiff >= 0 ? `Ahead of target by ${U.money(savDiff)}` : `Short of target by ${U.money(-savDiff)}`}</small>
-      </section>
+    return `${Charts.topOverviewWidget(ym, rpt)}
+      ${Charts.budgetVsActual(bva)}
       ${warns.length ? `<div class="banner bad"><b>⚠ Overspent</b><br>${warns.map(w => `${U.esc(w.name)}: over by ${U.money(w.over)}`).join('<br>')}</div>` : ''}
-      <section><h3>Want vs Need (% by type)</h3>${Charts.wantNeedPctBars(rpt.wantNeedByType)}</section>
       <section><h3>Income breakdown</h3>${incSummary}${visPills('incVis', Dashboard.incomeVisual)}${incBody ? `<div style="margin-top:10px">${incBody}</div>` : ''}</section>
       <section><h3>Expense breakdown</h3>${expSummary}${visPills('expVis', Dashboard.expenseVisual)}${expBody ? `<div style="margin-top:10px">${expBody}</div>` : ''}</section>
-      <section><h3>Budget vs actual</h3>${budgetTable(outRows)}</section>
-      <section><h3><span>All monthly-wise categories (${Dashboard.matrixYear})</span><span class="range-pills"><button type="button" data-act="yrPrev">‹</button><button type="button" data-act="yrNext">›</button></span></h3>${mHtml}</section>
-      <section><h3>All year-wise categories</h3>${yHtml}</section>
+      <details class="panel" data-panel="dash-m" ${Dashboard.open.has('dash-m') ? 'open' : ''}>
+        <summary><div class="line" style="align-items:center"><b>All monthly-wise categories (${Dashboard.matrixYear})</b><span class="range-pills"><button type="button" data-act="yrPrev">‹</button><button type="button" data-act="yrNext">›</button></span></div></summary>
+        ${mHtml}
+      </details>
+      <details class="panel" data-panel="dash-y" ${Dashboard.open.has('dash-y') ? 'open' : ''}>
+        <summary><b>All year-wise categories</b></summary>
+        ${yHtml}
+      </details>
       <section><h3>Suggestions</h3>${Advice.list(db, ym).map(a => `<div class="banner ${a.level}"><b>${U.esc(a.title)}</b><br>${U.esc(a.text)}</div>`).join('') || '<p class="empty">Nothing to flag.</p>'}</section>`;
   },
-  input(el, committed) {
-    const k = el.dataset.dash;
-    if (!k || !committed) return;
-    Dashboard[k] = el.value;
-    App.render();
-  },
   click(act, el) {
+    if (act === 'mPrev') Dashboard.month = U.addMonths(Dashboard.ensureMonth(), -1);
+    if (act === 'mNext') Dashboard.month = U.addMonths(Dashboard.ensureMonth(), 1);
     if (act === 'incVis') Dashboard.incomeVisual = Dashboard.incomeVisual === el.dataset.v ? null : el.dataset.v;
     if (act === 'expVis') Dashboard.expenseVisual = Dashboard.expenseVisual === el.dataset.v ? null : el.dataset.v;
     if (act === 'yrPrev') Dashboard.matrixYear--;
     if (act === 'yrNext') Dashboard.matrixYear++;
-    if (act === 'preset') {
-      const p = el.dataset.v, now = new Date(), curYm = `${now.getFullYear()}-${U.pad(now.getMonth() + 1)}`;
-      if (p === 'thisMonth') {
-        Dashboard.fromAt = `${curYm}-01T00:00`;
-        Dashboard.toAt = `${curYm}-${U.pad(U.daysInMonth(curYm))}T23:59`;
-      } else if (p === 'lastMonth') {
-        const lm = U.addMonths(curYm, -1);
-        Dashboard.fromAt = `${lm}-01T00:00`;
-        Dashboard.toAt = `${lm}-${U.pad(U.daysInMonth(lm))}T23:59`;
-      } else if (p === '3m') {
-        const sm = U.addMonths(curYm, -2);
-        Dashboard.fromAt = `${sm}-01T00:00`;
-        Dashboard.toAt = `${curYm}-${U.pad(U.daysInMonth(curYm))}T23:59`;
-      } else if (p === 'year') {
-        Dashboard.fromAt = `${now.getFullYear()}-01-01T00:00`;
-        Dashboard.toAt = `${now.getFullYear()}-12-31T23:59`;
-      } else if (p === 'all') {
-        const dates = Object.values(Store.data.txns).map(t => t.at).sort();
-        Dashboard.fromAt = dates[0] || `${now.getFullYear()}-01-01T00:00`;
-        Dashboard.toAt = dates[dates.length - 1] || `${curYm}-${U.pad(U.daysInMonth(curYm))}T23:59`;
-      }
-    }
     App.render();
   }
 };
@@ -1391,9 +1568,9 @@ const Calculators = {
         curM *= (1 + stepup);
       }
       const invested = totInv, total = Math.max(invested, totVal), returns = Math.max(0, total - invested);
-      const gainPct = invested > 0 ? Math.round((returns / invested) * 100) : 0;
+      const gainPct = invested > 0 ? (returns / invested) * 100 : 0;
       return `<div class="kv"><span>Invested</span><b>${U.money(Math.round(invested * 100))}</b></div>
-        <div class="kv"><span>Estimated returns (+${gainPct}%)</span><b class="c-income">${U.money(Math.round(returns * 100))}</b></div>
+        <div class="kv"><span>Estimated returns (${U.fmtPct(gainPct)})</span><b class="c-income">${U.money(Math.round(returns * 100))}</b></div>
         <div class="kv"><span>Total maturity wealth</span><b class="c-investment">${U.money(Math.round(total * 100))}</b></div>`;
     }
     if (Calculators.tab === 'loan') {
@@ -1659,9 +1836,48 @@ const Backup = {
 };
 
 const Setup = {
-  open: new Set(['s1', 's2', 's3', 's5']),
-  pinnedCatId: null,
-  pinnedSubId: null,
+  open: new Set(['s1', 's2', 's2b', 's3', 's5']),
+  bulk: null,
+  ensureBulk(db) {
+    const me = Ledger.selfId(db);
+    const liveAccs = Object.values(db.accounts).filter(a => !a.archived);
+    const slice = liveAccs.find(a => a.name.toLowerCase().includes('slice')) || liveAccs[0];
+    const allSubs = Setup.bulkSubOptions(db);
+    if (!Setup.bulk) {
+      const ym = U.month(U.now());
+      Setup.bulk = {
+        subId: allSubs[0]?.[0] || '',
+        direction: 'give',
+        accountId: slice ? slice.id : '',
+        toAccountId: liveAccs.find(a => a.id !== (slice && slice.id))?.id || '',
+        amount: '',
+        personId: me,
+        loanPersonId: '',
+        note: '',
+        important: false,
+        fromAt: `${ym}-01T00:00`,
+        toAt: `${ym}-${U.pad(U.daysInMonth(ym))}T23:59`,
+        freq: 'monthly'
+      };
+    }
+    return Setup.bulk;
+  },
+  bulkSubOptions(db) {
+    return Object.values(db.categories)
+      .sort((a, b) => a.order - b.order)
+      .flatMap(c => Object.values(db.subs).filter(s => s.categoryId === c.id).sort((a, b) => a.order - b.order)
+        .map(s => [s.id, `${s.icon || c.icon || '•'} ${c.name} › ${s.name} (${App.TYPES[c.type]})`]));
+  },
+  bulkOccurrences(fromAt, toAt, freq) {
+    if (!fromAt || !toAt || fromAt > toAt) return [];
+    const out = [];
+    for (let step = 0; step < 1000; step++) {
+      const next = step === 0 ? fromAt : U.addStep(fromAt, freq, step);
+      if (!next || next > toAt) break;
+      out.push(next);
+    }
+    return out;
+  },
   usedIds(db) {
     const accounts = new Set(), people = new Set(), subs = new Set();
     for (const a of Object.values(db.accounts)) people.add(a.ownerId);
@@ -1712,22 +1928,59 @@ const Setup = {
 
     const expIncRows = incomeCats.map(c => `<div class="exp-row">
       <span><b>${U.esc(U.label(c))}</b></span>
-      <input type="text" inputmode="decimal" data-exp-cat="${U.esc(c.id)}" placeholder="₹ 0" value="${U.esc(c.monthlyBudget ? U.rupees(c.monthlyBudget) : '')}">
+      <input type="text" inputmode="decimal" data-exp-cat="${U.esc(c.id)}" placeholder="0" value="${c.monthlyBudget ? U.rupees(c.monthlyBudget) : ''}">
     </div>`).join('');
 
     const recs = Object.values(db.recurring);
     const recList = recs.map(r => {
       const sub = db.subs[r.subId], cat = sub && db.categories[sub.categoryId];
       const acc = db.accounts[r.fromId || r.toId];
+      const modeTag = r.reminderOnly ? 'Reminder' : 'Auto-log';
+      const endTag = r.endAt ? ` · Until ${r.endAt.replace('T', ' ')}` : '';
       return `<div class="row" style="align-items:flex-start">
         <button type="button" style="flex:1;background:none;border:0;text-align:left;padding:0;cursor:pointer" data-act="edit" data-kind="rec" data-id="${U.esc(r.id)}">
-          <b>${U.esc((sub?.icon || cat?.icon || '↻') + ' ' + r.title)} · ${U.esc(r.freq)}</b>
+          <b>${U.esc((sub?.icon || cat?.icon || '↻') + ' ' + r.title)} · ${U.esc(r.freq)} (${modeTag})</b>
           <small>${U.esc((cat?.name || '') + ' › ' + (sub?.name || '') + (acc ? ' · ' + acc.name : ''))}</small>
-          <small>${r.active ? 'Next ' + U.esc(r.nextDue.replace('T', ' ')) : 'Paused'} · <b>${U.money(r.amount)}</b></small>
+          <small>${r.active ? 'Next ' + U.esc(r.nextDue.replace('T', ' ')) : 'Ended / Paused'}${U.esc(endTag)} · <b>${U.money(r.amount)}</b></small>
         </button>
-        <button type="button" class="btn small" data-act="runRec" data-id="${U.esc(r.id)}">Log</button>
+        <button type="button" class="btn small" data-act="runRec" data-id="${U.esc(r.id)}">${r.reminderOnly ? 'Remind now' : 'Log now'}</button>
       </div>`;
     }).join('');
+
+    const b = Setup.ensureBulk(db);
+    const bSub = db.subs[b.subId], bCat = bSub && db.categories[bSub.categoryId], bType = bCat ? bCat.type : 'expense';
+    const bSubOpts = Setup.bulkSubOptions(db);
+    const bAccs = Object.values(db.accounts).filter(a => !a.archived);
+    const bPeople = Object.values(db.people);
+    const bOccs = Setup.bulkOccurrences(b.fromAt, b.toAt, b.freq);
+    const bAmt = U.paise(b.amount);
+    const bIncoming = bType === 'income' || ((bType === 'investment' || bType === 'loan') && b.direction === 'get');
+    const bulkHtml = `<p class="note">Log a single entry repeatedly across any past or future date & time range (independent of recurring rules).</p>
+      <label class="field"><span>Category & Sub-category</span><select data-bulk="subId">${bSubOpts.map(([id, lbl]) => `<option value="${U.esc(id)}"${id === b.subId ? ' selected' : ''}>${U.esc(lbl)}</option>`).join('')}</select></label>
+      ${(bType === 'investment' || bType === 'loan') ? `<div class="seg" role="group">${(bType === 'investment' ? [['give', 'Invest'], ['get', 'Take out']] : [['give', 'I gave'], ['get', 'I got']]).map(([v, l]) =>
+        `<button type="button" data-act="bulkDir" data-v="${v}" class="${b.direction === v ? 'on' : ''}">${l}</button>`).join('')}</div>` : ''}
+      ${bType === 'transfer'
+        ? `<div class="two">
+            <label class="field"><span>From account</span><select data-bulk="accountId">${U.options(bAccs, b.accountId)}</select></label>
+            <label class="field"><span>To account</span><select data-bulk="toAccountId">${U.options(bAccs, b.toAccountId)}</select></label>
+          </div>`
+        : `<label class="field"><span>${bIncoming ? 'Received in' : 'Paid from'}</span><select data-bulk="accountId">${U.options(bAccs, b.accountId)}${bType === 'expense' ? `<option value="ext"${b.accountId === 'ext' ? ' selected' : ''}>Not my account (person paid)</option>` : ''}</select></label>`}
+      ${(bType === 'loan' || (bSub && bSub.paysLoan)) ? `<label class="field"><span>Loan with</span><select data-bulk="loanPersonId">${U.options(bPeople, b.loanPersonId, 'Choose person / lender')}</select></label>` : ''}
+      <div class="two">
+        <label class="field"><span>Amount (₹)</span><input inputmode="decimal" data-bulk="amount" placeholder="0" value="${U.esc(b.amount)}"></label>
+        <label class="field"><span>Person</span><select data-bulk="personId">${U.options(bPeople, b.personId)}</select></label>
+      </div>
+      <label class="field"><span>Description / note</span><input type="text" data-bulk="note" placeholder="Optional note" value="${U.esc(b.note)}"></label>
+      <label class="check"><input type="checkbox" data-bulk="important" ${b.important ? 'checked' : ''}> ★ Star generated entries</label>
+      <div class="two">
+        <label class="field"><span>From date & time</span><input type="datetime-local" data-bulk="fromAt" value="${U.esc(b.fromAt)}"></label>
+        <label class="field"><span>To date & time</span><input type="datetime-local" data-bulk="toAt" value="${U.esc(b.toAt)}"></label>
+      </div>
+      <div class="subhdr" style="margin-top:4px">Frequency</div>
+      <div class="range-pills" style="margin-bottom:8px">${[['daily', 'Daily'], ['monthly', 'Monthly'], ['quarterly', 'Quarterly'], ['yearly', 'Yearly']].map(([k, l]) =>
+        `<button type="button" data-act="bulkFreq" data-v="${k}" class="${b.freq === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="banner info" id="bulkPreview">${bOccs.length ? `Will auto-log <b>${bOccs.length}</b> ${bOccs.length === 1 ? 'entry' : 'entries'} (${U.esc(bOccs[0].replace('T', ' '))} → ${U.esc(bOccs[bOccs.length - 1].replace('T', ' '))})` : 'Select a valid From & To date-time range.'}</div>
+      <button type="button" class="btn primary" style="width:100%" data-act="applyBulk" ${(bOccs.length && Number.isInteger(bAmt) && bAmt > 0) ? '' : 'disabled'}>Auto-log ${bOccs.length} entries</button>`;
 
     const accounts = Object.values(db.accounts).map(a =>
       row('account', a.id, U.label(a) + (a.archived ? ' (hidden)' : ''), `${db.people[a.ownerId]?.name || 'Me'} · ${a.kind} · opening ${U.money(a.opening)}`)).join('');
@@ -1739,39 +1992,19 @@ const Setup = {
       return row('person', p.id, U.label(p), sub);
     }).join('');
 
-    const cats = allCats.map((c, ci) => {
+    const cats = allCats.map(c => {
       const subs = Object.values(db.subs).filter(x => x.categoryId === c.id).sort((a, b) => a.order - b.order);
       const subSum = U.sum(subs, x => x.budget || 0);
       const catBudget = Budget.resolveCategoryBudget(c, subSum, plannedBudget, 1);
       const cKey = 'c-' + c.id;
-      const isCatPinned = Setup.pinnedCatId === c.id;
-      const subRows = subs.map((x, si) => {
-        const isSubPinned = Setup.pinnedSubId === x.id;
-        return `<div class="row" style="padding:7px 2px">
-          <button type="button" class="pin-btn ${isSubPinned ? 'on' : ''}" data-act="pinSub" data-id="${U.esc(x.id)}" aria-label="Pin to reorder">📌</button>
-          ${isSubPinned ? `<span class="move-group">
-            <button type="button" class="btn small" data-act="moveSub" data-id="${U.esc(x.id)}" data-dir="-1" ${si === 0 ? 'disabled' : ''}>↑</button>
-            <button type="button" class="btn small" data-act="moveSub" data-id="${U.esc(x.id)}" data-dir="1" ${si === subs.length - 1 ? 'disabled' : ''}>↓</button>
-          </span>` : ''}
-          <button type="button" style="flex:1;background:none;border:0;text-align:left;padding:0;cursor:pointer" data-act="edit" data-kind="sub" data-id="${U.esc(x.id)}">
-            <b>${U.esc(U.label(x))}</b><small>${x.need} · ${x.budget ? U.money(x.budget) + '/mo' : 'no budget'}</small>
-          </button>
-        </div>`;
-      }).join('');
+      const subRows = subs.map(x => `<div class="row" data-drag-kind="sub" data-drag-cat="${U.esc(c.id)}" data-drag-id="${U.esc(x.id)}" data-act="edit" data-kind="sub" data-id="${U.esc(x.id)}" style="padding:8px 2px">
+        <span><b>${U.esc(U.label(x))}</b><small>${x.need} · ${x.budget ? U.money(x.budget) + '/mo' : 'no budget'}</small></span>
+      </div>`).join('');
       const body = subRows +
         `<div style="margin-top:6px"><button type="button" class="btn small" data-act="addSub" data-cat="${U.esc(c.id)}">+ Sub category</button>
         <button type="button" class="btn small" data-act="edit" data-kind="category" data-id="${U.esc(c.id)}">Edit category</button></div>`;
-      return `<details class="panel" data-panel="${U.esc(cKey)}" ${Setup.open.has(cKey) ? 'open' : ''}>
-        <summary><div class="line" style="align-items:center">
-          <span style="display:flex;align-items:center;gap:8px;min-width:0">
-            <button type="button" class="pin-btn ${isCatPinned ? 'on' : ''}" data-act="pinCat" data-id="${U.esc(c.id)}" aria-label="Pin category to reorder">📌</button>
-            ${isCatPinned ? `<span class="move-group">
-              <button type="button" class="btn small" data-act="moveCat" data-id="${U.esc(c.id)}" data-dir="-1" ${ci === 0 ? 'disabled' : ''}>↑</button>
-              <button type="button" class="btn small" data-act="moveCat" data-id="${U.esc(c.id)}" data-dir="1" ${ci === allCats.length - 1 ? 'disabled' : ''}>↓</button>
-            </span>` : ''}
-            <span><b>${U.esc(U.label(c))}</b><small>${App.TYPES[c.type]} · ${subs.length} sub${catBudget ? ' · ' + U.money(catBudget) + '/mo' : ''}</small></span>
-          </span>
-        </div></summary>${body}</details>`;
+      return `<details class="panel" data-panel="${U.esc(cKey)}" data-drag-kind="cat" data-drag-id="${U.esc(c.id)}" ${Setup.open.has(cKey) ? 'open' : ''}>
+        <summary><div><b>${U.esc(U.label(c))}</b><small>${App.TYPES[c.type]} · ${subs.length} sub${catBudget ? ' · ' + U.money(catBudget) + '/mo' : ''}</small></div></summary>${body}</details>`;
     }).join('');
 
     return `${panel('s1', '1. Budget Allocations & Expected Income', `
@@ -1779,25 +2012,26 @@ const Setup = {
           Current month "Budget" sub-category: <b>${U.money(plannedBudget)}</b> · Allocated: <b>${U.money(totalAllocated)}</b>
           ${overAllocated ? `<br><span class="bad">⚠ Over-allocating by ${U.money(totalAllocated - Math.max(0, plannedBudget))}</span>` : ''}
         </div>
-        <div class="subhdr">Category budget allocations (% of Budget or ₹)</div>
+        <div class="subhdr"><span>Category budget allocations (% of Budget or ₹)</span><button type="button" class="btn small danger" data-act="clearAlloc">Clear</button></div>
         <div>${allocRows}</div>
-        <div class="subhdr" style="margin-top:14px">Expected income by category</div>
+        <div class="subhdr" style="margin-top:14px"><span>Expected income by category</span><button type="button" class="btn small danger" data-act="clearExpInc">Clear</button></div>
         <div>${expIncRows}</div>`)}
       ${panel('s2', `2. Recurring Setup (${recs.filter(r => r.active).length} active)`,
-        `<p class="note">Automated Daily, Weekly, Monthly, Quarterly, or Yearly entries. Tap any rule to edit.</p>` +
+        `<p class="note">Auto-log or remind to log on Daily, Monthly, Quarterly, or Yearly schedules until an optional end date & time.</p>` +
         (recList || '<p class="empty">No recurring rules yet.</p>') +
         `<div style="margin-top:6px"><button type="button" class="btn" data-act="add" data-kind="rec">+ Recurring rule</button><button type="button" class="btn" data-act="checkRec">Check due now</button></div>`)}
+      ${panel('s2b', 'Bulk Update · Log Repeated Entries', bulkHtml)}
       ${panel('s3', '3. Accounts, People, Categories & Sub-Categories', `
-        <div class="subhdr">Accounts (${Object.keys(db.accounts).length}) · click item to edit</div>
+        <div class="subhdr">Accounts (${Object.keys(db.accounts).length}) · tap to edit</div>
         ${accounts}<button type="button" class="btn" data-act="add" data-kind="account">+ Account</button>
-        <div class="subhdr">People (${Object.keys(db.people).length}) · click item to edit</div>
+        <div class="subhdr">People (${Object.keys(db.people).length}) · tap to edit</div>
         ${people}<button type="button" class="btn" data-act="add" data-kind="person">+ Person</button>
-        <div class="subhdr">Categories & Sub-Categories · tap 📌 to reorder, tap item to edit</div>
+        <div class="subhdr">Categories & Sub-Categories · tap to expand/edit, hold to reorder</div>
         ${cats}<button type="button" class="btn" data-act="add" data-kind="category">+ Category</button>`)}
       ${panel('s4', '4. Appearance & Targets', `
         <div class="seg">${[['dark', 'Super Black'], ['light', 'Light']].map(([v, l]) =>
           `<button type="button" data-act="theme" data-v="${v}" class="${(s.theme || 'dark') === v ? 'on' : ''}">${l}</button>`).join('')}</div>
-        <p class="note">Save at least ${s.savingsTarget}% · wants under ${s.wantsLimit}% · emergency fund ${s.emergencyMonths} months.</p>
+        <p class="note">Save at least ${U.fmtPct(s.savingsTarget)} · wants under ${U.fmtPct(s.wantsLimit)} · emergency fund ${s.emergencyMonths} months.</p>
         <button type="button" class="btn" data-act="targets">Change targets</button>`)}
       ${panel('s5', '5. Backup', `
         <div class="subhdr">Setup backup</div>
@@ -1817,26 +2051,30 @@ const Setup = {
     const pplOpts = Object.values(db.people).map(p => [p.id, U.label(p)]);
     const defaultSub = existing ? existing.subId : subOpts[0][0];
     const defaultAcc = existing ? (existing.fromId || existing.toId || '') : (accOpts[0]?.[0] || '');
+    const freqOpts = [['daily', 'Daily'], ...(existing && existing.freq === 'weekly' ? [['weekly', 'Weekly']] : []), ['monthly', 'Monthly'], ['quarterly', 'Quarterly'], ['yearly', 'Yearly']];
     App.form(existing ? 'Edit recurring rule' : 'New recurring rule', [
       { key: 'title', label: 'Rule name', type: 'text' },
-      { key: 'freq', label: 'Frequency', type: 'select', options: [['daily', 'Daily'], ['weekly', 'Weekly'], ['monthly', 'Monthly'], ['quarterly', 'Quarterly'], ['yearly', 'Yearly']] },
+      { key: 'freq', label: 'Frequency', type: 'select', options: freqOpts },
       { key: 'subId', label: 'Sub category', type: 'select', options: subOpts },
       { key: 'fromId', label: 'Account', type: 'select', options: accOpts },
       { key: 'toId', label: 'Destination account (for Self transfer only)', type: 'select', options: [['', 'None'], ...accOpts] },
       { key: 'amount', label: 'Amount (₹)', type: 'money' },
       { key: 'nextDue', label: 'Next due date & time', type: 'datetime-local' },
+      { key: 'endAt', label: 'End date & time (optional, leave blank for ongoing)', type: 'datetime-local' },
       { key: 'personId', label: 'Person', type: 'select', options: pplOpts },
       { key: 'note', label: 'Description / note', type: 'text' },
+      { key: 'reminderOnly', label: 'Reminder only (notify to log instead of auto-logging)', type: 'checkbox' },
       { key: 'important', label: 'Star auto-logged entries', type: 'checkbox' },
       { key: 'active', label: 'Schedule active', type: 'checkbox' }
     ], existing ? {
       title: existing.title, freq: existing.freq, subId: existing.subId,
       fromId: existing.fromId || existing.toId || defaultAcc, toId: existing.toId || '',
-      amount: existing.amount, nextDue: existing.nextDue, personId: existing.personId || me,
-      note: existing.note || '', important: !!existing.important, active: !!existing.active
+      amount: existing.amount, nextDue: existing.nextDue, endAt: existing.endAt || '',
+      personId: existing.personId || me, note: existing.note || '',
+      reminderOnly: !!existing.reminderOnly, important: !!existing.important, active: !!existing.active
     } : {
       freq: 'monthly', subId: defaultSub, fromId: defaultAcc, toId: '',
-      nextDue: U.now(), personId: me, important: false, active: true
+      nextDue: U.now(), endAt: '', personId: me, reminderOnly: false, important: false, active: true
     }, v => {
       if (!(v.amount > 0)) return 'Enter an amount above zero.';
       const sub = db.subs[v.subId], cat = sub && db.categories[sub.categoryId];
@@ -1847,8 +2085,8 @@ const Setup = {
       const id = existing ? existing.id : U.uid();
       Store.put('recurring', {
         id, title: v.title || sub.name, freq: v.freq, subId: v.subId, fromId, toId,
-        amount: v.amount, nextDue: v.nextDue || U.now(), lastRun: existing?.lastRun || null,
-        personId: v.personId || me, note: v.note, important: !!v.important, active: !!v.active
+        amount: v.amount, nextDue: v.nextDue || U.now(), endAt: v.endAt || null, lastRun: existing?.lastRun || null,
+        personId: v.personId || me, note: v.note, reminderOnly: !!v.reminderOnly, important: !!v.important, active: !!v.active
       });
       if (v.active) Recurring.processDue(true);
       App.toast('Saved recurring rule');
@@ -1973,8 +2211,26 @@ const Setup = {
     } : null);
   },
   input(el, committed) {
-    if (!committed) return;
     const db = Store.data;
+    if (el.dataset.bulk) {
+      const b = Setup.ensureBulk(db), k = el.dataset.bulk;
+      b[k] = el.type === 'checkbox' ? el.checked : el.value;
+      if (k === 'subId' || k === 'fromAt' || k === 'toAt' || el.tagName === 'SELECT' || el.type === 'checkbox') {
+        App.render();
+      } else {
+        const prev = document.getElementById('bulkPreview');
+        const occs = Setup.bulkOccurrences(b.fromAt, b.toAt, b.freq);
+        if (prev) prev.innerHTML = occs.length ? `Will auto-log <b>${occs.length}</b> ${occs.length === 1 ? 'entry' : 'entries'} (${U.esc(occs[0].replace('T', ' '))} → ${U.esc(occs[occs.length - 1].replace('T', ' '))})` : 'Select a valid From & To date-time range.';
+        const btn = document.querySelector('[data-act="applyBulk"]');
+        const amt = U.paise(b.amount);
+        if (btn) {
+          btn.disabled = !(occs.length && Number.isInteger(amt) && amt > 0);
+          btn.textContent = `Auto-log ${occs.length} entries`;
+        }
+      }
+      return;
+    }
+    if (!committed) return;
     if (el.dataset.allocCat) {
       const c = db.categories[el.dataset.allocCat]; if (!c) return;
       const raw = el.value.trim();
@@ -1999,45 +2255,69 @@ const Setup = {
     const db = Store.data;
     if (act === 'theme') { Store.put('settings', { ...db.settings.main, theme: el.dataset.v }); App.applyTheme(); App.render(); }
     if (act === 'checkRec') { Recurring.processDue(false); App.render(); }
+    if (act === 'clearAlloc') {
+      const catIds = new Set(Object.values(db.categories).filter(c => c.type !== 'income' && c.type !== 'transfer').map(c => c.id));
+      const ops = [
+        ...Object.values(db.categories).filter(c => catIds.has(c.id)).map(c => ({ op: 'put', c: 'categories', v: { ...c, monthlyBudget: 0, allocUsesPct: false, budgetPct: 0 } })),
+        ...Object.values(db.subs).filter(x => catIds.has(x.categoryId) && x.budget).map(x => ({ op: 'put', c: 'subs', v: { ...x, budget: 0 } }))
+      ];
+      if (ops.length) Store.commit(ops);
+      App.toast('Cleared manual budget allocations'); App.render();
+    }
+    if (act === 'clearExpInc') {
+      const catIds = new Set(Object.values(db.categories).filter(c => c.type === 'income').map(c => c.id));
+      const ops = [
+        ...Object.values(db.categories).filter(c => catIds.has(c.id)).map(c => ({ op: 'put', c: 'categories', v: { ...c, monthlyBudget: 0, allocUsesPct: false, budgetPct: 0 } })),
+        ...Object.values(db.subs).filter(x => catIds.has(x.categoryId) && x.budget).map(x => ({ op: 'put', c: 'subs', v: { ...x, budget: 0 } }))
+      ];
+      if (ops.length) Store.commit(ops);
+      App.toast('Cleared expected income entries'); App.render();
+    }
+    if (act === 'bulkDir') { Setup.ensureBulk(db).direction = el.dataset.v; App.render(); }
+    if (act === 'bulkFreq') { Setup.ensureBulk(db).freq = el.dataset.v; App.render(); }
+    if (act === 'applyBulk') {
+      const b = Setup.ensureBulk(db);
+      const sub = db.subs[b.subId], cat = sub && db.categories[sub.categoryId];
+      const amt = U.paise(b.amount);
+      if (!sub || !cat) return App.toast('Choose a sub category.');
+      if (!Number.isInteger(amt) || amt <= 0) return App.toast('Enter an amount above zero.');
+      const occs = Setup.bulkOccurrences(b.fromAt, b.toAt, b.freq);
+      if (!occs.length) return App.toast('Choose a valid From & To date-time range.');
+      const ctype = cat.type;
+      const incoming = ctype === 'income' || ((ctype === 'investment' || ctype === 'loan') && b.direction === 'get');
+      const acc = b.accountId && b.accountId !== 'ext' ? b.accountId : null;
+      const fromId = ctype === 'transfer' || !incoming ? acc : null;
+      const toId = ctype === 'transfer' ? (b.toAccountId || null) : (incoming ? acc : null);
+      const baseTxn = {
+        at: occs[0], amount: amt, subId: sub.id, fromId, toId,
+        personId: b.personId || Ledger.selfId(db), important: !!b.important, note: (b.note || '').trim(),
+        direction: ctype === 'loan' ? (b.direction || 'give') : null,
+        loanPersonId: (ctype === 'loan' || sub.paysLoan) ? (b.loanPersonId || null) : null,
+        split: null
+      };
+      const err = Ledger.validate(db, { id: 'preview', ...baseTxn });
+      if (err) return App.toast(err);
+      const ops = occs.map(at => ({ op: 'put', c: 'txns', v: { ...baseTxn, id: U.uid(), at } }));
+      Store.commit(ops);
+      App.toast(`Auto-logged ${ops.length} ${ops.length === 1 ? 'entry' : 'entries'}`);
+      App.render();
+    }
     if (act === 'runRec') {
       const r = db.recurring[el.dataset.id]; if (!r) return;
-      Store.put('txns', {
-        id: U.uid(), at: U.now(), amount: r.amount, subId: r.subId, fromId: r.fromId || null, toId: r.toId || null,
-        personId: r.personId, important: !!r.important, note: r.note || r.title, direction: null, loanPersonId: null, split: null, recurringId: r.id
-      });
-      App.toast(`Logged ${r.title}`);
-      App.render();
+      if (r.reminderOnly) {
+        App.toast(`🔔 Reminder: log ${r.title} (${U.money(r.amount)})`);
+      } else {
+        Store.put('txns', {
+          id: U.uid(), at: U.now(), amount: r.amount, subId: r.subId, fromId: r.fromId || null, toId: r.toId || null,
+          personId: r.personId, important: !!r.important, note: r.note || r.title, direction: null, loanPersonId: null, split: null, recurringId: r.id
+        });
+        App.toast(`Logged ${r.title}`);
+        App.render();
+      }
     }
     if (act === 'toggleAllocMode') {
       const c = db.categories[el.dataset.id]; if (!c) return;
       Store.put('categories', { ...c, allocUsesPct: !c.allocUsesPct });
-      App.render();
-    }
-    if (act === 'pinCat') {
-      Setup.pinnedCatId = Setup.pinnedCatId === el.dataset.id ? null : el.dataset.id;
-      App.render();
-    }
-    if (act === 'pinSub') {
-      Setup.pinnedSubId = Setup.pinnedSubId === el.dataset.id ? null : el.dataset.id;
-      App.render();
-    }
-    if (act === 'moveCat') {
-      const list = Object.values(db.categories).sort((a, b) => a.order - b.order);
-      const idx = list.findIndex(c => c.id === el.dataset.id), dir = parseInt(el.dataset.dir, 10);
-      const target = idx + dir;
-      if (idx < 0 || target < 0 || target >= list.length) return;
-      [list[idx], list[target]] = [list[target], list[idx]];
-      Store.commit(list.map((c, i) => ({ op: 'put', c: 'categories', v: { ...c, order: i } })));
-      App.render();
-    }
-    if (act === 'moveSub') {
-      const sub = db.subs[el.dataset.id]; if (!sub) return;
-      const list = Object.values(db.subs).filter(s => s.categoryId === sub.categoryId).sort((a, b) => a.order - b.order);
-      const idx = list.findIndex(s => s.id === sub.id), dir = parseInt(el.dataset.dir, 10);
-      const target = idx + dir;
-      if (idx < 0 || target < 0 || target >= list.length) return;
-      [list[idx], list[target]] = [list[target], list[idx]];
-      Store.commit(list.map((s, i) => ({ op: 'put', c: 'subs', v: { ...s, order: i } })));
       App.render();
     }
     if (act === 'add') {
@@ -2191,14 +2471,76 @@ Object.assign(App, {
     document.addEventListener('toggle', ev => {
       const el = ev.target;
       if (el.dataset && el.dataset.panel) {
-        if (el.open) Setup.open.add(el.dataset.panel); else Setup.open.delete(el.dataset.panel);
-      }
-      if (el.dataset && el.dataset.cat) {
-        if (el.open) Dashboard.open.add(el.dataset.cat); else Dashboard.open.delete(el.dataset.cat);
+        const set = el.dataset.panel.startsWith('dash-') ? Dashboard.open : Setup.open;
+        if (el.open) set.add(el.dataset.panel); else set.delete(el.dataset.panel);
       }
     }, true);
+    let pressTimer = null, pendingPress = null, dragState = null, suppressClickUntil = 0;
+    const clearPress = () => { if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; } pendingPress = null; };
+    document.addEventListener('pointerdown', ev => {
+      const subEl = ev.target.closest('[data-drag-kind="sub"]');
+      const catSummary = !subEl ? ev.target.closest('[data-drag-kind="cat"] > summary') : null;
+      const target = subEl || (catSummary && catSummary.closest('[data-drag-kind="cat"]'));
+      if (!target) return;
+      const kind = target.dataset.dragKind, id = target.dataset.dragId, catId = target.dataset.dragCat || null;
+      pendingPress = { kind, id, catId, target, x: ev.clientX, y: ev.clientY };
+      pressTimer = setTimeout(() => {
+        if (!pendingPress) return;
+        dragState = { kind, id, catId, overId: null, el: target };
+        target.classList.add('dragging-item');
+        suppressClickUntil = Date.now() + 450;
+        if (navigator.vibrate) try { navigator.vibrate(15); } catch {}
+        pendingPress = null;
+      }, 320);
+    });
+    document.addEventListener('pointermove', ev => {
+      if (pendingPress && Math.hypot(ev.clientX - pendingPress.x, ev.clientY - pendingPress.y) > 8) {
+        clearPress();
+      }
+      if (!dragState) return;
+      ev.preventDefault();
+      document.querySelectorAll('.drag-target-over').forEach(el => el.classList.remove('drag-target-over'));
+      const under = document.elementFromPoint(ev.clientX, ev.clientY);
+      const row = under && under.closest(`[data-drag-kind="${dragState.kind}"]`);
+      if (row && row.dataset.dragId !== dragState.id && (!dragState.catId || row.dataset.dragCat === dragState.catId)) {
+        row.classList.add('drag-target-over');
+        dragState.overId = row.dataset.dragId;
+      } else dragState.overId = null;
+    }, { passive: false });
+    const endDrag = () => {
+      clearPress();
+      if (!dragState) return;
+      suppressClickUntil = Date.now() + 300;
+      document.querySelectorAll('.drag-target-over').forEach(el => el.classList.remove('drag-target-over'));
+      dragState.el.classList.remove('dragging-item');
+      const { kind, id, catId, overId } = dragState;
+      dragState = null;
+      if (overId && overId !== id) {
+        const db = Store.data;
+        if (kind === 'cat') {
+          const list = Object.values(db.categories).sort((a, b) => a.order - b.order);
+          const from = list.findIndex(x => x.id === id), to = list.findIndex(x => x.id === overId);
+          if (from >= 0 && to >= 0) {
+            const [moved] = list.splice(from, 1); list.splice(to, 0, moved);
+            Store.commit(list.map((c, i) => ({ op: 'put', c: 'categories', v: { ...c, order: i } })));
+            App.render();
+          }
+        } else if (kind === 'sub' && catId) {
+          const list = Object.values(db.subs).filter(s => s.categoryId === catId).sort((a, b) => a.order - b.order);
+          const from = list.findIndex(x => x.id === id), to = list.findIndex(x => x.id === overId);
+          if (from >= 0 && to >= 0) {
+            const [moved] = list.splice(from, 1); list.splice(to, 0, moved);
+            Store.commit(list.map((s, i) => ({ op: 'put', c: 'subs', v: { ...s, order: i } })));
+            App.render();
+          }
+        }
+      }
+    };
+    document.addEventListener('pointerup', endDrag);
+    document.addEventListener('pointercancel', endDrag);
     document.addEventListener('click', ev => {
       const t = ev.target;
+      if (Date.now() < suppressClickUntil && t.closest('[data-drag-kind]')) { ev.preventDefault(); ev.stopPropagation(); return; }
       const emoji = t.closest('[data-emoji]'); if (emoji) return Entry.insert(emoji.dataset.emoji);
       const nav = t.closest('[data-tab]'); if (nav) return App.go(nav.dataset.tab);
       if (t.id === 'fab') { Entry.draft = null; return App.go('add'); }

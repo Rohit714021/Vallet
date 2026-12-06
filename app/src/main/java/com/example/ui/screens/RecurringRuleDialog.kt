@@ -118,6 +118,14 @@ fun RecurringRuleEditorDialog(
   var nextDueMillis by remember(existing?.id) {
     mutableLongStateOf(existing?.nextDueTimestamp ?: System.currentTimeMillis())
   }
+  var hasEndDate by remember(existing?.id) { mutableStateOf(existing?.endTimestamp != null) }
+  var endTimestampMillis by remember(existing?.id) {
+    mutableLongStateOf(
+      existing?.endTimestamp ?: LocalDateTime.now().plusYears(1).withHour(23).withMinute(59)
+        .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+    )
+  }
+  var isReminderOnly by remember(existing?.id) { mutableStateOf(existing?.isReminderOnly ?: false) }
 
   var subExpanded by remember { mutableStateOf(false) }
   var fromExpanded by remember { mutableStateOf(false) }
@@ -125,6 +133,8 @@ fun RecurringRuleEditorDialog(
   var personExpanded by remember { mutableStateOf(false) }
   var showDatePicker by remember { mutableStateOf(false) }
   var showTimePicker by remember { mutableStateOf(false) }
+  var showEndDatePicker by remember { mutableStateOf(false) }
+  var showEndTimePicker by remember { mutableStateOf(false) }
 
   val dateTimeFmt = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()) }
 
@@ -155,7 +165,16 @@ fun RecurringRuleEditorDialog(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
           ) {
-            RecurrenceFrequency.entries.forEach { freq ->
+            val freqChoices = remember(frequency) {
+              val core = listOf(
+                RecurrenceFrequency.DAILY,
+                RecurrenceFrequency.MONTHLY,
+                RecurrenceFrequency.QUARTERLY,
+                RecurrenceFrequency.YEARLY,
+              )
+              if (frequency == RecurrenceFrequency.WEEKLY) RecurrenceFrequency.entries else core
+            }
+            freqChoices.forEach { freq ->
               FilterChip(
                 selected = frequency == freq,
                 onClick = { frequency = freq },
@@ -359,11 +378,79 @@ fun RecurringRuleEditorDialog(
         )
 
         Row(
+          modifier = Modifier.fillMaxWidth().clickable { hasEndDate = !hasEndDate },
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Checkbox(checked = hasEndDate, onCheckedChange = { hasEndDate = it })
+          Text("Limit until end date & time", style = MaterialTheme.typography.bodySmall)
+        }
+
+        if (hasEndDate) {
+          Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+              text = "Until date & time",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
+                .clickable { showEndDatePicker = true }
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Text(
+                text = dateTimeFmt.format(Date(endTimestampMillis)),
+                style = MaterialTheme.typography.bodyMedium,
+              )
+              Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(
+                  imageVector = Icons.Default.CalendarMonth,
+                  contentDescription = "Pick end date",
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.clickable { showEndDatePicker = true },
+                )
+                Icon(
+                  imageVector = Icons.Default.Schedule,
+                  contentDescription = "Pick end time",
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.clickable { showEndTimePicker = true },
+                )
+              }
+            }
+          }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          Text(
+            text = "When due",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(
+              selected = !isReminderOnly,
+              onClick = { isReminderOnly = false },
+              label = { Text("Auto-log entry") },
+            )
+            FilterChip(
+              selected = isReminderOnly,
+              onClick = { isReminderOnly = true },
+              label = { Text("Reminder notification") },
+            )
+          }
+        }
+
+        Row(
           modifier = Modifier.fillMaxWidth().clickable { important = !important },
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Checkbox(checked = important, onCheckedChange = { important = it })
-          Text("Mark auto-logged entries as important", style = MaterialTheme.typography.bodySmall)
+          Text("Mark entries as important", style = MaterialTheme.typography.bodySmall)
         }
 
         Row(
@@ -417,6 +504,8 @@ fun RecurringRuleEditorDialog(
                 nextDueTimestamp = nextDueMillis,
                 lastRunTimestamp = existing?.lastRunTimestamp,
                 isActive = isActive,
+                endTimestamp = if (hasEndDate) maxOf(endTimestampMillis, nextDueMillis) else null,
+                isReminderOnly = isReminderOnly,
               ),
             )
           }
@@ -475,6 +564,47 @@ fun RecurringRuleEditorDialog(
         }) { Text("OK") }
       },
       dismissButton = { TextButton(onClick = { showTimePicker = false }) { Text("Cancel") } },
+    )
+  }
+
+  if (showEndDatePicker) {
+    val datePickerState = rememberDatePickerState(initialSelectedDateMillis = endTimestampMillis)
+    DatePickerDialog(
+      onDismissRequest = { showEndDatePicker = false },
+      confirmButton = {
+        TextButton(onClick = {
+          datePickerState.selectedDateMillis?.let { pickedDate ->
+            val zone = ZoneId.systemDefault()
+            val oldTime = Instant.ofEpochMilli(endTimestampMillis).atZone(zone).toLocalTime()
+            val newDate = Instant.ofEpochMilli(pickedDate).atZone(ZoneId.of("UTC")).toLocalDate()
+            endTimestampMillis = LocalDateTime.of(newDate, oldTime).atZone(zone).toInstant().toEpochMilli()
+          }
+          showEndDatePicker = false
+        }) { Text("OK") }
+      },
+      dismissButton = { TextButton(onClick = { showEndDatePicker = false }) { Text("Cancel") } },
+    ) {
+      DatePicker(state = datePickerState)
+    }
+  }
+
+  if (showEndTimePicker) {
+    val zone = ZoneId.systemDefault()
+    val currentTime = Instant.ofEpochMilli(endTimestampMillis).atZone(zone).toLocalTime()
+    val timeState = rememberTimePickerState(initialHour = currentTime.hour, initialMinute = currentTime.minute)
+    AlertDialog(
+      onDismissRequest = { showEndTimePicker = false },
+      title = { Text("Select End Time") },
+      text = { TimePicker(state = timeState) },
+      confirmButton = {
+        TextButton(onClick = {
+          val date = Instant.ofEpochMilli(endTimestampMillis).atZone(zone).toLocalDate()
+          endTimestampMillis = LocalDateTime.of(date, LocalTime.of(timeState.hour, timeState.minute))
+            .atZone(zone).toInstant().toEpochMilli()
+          showEndTimePicker = false
+        }) { Text("OK") }
+      },
+      dismissButton = { TextButton(onClick = { showEndTimePicker = false }) { Text("Cancel") } },
     )
   }
 }

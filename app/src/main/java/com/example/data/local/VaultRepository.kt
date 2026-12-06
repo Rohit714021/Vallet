@@ -3,6 +3,9 @@ package com.example.data.local
 import android.content.Context
 import android.net.Uri
 import androidx.room.withTransaction
+import com.example.data.prefs.CurrencyFormatter
+import com.example.data.prefs.VaultCurrency
+import com.example.data.prefs.VaultPreferences
 import com.example.data.prefs.VaultSettingsState
 import com.example.data.security.BackupResult
 import com.example.data.security.CryptoBackupManager
@@ -13,10 +16,12 @@ import com.example.domain.BudgetAlertMonitor
 import com.example.domain.CsvImportPreview
 import com.example.domain.CsvLedgerCodec
 import com.example.domain.LedgerEngine
+import com.example.domain.NotificationHelper
 import com.example.domain.RecurringScheduler
 import com.example.domain.SetupConfigBackup
 import com.example.domain.VaultSnapshot
 import com.example.widget.BudgetWidgetProvider
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -176,17 +181,25 @@ class VaultRepository(
   ): Int = recurringMutex.withLock {
     withContext(Dispatchers.IO) {
       val database = db()
-      val count = database.withTransaction {
-        val result = RecurringScheduler.triggerNow(rule, nowMillis)
-        result.transactions.forEach { database.transactionDao().insert(it) }
-        database.recurringRuleDao().update(result.updatedRule)
-        result.transactions.size
+      val result = database.withTransaction {
+        val scheduled = RecurringScheduler.triggerNow(rule, nowMillis)
+        scheduled.transactions.forEach { database.transactionDao().insert(it) }
+        database.recurringRuleDao().update(scheduled.updatedRule)
+        scheduled
       }
-      if (count > 0) {
+      if (rule.isReminderOnly) {
+        val currency = runCatching { VaultPreferences(context).settingsFlow.first().currency }.getOrDefault(VaultCurrency.INR)
+        NotificationHelper(context).postRecurringReminder(
+          title = "⏰ Reminder: ${rule.title}",
+          message = "Log ${CurrencyFormatter.formatPaise(rule.amountPaise, currency)} (${rule.frequency.label})${if (rule.note.isNotBlank()) " · ${rule.note}" else ""}",
+          notificationId = ((rule.id.toInt() and 0x07FFFFFF) + 30_000),
+        )
+      }
+      if (result.transactions.isNotEmpty()) {
         BudgetAlertMonitor.checkAndNotify(context)
         BudgetWidgetProvider.requestRefresh(context)
       }
-      count
+      result.dueTimestamps.size
     }
   }
 
@@ -195,6 +208,7 @@ class VaultRepository(
   ): Int = recurringMutex.withLock {
     withContext(Dispatchers.IO) {
       val database = db()
+      val remindersToPost = mutableListOf<RecurringRuleEntity>()
       val inserted = database.withTransaction {
         val dueRules = database.recurringRuleDao().getDueActiveRules(nowMillis)
         if (dueRules.isEmpty()) return@withTransaction 0
@@ -215,13 +229,28 @@ class VaultRepository(
           }
 
           val result = RecurringScheduler.materializeDue(rule, nowMillis)
-          if (result.transactions.isNotEmpty()) {
-            result.transactions.forEach { database.transactionDao().insert(it) }
+          if (result.updatedRule != rule) {
             database.recurringRuleDao().update(result.updatedRule)
+          }
+          if (rule.isReminderOnly && result.dueTimestamps.isNotEmpty()) {
+            remindersToPost.add(rule)
+          } else if (result.transactions.isNotEmpty()) {
+            result.transactions.forEach { database.transactionDao().insert(it) }
             insertedCount += result.transactions.size
           }
         }
         insertedCount
+      }
+      if (remindersToPost.isNotEmpty()) {
+        val currency = runCatching { VaultPreferences(context).settingsFlow.first().currency }.getOrDefault(VaultCurrency.INR)
+        val helper = NotificationHelper(context)
+        remindersToPost.forEach { r ->
+          helper.postRecurringReminder(
+            title = "⏰ Reminder: ${r.title}",
+            message = "Due to log ${CurrencyFormatter.formatPaise(r.amountPaise, currency)} (${r.frequency.label})${if (r.note.isNotBlank()) " · ${r.note}" else ""}",
+            notificationId = ((r.id.toInt() and 0x07FFFFFF) + 30_000),
+          )
+        }
       }
       if (inserted > 0) {
         BudgetAlertMonitor.checkAndNotify(context)
@@ -245,6 +274,54 @@ class VaultRepository(
       database.transactionDao().deleteAll()
     }
     BudgetWidgetProvider.requestRefresh(context)
+  }
+
+  suspend fun clearBudgetAllocations() = withContext(Dispatchers.IO) {
+    val database = db()
+    database.withTransaction {
+      val cats = database.categoryDao().getAllOnce().filter {
+        it.type == CategoryType.EXPENSE || it.type == CategoryType.INVESTMENT || it.type == CategoryType.LOAN
+      }
+      val catIds = cats.map { it.id }.toSet()
+      val updatedCats = cats.map {
+        it.copy(monthlyBudgetPaise = 0L, allocationUsesPercent = false, budgetPercent = 0.0)
+      }
+      val updatedSubs = database.subCategoryDao().getAllOnce()
+        .filter { it.categoryId in catIds && it.monthlyBudgetPaise != 0L }
+        .map { it.copy(monthlyBudgetPaise = 0L) }
+      if (updatedCats.isNotEmpty()) database.categoryDao().updateAll(updatedCats)
+      if (updatedSubs.isNotEmpty()) database.subCategoryDao().updateAll(updatedSubs)
+    }
+    BudgetAlertMonitor.checkAndNotify(context)
+    BudgetWidgetProvider.requestRefresh(context)
+  }
+
+  suspend fun clearExpectedIncomes() = withContext(Dispatchers.IO) {
+    val database = db()
+    database.withTransaction {
+      val cats = database.categoryDao().getAllOnce().filter { it.type == CategoryType.INCOME }
+      val catIds = cats.map { it.id }.toSet()
+      val updatedCats = cats.map {
+        it.copy(monthlyBudgetPaise = 0L, allocationUsesPercent = false, budgetPercent = 0.0)
+      }
+      val updatedSubs = database.subCategoryDao().getAllOnce()
+        .filter { it.categoryId in catIds && it.monthlyBudgetPaise != 0L }
+        .map { it.copy(monthlyBudgetPaise = 0L) }
+      if (updatedCats.isNotEmpty()) database.categoryDao().updateAll(updatedCats)
+      if (updatedSubs.isNotEmpty()) database.subCategoryDao().updateAll(updatedSubs)
+    }
+  }
+
+  suspend fun bulkInsertEntries(transactions: List<TransactionEntity>): Int = withContext(Dispatchers.IO) {
+    if (transactions.isEmpty()) return@withContext 0
+    val clean = transactions.map { it.copy(id = 0L, recurringRuleId = null) }
+    val database = db()
+    database.withTransaction {
+      database.transactionDao().insertAll(clean)
+    }
+    BudgetAlertMonitor.checkAndNotify(context)
+    BudgetWidgetProvider.requestRefresh(context)
+    clean.size
   }
 
   suspend fun exportEncryptedBackup(targetUri: Uri, passphrase: String): BackupResult {
@@ -453,6 +530,8 @@ class VaultRepository(
               frequency = dto.frequency,
               nextDueTimestamp = dto.nextDueTimestamp,
               isActive = dto.isActive,
+              endTimestamp = dto.endTimestamp,
+              isReminderOnly = dto.isReminderOnly,
             ),
           )
         } else {
@@ -469,6 +548,8 @@ class VaultRepository(
               frequency = dto.frequency,
               nextDueTimestamp = dto.nextDueTimestamp,
               isActive = dto.isActive,
+              endTimestamp = dto.endTimestamp,
+              isReminderOnly = dto.isReminderOnly,
             ),
           )
         }

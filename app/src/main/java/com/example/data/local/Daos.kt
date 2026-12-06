@@ -99,8 +99,14 @@ interface TransactionDao {
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insert(tx: TransactionEntity): Long
 
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertAll(txns: List<TransactionEntity>): List<Long>
+
   @Update
   suspend fun update(tx: TransactionEntity)
+
+  @Update
+  suspend fun updateAll(txns: List<TransactionEntity>)
 
   @Query("DELETE FROM transactions WHERE id = :id")
   suspend fun deleteById(id: Long)
@@ -143,6 +149,9 @@ interface RecurringRuleDao {
 
   @Update
   suspend fun update(rule: RecurringRuleEntity)
+
+  @Update
+  suspend fun updateAll(rules: List<RecurringRuleEntity>)
 
   @Query("DELETE FROM recurring_rules WHERE id = :id")
   suspend fun deleteById(id: Long)

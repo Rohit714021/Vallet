@@ -154,7 +154,7 @@ fun AddEntryScreen(
       LedgerEngine.effect(snapshot, draftTx)
     } else null
   }
-  val liveMetrics = remember(snapshot, draft.timestampMillis, draft.subCategoryId, draftTx, draft.amountInput, draft.editingId) {
+  val liveMetrics = remember(snapshot, state.settings, draft.timestampMillis, draft.subCategoryId, draftTx, draft.amountInput, draft.editingId) {
     val entryYm = LedgerEngine.yearMonthOf(draft.timestampMillis)
     val fallbackPaise = CurrencyFormatter.parseToPaise(draft.amountInput) ?: 0L
     BudgetEngine.computeEntryLiveMetrics(
@@ -164,23 +164,23 @@ fun AddEntryScreen(
       draftTx = draftTx,
       fallbackAmountPaise = fallbackPaise,
       editingTxId = draft.editingId,
+      settings = state.settings,
     )
   }
 
   Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     Column(modifier = Modifier.widthIn(max = 600.dp).fillMaxSize()) {
-      // 1/4 Screen: Live Monthly, Daily & Sub-Category Budget HUD
+      // Live Monthly Budget, Per Day, Sub-category & HDFC Fund / Card / EMI / Save HUD
       EntryBudgetPanel(
         metrics = liveMetrics,
         currency = state.settings.currency,
-        modifier = Modifier.weight(0.25f),
       )
 
       HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
-      // 3/4 Screen: Log Entry Form
+      // Log Entry Form
       LazyColumn(
-        modifier = Modifier.weight(0.75f).fillMaxWidth(),
+        modifier = Modifier.weight(1f).fillMaxWidth(),
         contentPadding = PaddingValues(14.dp, 10.dp, 14.dp, 96.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {

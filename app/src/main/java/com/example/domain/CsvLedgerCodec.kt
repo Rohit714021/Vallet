@@ -917,6 +917,8 @@ data class SetupRecurringRuleDto(
   val frequency: RecurrenceFrequency = RecurrenceFrequency.MONTHLY,
   val nextDueTimestamp: Long,
   val isActive: Boolean = true,
+  val endTimestamp: Long? = null,
+  val isReminderOnly: Boolean = false,
 )
 
 @Serializable
@@ -988,6 +990,8 @@ object SetupConfigCodec {
           frequency = it.frequency,
           nextDueTimestamp = it.nextDueTimestamp,
           isActive = it.isActive,
+          endTimestamp = it.endTimestamp,
+          isReminderOnly = it.isReminderOnly,
         )
       },
       savingsTargetPct = settings.savingsTargetPct,

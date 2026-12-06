@@ -719,6 +719,40 @@ class TrackerViewModel(
     }
   }
 
+  fun clearBudgetAllocations() {
+    viewModelScope.launch {
+      repository.clearBudgetAllocations()
+      showToast("Cleared manual budget allocations")
+    }
+  }
+
+  fun clearExpectedIncomes() {
+    viewModelScope.launch {
+      repository.clearExpectedIncomes()
+      showToast("Cleared expected income entries")
+    }
+  }
+
+  fun reorderCategoriesByIds(orderedIds: List<Long>) {
+    val byId = uiState.value.snapshot.categories.associateBy { it.id }
+    val reindexed = orderedIds.mapNotNull { byId[it] }.mapIndexed { i, item -> item.copy(sortOrder = i) }
+    if (reindexed.isEmpty()) return
+    viewModelScope.launch {
+      repository.updateCategoriesOrder(reindexed)
+    }
+  }
+
+  fun reorderSubCategoriesByIds(categoryId: Long, orderedIds: List<Long>) {
+    val byId = uiState.value.snapshot.subCategories
+      .filter { it.categoryId == categoryId }
+      .associateBy { it.id }
+    val reindexed = orderedIds.mapNotNull { byId[it] }.mapIndexed { i, item -> item.copy(sortOrder = i) }
+    if (reindexed.isEmpty()) return
+    viewModelScope.launch {
+      repository.updateSubCategoriesOrder(reindexed)
+    }
+  }
+
   fun moveCategory(categoryId: Long, delta: Int) {
     val ordered = uiState.value.snapshot.categories.sortedBy { it.sortOrder }.toMutableList()
     val idx = ordered.indexOfFirst { it.id == categoryId }
@@ -747,6 +781,28 @@ class TrackerViewModel(
     val reindexed = ordered.mapIndexed { i, item -> item.copy(sortOrder = i) }
     viewModelScope.launch {
       repository.updateSubCategoriesOrder(reindexed)
+    }
+  }
+
+  fun generateBulkEntries(
+    fromMillis: Long,
+    toMillis: Long,
+    frequency: com.example.data.local.RecurrenceFrequency,
+    template: com.example.data.local.TransactionEntity,
+  ) {
+    viewModelScope.launch {
+      val generated = com.example.domain.BulkEntryGenerator.generateTransactions(
+        fromMillis = fromMillis,
+        toMillis = toMillis,
+        frequency = frequency,
+        template = template,
+      )
+      if (generated.isEmpty()) {
+        showToast("No entries in selected date & time range")
+        return@launch
+      }
+      val count = repository.bulkInsertEntries(generated)
+      showToast("Auto-logged $count ${if (count == 1) "entry" else "entries"} (${frequency.label})")
     }
   }
 
@@ -819,7 +875,7 @@ class TrackerViewModel(
   fun runRecurringRuleNow(rule: RecurringRuleEntity) {
     viewModelScope.launch {
       repository.runRecurringRuleNow(rule)
-      showToast("Logged ${rule.title}")
+      showToast(if (rule.isReminderOnly) "Sent reminder for ${rule.title}" else "Logged ${rule.title}")
     }
   }
 

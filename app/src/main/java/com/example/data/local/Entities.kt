@@ -134,4 +134,6 @@ data class RecurringRuleEntity(
   val nextDueTimestamp: Long,
   val lastRunTimestamp: Long? = null,
   val isActive: Boolean = true,
+  val endTimestamp: Long? = null,
+  val isReminderOnly: Boolean = false,
 )

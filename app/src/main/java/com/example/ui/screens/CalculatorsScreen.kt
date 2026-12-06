@@ -364,7 +364,7 @@ private fun SipCalculatorPanel(currency: VaultCurrency) {
         valueColor = LoanBlue,
       )
       CalcMetricRow(
-        label = "Estimated returns (+${result.wealthGainPct.roundToLong()}%)",
+        label = "Estimated returns (${CurrencyFormatter.formatPercent(result.wealthGainPct, showPlus = true)})",
         value = CurrencyFormatter.formatPaise(result.estimatedReturnsPaise, currency),
         valueColor = IncomeGreen,
       )
@@ -506,7 +506,7 @@ private fun LoanInterestCalculatorPanel(currency: VaultCurrency) {
         valueColor = LoanBlue,
       )
       CalcMetricRow(
-        label = "Total interest payable (${result.interestSharePct.roundToLong()}%)",
+        label = "Total interest payable (${CurrencyFormatter.formatPercent(result.interestSharePct)})",
         value = CurrencyFormatter.formatPaise(result.totalInterestPaise, currency),
         valueColor = ExpenseRed,
       )

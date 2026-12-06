@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,19 +24,21 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -47,29 +50,49 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.example.data.local.AccountEntity
 import com.example.data.local.CategoryEntity
 import com.example.data.local.CategoryType
+import com.example.data.local.LoanDirection
 import com.example.data.local.PersonEntity
+import com.example.data.local.RecurrenceFrequency
 import com.example.data.local.RecurringRuleEntity
 import com.example.data.local.SplitCodec
 import com.example.data.local.SubCategoryEntity
+import com.example.data.local.TransactionEntity
 import com.example.data.prefs.CurrencyFormatter
 import com.example.data.prefs.VaultCurrency
 import com.example.domain.BudgetEngine
+import com.example.domain.BulkEntryGenerator
+import com.example.domain.LedgerEngine
 import com.example.ui.components.BannerTone
 import com.example.ui.components.SegmentedOption
 import com.example.ui.components.SegmentedToggle
@@ -83,7 +106,12 @@ import com.example.ui.theme.categoryTypeColor
 import com.example.ui.viewmodel.TrackerUiState
 import com.example.ui.viewmodel.TrackerViewModel
 import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.YearMonth
+import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToLong
@@ -102,10 +130,8 @@ fun SetupScreen(
   val currency = settings.currency
   val meId = snapshot.selfPerson?.id ?: 0L
 
-  var openPanels by remember { mutableStateOf(setOf("alloc", "rec", "acc", "ppl", "cat", "bak")) }
+  var openPanels by remember { mutableStateOf(setOf("alloc", "rec", "bulk", "acc", "ppl", "cat", "bak")) }
   var openCategoryIds by remember { mutableStateOf(setOf<Long>()) }
-  var pinnedCategoryId by remember { mutableStateOf<Long?>(null) }
-  var pinnedSubId by remember { mutableStateOf<Long?>(null) }
 
   var editAccount by remember { mutableStateOf<AccountEntity?>(null) }
   var addingAccount by remember { mutableStateOf(false) }
@@ -286,14 +312,27 @@ fun SetupScreen(
           expanded = openPanels.contains("alloc"),
           onToggle = { togglePanel("alloc") },
         ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = "Current month 'Budget' base: ${CurrencyFormatter.formatPaise(plannedBudgetPaise, currency)}",
+              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+              color = if (plannedBudgetPaise > 0L) ElectricMint else WarmAmber,
+              modifier = Modifier.weight(1f),
+            )
+            TextButton(
+              onClick = { vm.clearBudgetAllocations() },
+              modifier = Modifier.testTag("clear_budget_allocations_button"),
+            ) {
+              Text("Clear", color = CoralCrimson)
+            }
+          }
+          Spacer(Modifier.height(2.dp))
           Text(
-            text = "Current month 'Budget' sub-category base: ${CurrencyFormatter.formatPaise(plannedBudgetPaise, currency)}",
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-            color = if (plannedBudgetPaise > 0L) ElectricMint else WarmAmber,
-          )
-          Spacer(Modifier.height(4.dp))
-          Text(
-            text = "Allocate per category by % of current month Budget or direct amount.",
+            text = "Allocate per category by % of current month Budget or direct amount (defaults to 0 when unset).",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -349,15 +388,23 @@ fun SetupScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            Text(
-              text = "Expected income by category",
-              style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-            )
-            Text(
-              text = CurrencyFormatter.formatPaise(totalExpectedIncomePaise, currency),
-              style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-              color = IncomeGreen,
-            )
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "Expected income by category",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+              )
+              Text(
+                text = "Total expected: ${CurrencyFormatter.formatPaise(totalExpectedIncomePaise, currency)}",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = IncomeGreen,
+              )
+            }
+            TextButton(
+              onClick = { vm.clearExpectedIncomes() },
+              modifier = Modifier.testTag("clear_expected_income_button"),
+            ) {
+              Text("Clear", color = CoralCrimson)
+            }
           }
           Spacer(Modifier.height(6.dp))
 
@@ -388,7 +435,7 @@ fun SetupScreen(
           onToggle = { togglePanel("rec") },
         ) {
           Text(
-            text = "Automated Daily, Weekly, Monthly, Quarterly, or Yearly schedules. Tap any rule to edit.",
+            text = "Configure an auto-log or reminder notification on Daily, Monthly, Quarterly, or Yearly schedules (with optional end date). Tap any rule to edit.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -408,10 +455,12 @@ fun SetupScreen(
               val acc = (rule.fromAccountId ?: rule.toAccountId)?.let { snapshot.accountMap[it] }
               val sign = if (cat?.type == CategoryType.INCOME) "+" else "−"
               val amtColor = categoryTypeColor(cat?.type) ?: MaterialTheme.colorScheme.onSurface
+              val modeLabel = if (rule.isReminderOnly) "Reminder" else "Auto-log"
+              val endLabel = rule.endTimestamp?.let { " · Until ${nextFmt.format(Date(it))}" } ?: ""
               val statusNote = if (rule.isActive) {
-                "Next: ${nextFmt.format(Date(rule.nextDueTimestamp))}"
+                "$modeLabel · Next: ${nextFmt.format(Date(rule.nextDueTimestamp))}$endLabel"
               } else {
-                "Paused"
+                "$modeLabel · Paused$endLabel"
               }
               Column(
                 modifier = Modifier
@@ -454,7 +503,9 @@ fun SetupScreen(
                   }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                  TextButton(onClick = { vm.runRecurringRuleNow(rule) }) { Text("Log now") }
+                  TextButton(onClick = { vm.runRecurringRuleNow(rule) }) {
+                    Text(if (rule.isReminderOnly) "Remind now" else "Log now")
+                  }
                 }
               }
             }
@@ -475,7 +526,24 @@ fun SetupScreen(
         }
       }
 
-      // Section 3: Accounts, People, Categories & Sub-Categories (click to edit, pin to reorder)
+      // Independent Bulk Update section: auto-logs a single entry across any past or future date & time range
+      item {
+        AccordionCard(
+          title = "Bulk update · Auto-log repeated entries",
+          expanded = openPanels.contains("bulk"),
+          onToggle = { togglePanel("bulk") },
+        ) {
+          BulkEntryGeneratorContent(
+            snapshot = snapshot,
+            currency = currency,
+            onGenerate = { fromMillis, toMillis, freq, template ->
+              vm.generateBulkEntries(fromMillis, toMillis, freq, template)
+            },
+          )
+        }
+      }
+
+      // Section 3: Accounts, People, Categories & Sub-Categories (tap to edit, hold [=] drag-and-drop to reorder)
       item {
         AccordionCard(
           title = "Section 3 · Accounts & Banks",
@@ -550,13 +618,30 @@ fun SetupScreen(
           onToggle = { togglePanel("cat") },
         ) {
           Text(
-            text = "Tap the left pin icon to move up/down. Tap any category or sub-category name to edit.",
+            text = "Hold and drag any row to reorder. Tap a category to expand or collapse; tap a sub-category to edit.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
           Spacer(Modifier.height(8.dp))
 
-          orderedCategories.forEachIndexed { catIdx, cat ->
+          val haptic = LocalHapticFeedback.current
+          var localCategories by remember { mutableStateOf(orderedCategories) }
+          var draggedCatId by remember { mutableStateOf<Long?>(null) }
+          var catDragOffsetY by remember { mutableFloatStateOf(0f) }
+          val catHeights = remember { mutableStateMapOf<Long, Float>() }
+
+          LaunchedEffect(orderedCategories) {
+            if (draggedCatId == null) {
+              localCategories = orderedCategories
+            }
+          }
+
+          val latestLocalCategories by rememberUpdatedState(localCategories)
+          val commitCategoryOrder by rememberUpdatedState { ids: List<Long> ->
+            vm.reorderCategoriesByIds(ids)
+          }
+
+          localCategories.forEach { cat ->
             val subs = (subsByCat[cat.id] ?: emptyList()).sortedBy { it.sortOrder }
             val resolvedBudget = BudgetEngine.resolveCategoryBudgetPaise(
               category = cat,
@@ -565,32 +650,81 @@ fun SetupScreen(
               monthCount = 1,
             )
             val isCatOpen = openCategoryIds.contains(cat.id)
-            val isPinned = pinnedCategoryId == cat.id
+            val isDraggingCat = draggedCatId == cat.id
 
-            TrackerCard(modifier = Modifier.padding(bottom = 6.dp)) {
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                IconButton(
-                  onClick = { pinnedCategoryId = if (isPinned) null else cat.id },
-                  modifier = Modifier
-                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                    .testTag("pin_category_${cat.id}"),
-                ) {
-                  Icon(
-                    imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
-                    contentDescription = "Reorder ${cat.name}",
-                    tint = if (isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
+            Box(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 6.dp)
+                .zIndex(if (isDraggingCat) 2f else 0f)
+                .onGloballyPositioned { coords ->
+                  catHeights[cat.id] = coords.size.height.toFloat()
                 }
-
+                .graphicsLayer {
+                  translationY = if (isDraggingCat) catDragOffsetY else 0f
+                  shadowElevation = if (isDraggingCat) 10f else 0f
+                },
+            ) {
+              TrackerCard {
                 Column(
                   modifier = Modifier
-                    .weight(1f)
-                    .clickable { editCategory = cat }
-                    .padding(vertical = 6.dp)
-                    .testTag("edit_category_${cat.id}"),
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("toggle_category_${cat.id}")
+                    .pointerInput(cat.id) {
+                      detectDragGesturesAfterLongPress(
+                        onDragStart = {
+                          haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                          draggedCatId = cat.id
+                          catDragOffsetY = 0f
+                        },
+                        onDrag = { change, dragAmount ->
+                          change.consume()
+                          catDragOffsetY += dragAmount.y
+                          val list = latestLocalCategories.toMutableList()
+                          var curIdx = list.indexOfFirst { it.id == cat.id }
+                          if (curIdx >= 0) {
+                            while (curIdx < list.lastIndex) {
+                              val nextItem = list[curIdx + 1]
+                              val threshold = ((catHeights[nextItem.id] ?: 140f) * 0.55f)
+                              if (catDragOffsetY > threshold) {
+                                val moved = list.removeAt(curIdx)
+                                list.add(curIdx + 1, moved)
+                                localCategories = list.toList()
+                                catDragOffsetY -= (catHeights[nextItem.id] ?: 140f)
+                                curIdx += 1
+                              } else break
+                            }
+                            while (curIdx > 0) {
+                              val prevItem = list[curIdx - 1]
+                              val threshold = ((catHeights[prevItem.id] ?: 140f) * 0.55f)
+                              if (catDragOffsetY < -threshold) {
+                                val moved = list.removeAt(curIdx)
+                                list.add(curIdx - 1, moved)
+                                localCategories = list.toList()
+                                catDragOffsetY += (catHeights[prevItem.id] ?: 140f)
+                                curIdx -= 1
+                              } else break
+                            }
+                          }
+                        },
+                        onDragEnd = {
+                          val finalIds = latestLocalCategories.map { it.id }
+                          draggedCatId = null
+                          catDragOffsetY = 0f
+                          commitCategoryOrder(finalIds)
+                        },
+                        onDragCancel = {
+                          draggedCatId = null
+                          catDragOffsetY = 0f
+                          localCategories = orderedCategories
+                        },
+                      )
+                    }
+                    .clickable {
+                      openCategoryIds = if (isCatOpen) openCategoryIds - cat.id else openCategoryIds + cat.id
+                    }
+                    .padding(vertical = 6.dp),
                 ) {
                   Text(
                     text = "${cat.icon} ${cat.name}",
@@ -608,101 +742,16 @@ fun SetupScreen(
                   )
                 }
 
-                if (isPinned) {
-                  IconButton(
-                    onClick = { vm.moveCategory(cat.id, -1) },
-                    enabled = catIdx > 0,
-                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("move_category_up_${cat.id}"),
-                  ) {
-                    Icon(Icons.Default.ArrowUpward, contentDescription = "Move ${cat.name} up")
-                  }
-                  IconButton(
-                    onClick = { vm.moveCategory(cat.id, 1) },
-                    enabled = catIdx < orderedCategories.lastIndex,
-                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("move_category_down_${cat.id}"),
-                  ) {
-                    Icon(Icons.Default.ArrowDownward, contentDescription = "Move ${cat.name} down")
-                  }
-                }
-
-                IconButton(
-                  onClick = {
-                    openCategoryIds = if (isCatOpen) openCategoryIds - cat.id else openCategoryIds + cat.id
-                  },
-                  modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("toggle_category_${cat.id}"),
-                ) {
-                  Icon(
-                    imageVector = if (isCatOpen) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                    contentDescription = if (isCatOpen) "Collapse ${cat.name}" else "Expand ${cat.name}",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                AnimatedVisibility(visible = isCatOpen) {
+                  SubCategoryDragList(
+                    category = cat,
+                    subs = subs,
+                    currency = currency,
+                    onEditCategory = { editCategory = cat },
+                    onEditSub = { sub -> editSubPair = cat to sub },
+                    onAddSub = { editSubPair = cat to null },
+                    onCommitOrder = { ids -> vm.reorderSubCategoriesByIds(cat.id, ids) },
                   )
-                }
-              }
-
-              AnimatedVisibility(visible = isCatOpen) {
-                Column(modifier = Modifier.padding(top = 6.dp)) {
-                  subs.forEachIndexed { idx, sub ->
-                    if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                    val isSubPinned = pinnedSubId == sub.id
-                    val subDesc = "${sub.needWant.label} · " +
-                      if (sub.monthlyBudgetPaise > 0L) "${CurrencyFormatter.formatPaise(sub.monthlyBudgetPaise, currency)}/mo" else "no sub limit"
-                    Row(
-                      modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                      verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                      IconButton(
-                        onClick = { pinnedSubId = if (isSubPinned) null else sub.id },
-                        modifier = Modifier
-                          .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                          .testTag("pin_sub_${sub.id}"),
-                      ) {
-                        Icon(
-                          imageVector = if (isSubPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
-                          contentDescription = "Reorder ${sub.name}",
-                          tint = if (isSubPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                          modifier = Modifier.size(18.dp),
-                        )
-                      }
-                      Column(
-                        modifier = Modifier
-                          .weight(1f)
-                          .clickable { editSubPair = cat to sub }
-                          .padding(vertical = 8.dp)
-                          .testTag("edit_sub_${sub.id}"),
-                      ) {
-                        Text(
-                          text = "${sub.icon} ${sub.name}",
-                          style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                        )
-                        Text(
-                          text = subDesc,
-                          style = MaterialTheme.typography.labelSmall,
-                          color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                      }
-                      if (isSubPinned) {
-                        IconButton(
-                          onClick = { vm.moveSubCategory(cat.id, sub.id, -1) },
-                          enabled = idx > 0,
-                          modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("move_sub_up_${sub.id}"),
-                        ) {
-                          Icon(Icons.Default.ArrowUpward, contentDescription = "Move ${sub.name} up")
-                        }
-                        IconButton(
-                          onClick = { vm.moveSubCategory(cat.id, sub.id, 1) },
-                          enabled = idx < subs.lastIndex,
-                          modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("move_sub_down_${sub.id}"),
-                        ) {
-                          Icon(Icons.Default.ArrowDownward, contentDescription = "Move ${sub.name} down")
-                        }
-                      }
-                    }
-                  }
-                  Spacer(Modifier.height(6.dp))
-                  OutlinedButton(
-                    onClick = { editSubPair = cat to null },
-                    modifier = Modifier.testTag("add_sub_${cat.id}"),
-                  ) { Text("+ Sub category") }
                 }
               }
             }
@@ -1205,7 +1254,7 @@ private fun CategoryAllocationRow(
     val pct = parsedNumber ?: 0.0
     (plannedBudgetPaise * (pct / 100.0)).roundToLong().coerceAtLeast(0L)
   } else {
-    val direct = if (valueText.isBlank()) 0L else (CurrencyFormatter.parseToPaise(valueText) ?: category.monthlyBudgetPaise)
+    val direct = if (valueText.isBlank()) 0L else (CurrencyFormatter.parseToPaise(valueText) ?: 0L)
     if (direct > 0L) direct else subSumPaise
   }
 
@@ -1272,7 +1321,7 @@ private fun CategoryAllocationRow(
         value = valueText,
         onValueChange = { valueText = it },
         label = { Text(if (usesPercent) "% of Budget" else "Direct amount (${currency.symbol})") },
-        placeholder = { Text(if (usesPercent) "e.g. 25" else if (subSumPaise > 0L) "Sub sum ${CurrencyFormatter.paiseToInputString(subSumPaise)}" else "0") },
+        placeholder = { Text(if (usesPercent) "0" else if (subSumPaise > 0L) "Sub sum ${CurrencyFormatter.paiseToInputString(subSumPaise)}" else "0") },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         modifier = Modifier.weight(1f).testTag("alloc_input_${category.id}"),
@@ -1334,6 +1383,7 @@ private fun ExpectedIncomeRow(
       value = valueText,
       onValueChange = { valueText = it },
       label = { Text("Expected (${currency.symbol})") },
+      placeholder = { Text("0") },
       singleLine = true,
       keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
       modifier = Modifier.width(136.dp).testTag("expected_income_input_${category.id}"),
@@ -1354,6 +1404,633 @@ private fun ExpectedIncomeRow(
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SubCategoryDragList(
+  category: CategoryEntity,
+  subs: List<SubCategoryEntity>,
+  currency: VaultCurrency,
+  onEditCategory: () -> Unit,
+  onEditSub: (SubCategoryEntity) -> Unit,
+  onAddSub: () -> Unit,
+  onCommitOrder: (List<Long>) -> Unit,
+) {
+  val haptic = LocalHapticFeedback.current
+  var localSubs by remember { mutableStateOf(subs) }
+  var draggedSubId by remember { mutableStateOf<Long?>(null) }
+  var subDragOffsetY by remember { mutableFloatStateOf(0f) }
+  val subHeights = remember { mutableStateMapOf<Long, Float>() }
+
+  LaunchedEffect(subs) {
+    if (draggedSubId == null) {
+      localSubs = subs
+    }
+  }
+
+  val latestLocalSubs by rememberUpdatedState(localSubs)
+  val latestOnCommit by rememberUpdatedState(onCommitOrder)
+
+  Column(modifier = Modifier.padding(top = 6.dp)) {
+    localSubs.forEachIndexed { idx, sub ->
+      if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+      val isDragging = draggedSubId == sub.id
+      val subDesc = "${sub.needWant.label} · " +
+        if (sub.monthlyBudgetPaise > 0L) "${CurrencyFormatter.formatPaise(sub.monthlyBudgetPaise, currency)}/mo" else "no sub limit"
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .heightIn(min = 48.dp)
+          .zIndex(if (isDragging) 2f else 0f)
+          .onGloballyPositioned { coords ->
+            subHeights[sub.id] = coords.size.height.toFloat()
+          }
+          .graphicsLayer {
+            translationY = if (isDragging) subDragOffsetY else 0f
+            shadowElevation = if (isDragging) 8f else 0f
+          }
+          .testTag("edit_sub_${sub.id}")
+          .pointerInput(sub.id) {
+            detectDragGesturesAfterLongPress(
+              onDragStart = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                draggedSubId = sub.id
+                subDragOffsetY = 0f
+              },
+              onDrag = { change, dragAmount ->
+                change.consume()
+                subDragOffsetY += dragAmount.y
+                val list = latestLocalSubs.toMutableList()
+                var curIdx = list.indexOfFirst { it.id == sub.id }
+                if (curIdx >= 0) {
+                  while (curIdx < list.lastIndex) {
+                    val nextItem = list[curIdx + 1]
+                    val threshold = ((subHeights[nextItem.id] ?: 96f) * 0.55f)
+                    if (subDragOffsetY > threshold) {
+                      val moved = list.removeAt(curIdx)
+                      list.add(curIdx + 1, moved)
+                      localSubs = list.toList()
+                      subDragOffsetY -= (subHeights[nextItem.id] ?: 96f)
+                      curIdx += 1
+                    } else break
+                  }
+                  while (curIdx > 0) {
+                    val prevItem = list[curIdx - 1]
+                    val threshold = ((subHeights[prevItem.id] ?: 96f) * 0.55f)
+                    if (subDragOffsetY < -threshold) {
+                      val moved = list.removeAt(curIdx)
+                      list.add(curIdx - 1, moved)
+                      localSubs = list.toList()
+                      subDragOffsetY += (subHeights[prevItem.id] ?: 96f)
+                      curIdx -= 1
+                    } else break
+                  }
+                }
+              },
+              onDragEnd = {
+                val finalIds = latestLocalSubs.map { it.id }
+                draggedSubId = null
+                subDragOffsetY = 0f
+                latestOnCommit(finalIds)
+              },
+              onDragCancel = {
+                draggedSubId = null
+                subDragOffsetY = 0f
+                localSubs = subs
+              },
+            )
+          }
+          .clickable { onEditSub(sub) }
+          .padding(vertical = 8.dp),
+      ) {
+        Text(
+          text = "${sub.icon} ${sub.name}",
+          style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+        )
+        Text(
+          text = subDesc,
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+    }
+    Spacer(Modifier.height(6.dp))
+    FlowRow(
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      OutlinedButton(
+        onClick = onEditCategory,
+        modifier = Modifier.testTag("edit_category_${category.id}"),
+      ) { Text("Edit category") }
+      OutlinedButton(
+        onClick = onAddSub,
+        modifier = Modifier.testTag("add_sub_${category.id}"),
+      ) { Text("+ Sub category") }
+    }
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+private fun BulkEntryGeneratorContent(
+  snapshot: com.example.domain.VaultSnapshot,
+  currency: VaultCurrency,
+  onGenerate: (
+    fromMillis: Long,
+    toMillis: Long,
+    frequency: RecurrenceFrequency,
+    template: TransactionEntity,
+  ) -> Unit,
+) {
+  val zone = remember { ZoneId.systemDefault() }
+  val liveAccounts = remember(snapshot.accounts) {
+    snapshot.accounts.filter { !it.archived }.ifEmpty { snapshot.accounts }
+  }
+  val defaultAccId = remember(liveAccounts) {
+    liveAccounts.firstOrNull { it.name.contains("slice", ignoreCase = true) }?.id
+      ?: liveAccounts.firstOrNull()?.id
+  }
+  val defaultSub = remember(snapshot.subCategories, snapshot.categories) {
+    val firstExpenseCatIds = snapshot.categories.filter { it.type == CategoryType.EXPENSE }.map { it.id }.toSet()
+    snapshot.subCategories.firstOrNull { it.categoryId in firstExpenseCatIds }
+      ?: snapshot.subCategories.firstOrNull()
+  }
+
+  var selectedSubId by remember(snapshot.subCategories) { mutableStateOf(defaultSub?.id) }
+  val selectedSub = selectedSubId?.let { snapshot.subCategoryMap[it] }
+  val selectedCat = selectedSub?.let { snapshot.categoryMap[it.categoryId] }
+  val txType = selectedCat?.type ?: CategoryType.EXPENSE
+
+  var primaryAccId by remember(liveAccounts) { mutableStateOf(defaultAccId) }
+  var toAccId by remember(liveAccounts) {
+    mutableStateOf(liveAccounts.firstOrNull { it.id != defaultAccId }?.id ?: defaultAccId)
+  }
+  var personId by remember(snapshot.persons) {
+    mutableStateOf(snapshot.selfPerson?.id ?: snapshot.persons.firstOrNull()?.id)
+  }
+  var loanPersonId by remember(snapshot.persons) {
+    mutableStateOf(snapshot.persons.firstOrNull { !it.isSelf }?.id ?: snapshot.persons.firstOrNull()?.id)
+  }
+  var direction by remember { mutableStateOf(LoanDirection.GIVE) }
+  var amountText by remember { mutableStateOf("") }
+  var noteText by remember { mutableStateOf("") }
+  var important by remember { mutableStateOf(false) }
+
+  var frequency by remember { mutableStateOf(RecurrenceFrequency.MONTHLY) }
+  var fromMillis by remember {
+    mutableLongStateOf(
+      LocalDate.now().withDayOfMonth(1).atTime(0, 0).atZone(zone).toInstant().toEpochMilli(),
+    )
+  }
+  var toMillis by remember {
+    mutableLongStateOf(
+      LocalDate.now().withDayOfMonth(1).plusMonths(2).atTime(23, 59).atZone(zone).toInstant().toEpochMilli(),
+    )
+  }
+
+  var showSubDialog by remember { mutableStateOf(false) }
+  var showFromAccDialog by remember { mutableStateOf(false) }
+  var showToAccDialog by remember { mutableStateOf(false) }
+  var showPersonDialog by remember { mutableStateOf(false) }
+  var showLoanPersonDialog by remember { mutableStateOf(false) }
+  var showFromDatePicker by remember { mutableStateOf(false) }
+  var showFromTimePicker by remember { mutableStateOf(false) }
+  var showToDatePicker by remember { mutableStateOf(false) }
+  var showToTimePicker by remember { mutableStateOf(false) }
+
+  val dateTimeFmt = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()) }
+  val occurrenceCount = remember(fromMillis, toMillis, frequency) {
+    BulkEntryGenerator.generateOccurrences(fromMillis, toMillis, frequency, zone).size
+  }
+
+  val isIncoming = txType == CategoryType.INCOME ||
+    ((txType == CategoryType.INVESTMENT || txType == CategoryType.LOAN) && direction == LoanDirection.GET)
+  val parsedAmount = CurrencyFormatter.parseToPaise(amountText) ?: 0L
+
+  val templateTx = remember(
+    selectedSubId,
+    txType,
+    primaryAccId,
+    toAccId,
+    personId,
+    loanPersonId,
+    direction,
+    parsedAmount,
+    noteText,
+    important,
+  ) {
+    if (selectedSubId == null || personId == null || parsedAmount <= 0L) null
+    else {
+      val resolvedFrom = if (txType == CategoryType.TRANSFER || !isIncoming) primaryAccId else null
+      val resolvedTo = when {
+        txType == CategoryType.TRANSFER -> toAccId
+        isIncoming -> primaryAccId
+        else -> null
+      }
+      TransactionEntity(
+        id = 0L,
+        timestamp = fromMillis,
+        amountPaise = parsedAmount,
+        subCategoryId = selectedSubId!!,
+        fromAccountId = resolvedFrom,
+        toAccountId = resolvedTo,
+        personId = personId!!,
+        important = important,
+        note = noteText.trim(),
+        loanDirection = if (txType == CategoryType.LOAN) direction else null,
+        loanPersonId = if (txType == CategoryType.LOAN || selectedSub?.paysLoan == true) loanPersonId else null,
+        recurringRuleId = null,
+      )
+    }
+  }
+  val validationError = remember(templateTx, snapshot) {
+    templateTx?.let { LedgerEngine.validate(snapshot, it) }
+  }
+
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Text(
+      text = "Pick one entry, choose Daily / Monthly / Quarterly / Yearly, and set any past or future date & time range to auto-log all entries at once.",
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+
+    val subLabel = if (selectedSub != null && selectedCat != null) {
+      "${selectedSub.icon} ${selectedSub.name} (${selectedCat.type.label} · ${selectedCat.name})"
+    } else "Choose category & sub-category"
+    OutlinedButton(
+      onClick = { showSubDialog = true },
+      modifier = Modifier.fillMaxWidth().testTag("bulk_sub_picker"),
+    ) {
+      Text(subLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+
+    if (txType == CategoryType.INVESTMENT || txType == CategoryType.LOAN) {
+      SegmentedToggle(
+        options = if (txType == CategoryType.INVESTMENT) {
+          listOf(SegmentedOption(LoanDirection.GIVE, "Invest money"), SegmentedOption(LoanDirection.GET, "Take money out"))
+        } else {
+          listOf(SegmentedOption(LoanDirection.GIVE, "I gave"), SegmentedOption(LoanDirection.GET, "I got"))
+        },
+        selected = direction,
+        onSelect = { direction = it },
+      )
+    }
+
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      val accPrompt = when {
+        txType == CategoryType.TRANSFER -> "From: "
+        isIncoming -> "To: "
+        else -> "From: "
+      }
+      val fromName = primaryAccId?.let { snapshot.accountMap[it]?.let { a -> "${a.icon} ${a.name}" } } ?: "Choose account"
+      OutlinedButton(
+        onClick = { showFromAccDialog = true },
+        modifier = Modifier.weight(1f).testTag("bulk_account_picker"),
+      ) {
+        Text("$accPrompt$fromName", maxLines = 1, overflow = TextOverflow.Ellipsis)
+      }
+      if (txType == CategoryType.TRANSFER) {
+        val toName = toAccId?.let { snapshot.accountMap[it]?.let { a -> "${a.icon} ${a.name}" } } ?: "Destination"
+        OutlinedButton(
+          onClick = { showToAccDialog = true },
+          modifier = Modifier.weight(1f).testTag("bulk_to_account_picker"),
+        ) {
+          Text("To: $toName", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+      }
+    }
+
+    if (txType == CategoryType.LOAN || selectedSub?.paysLoan == true) {
+      val lpName = loanPersonId?.let { snapshot.personMap[it]?.let { p -> "${p.icon} ${p.name}" } } ?: "Choose person"
+      OutlinedButton(
+        onClick = { showLoanPersonDialog = true },
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Text("Loan with: $lpName", maxLines = 1, overflow = TextOverflow.Ellipsis)
+      }
+    }
+
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      OutlinedTextField(
+        value = amountText,
+        onValueChange = { amountText = it },
+        label = { Text("Amount (${currency.symbol})") },
+        placeholder = { Text("0") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        modifier = Modifier.weight(1f).testTag("bulk_amount_input"),
+      )
+      val pName = personId?.let { snapshot.personMap[it]?.let { p -> "${p.icon} ${p.name}" } } ?: "Person"
+      OutlinedButton(
+        onClick = { showPersonDialog = true },
+        modifier = Modifier.heightIn(min = 56.dp),
+      ) {
+        Text(pName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      }
+    }
+
+    OutlinedTextField(
+      value = noteText,
+      onValueChange = { noteText = it.take(200) },
+      label = { Text("Description / note") },
+      placeholder = { Text("What was it for?") },
+      singleLine = true,
+      modifier = Modifier.fillMaxWidth().testTag("bulk_note_input"),
+    )
+
+    Row(
+      modifier = Modifier.fillMaxWidth().clickable { important = !important },
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Checkbox(checked = important, onCheckedChange = { important = it })
+      Text("Mark generated entries as starred / important", style = MaterialTheme.typography.bodySmall)
+    }
+
+    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+    Text("Repeat frequency", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      listOf(
+        RecurrenceFrequency.DAILY,
+        RecurrenceFrequency.MONTHLY,
+        RecurrenceFrequency.QUARTERLY,
+        RecurrenceFrequency.YEARLY,
+      ).forEach { freq ->
+        FilterChip(
+          selected = frequency == freq,
+          onClick = { frequency = freq },
+          label = { Text(freq.label) },
+          modifier = Modifier.testTag("bulk_freq_${freq.name.lowercase()}"),
+        )
+      }
+    }
+
+    // From Date & Time
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      Text("From date & time (past or future)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(10.dp))
+          .clickable { showFromDatePicker = true }
+          .padding(horizontal = 4.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(dateTimeFmt.format(Date(fromMillis)), style = MaterialTheme.typography.bodyMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+          Icon(
+            imageVector = Icons.Default.CalendarMonth,
+            contentDescription = "Pick from date",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.clickable { showFromDatePicker = true },
+          )
+          Icon(
+            imageVector = Icons.Default.Schedule,
+            contentDescription = "Pick from time",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.clickable { showFromTimePicker = true },
+          )
+        }
+      }
+    }
+
+    // To Date & Time
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      Text("To date & time (past or future)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(10.dp))
+          .clickable { showToDatePicker = true }
+          .padding(horizontal = 4.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(dateTimeFmt.format(Date(toMillis)), style = MaterialTheme.typography.bodyMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+          Icon(
+            imageVector = Icons.Default.CalendarMonth,
+            contentDescription = "Pick to date",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.clickable { showToDatePicker = true },
+          )
+          Icon(
+            imageVector = Icons.Default.Schedule,
+            contentDescription = "Pick to time",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.clickable { showToTimePicker = true },
+          )
+        }
+      }
+    }
+
+    Text(
+      text = if (occurrenceCount >= BulkEntryGenerator.MAX_BULK_OCCURRENCES) {
+        "Preview: ${BulkEntryGenerator.MAX_BULK_OCCURRENCES} entries (cap reached)"
+      } else {
+        "Preview: $occurrenceCount ${if (occurrenceCount == 1) "entry" else "entries"} (${frequency.label})"
+      },
+      style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+      color = ElectricMint,
+    )
+
+    if (validationError != null && parsedAmount > 0L) {
+      Text(
+        text = validationError,
+        style = MaterialTheme.typography.labelSmall,
+        color = CoralCrimson,
+      )
+    }
+
+    Button(
+      onClick = {
+        val tx = templateTx ?: return@Button
+        if (validationError == null) {
+          onGenerate(fromMillis, toMillis, frequency, tx)
+        }
+      },
+      enabled = templateTx != null && validationError == null && occurrenceCount > 0,
+      modifier = Modifier.fillMaxWidth().testTag("apply_bulk_update_button"),
+    ) {
+      Text("Auto-log $occurrenceCount ${if (occurrenceCount == 1) "entry" else "entries"}")
+    }
+  }
+
+  if (showSubDialog) {
+    AlertDialog(
+      onDismissRequest = { showSubDialog = false },
+      title = { Text("Select sub-category") },
+      text = {
+        Column(
+          modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          snapshot.categories.sortedBy { it.sortOrder }.forEach { c ->
+            snapshot.subCategories.filter { it.categoryId == c.id }.sortedBy { it.sortOrder }.forEach { s ->
+              TextButton(
+                onClick = { selectedSubId = s.id; showSubDialog = false },
+                modifier = Modifier.fillMaxWidth(),
+              ) { Text("${c.icon} ${c.name} › ${s.icon} ${s.name}", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+          }
+        }
+      },
+      confirmButton = { TextButton(onClick = { showSubDialog = false }) { Text("Close") } },
+    )
+  }
+
+  if (showFromAccDialog) {
+    AlertDialog(
+      onDismissRequest = { showFromAccDialog = false },
+      title = { Text("Select account") },
+      text = {
+        Column(
+          modifier = Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          liveAccounts.forEach { a ->
+            TextButton(
+              onClick = { primaryAccId = a.id; showFromAccDialog = false },
+              modifier = Modifier.fillMaxWidth(),
+            ) { Text("${a.icon} ${a.name}") }
+          }
+        }
+      },
+      confirmButton = { TextButton(onClick = { showFromAccDialog = false }) { Text("Close") } },
+    )
+  }
+
+  if (showToAccDialog) {
+    AlertDialog(
+      onDismissRequest = { showToAccDialog = false },
+      title = { Text("Destination account") },
+      text = {
+        Column(
+          modifier = Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          liveAccounts.forEach { a ->
+            TextButton(
+              onClick = { toAccId = a.id; showToAccDialog = false },
+              modifier = Modifier.fillMaxWidth(),
+            ) { Text("${a.icon} ${a.name}") }
+          }
+        }
+      },
+      confirmButton = { TextButton(onClick = { showToAccDialog = false }) { Text("Close") } },
+    )
+  }
+
+  if (showPersonDialog) {
+    AlertDialog(
+      onDismissRequest = { showPersonDialog = false },
+      title = { Text("Person") },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          snapshot.persons.forEach { p ->
+            TextButton(
+              onClick = { personId = p.id; showPersonDialog = false },
+              modifier = Modifier.fillMaxWidth(),
+            ) { Text("${p.icon} ${p.name}") }
+          }
+        }
+      },
+      confirmButton = { TextButton(onClick = { showPersonDialog = false }) { Text("Close") } },
+    )
+  }
+
+  if (showLoanPersonDialog) {
+    AlertDialog(
+      onDismissRequest = { showLoanPersonDialog = false },
+      title = { Text("Loan with") },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          snapshot.persons.forEach { p ->
+            TextButton(
+              onClick = { loanPersonId = p.id; showLoanPersonDialog = false },
+              modifier = Modifier.fillMaxWidth(),
+            ) { Text("${p.icon} ${p.name}") }
+          }
+        }
+      },
+      confirmButton = { TextButton(onClick = { showLoanPersonDialog = false }) { Text("Close") } },
+    )
+  }
+
+  if (showFromDatePicker) {
+    val pickerState = rememberDatePickerState(initialSelectedDateMillis = fromMillis)
+    DatePickerDialog(
+      onDismissRequest = { showFromDatePicker = false },
+      confirmButton = {
+        TextButton(onClick = {
+          pickerState.selectedDateMillis?.let { picked ->
+            val oldTime = Instant.ofEpochMilli(fromMillis).atZone(zone).toLocalTime()
+            val newDate = Instant.ofEpochMilli(picked).atZone(ZoneId.of("UTC")).toLocalDate()
+            fromMillis = LocalDateTime.of(newDate, oldTime).atZone(zone).toInstant().toEpochMilli()
+          }
+          showFromDatePicker = false
+        }) { Text("OK") }
+      },
+      dismissButton = { TextButton(onClick = { showFromDatePicker = false }) { Text("Cancel") } },
+    ) { DatePicker(state = pickerState) }
+  }
+
+  if (showFromTimePicker) {
+    val curTime = Instant.ofEpochMilli(fromMillis).atZone(zone).toLocalTime()
+    val timeState = rememberTimePickerState(initialHour = curTime.hour, initialMinute = curTime.minute)
+    AlertDialog(
+      onDismissRequest = { showFromTimePicker = false },
+      title = { Text("Select From Time") },
+      text = { TimePicker(state = timeState) },
+      confirmButton = {
+        TextButton(onClick = {
+          val date = Instant.ofEpochMilli(fromMillis).atZone(zone).toLocalDate()
+          fromMillis = LocalDateTime.of(date, LocalTime.of(timeState.hour, timeState.minute)).atZone(zone).toInstant().toEpochMilli()
+          showFromTimePicker = false
+        }) { Text("OK") }
+      },
+      dismissButton = { TextButton(onClick = { showFromTimePicker = false }) { Text("Cancel") } },
+    )
+  }
+
+  if (showToDatePicker) {
+    val pickerState = rememberDatePickerState(initialSelectedDateMillis = toMillis)
+    DatePickerDialog(
+      onDismissRequest = { showToDatePicker = false },
+      confirmButton = {
+        TextButton(onClick = {
+          pickerState.selectedDateMillis?.let { picked ->
+            val oldTime = Instant.ofEpochMilli(toMillis).atZone(zone).toLocalTime()
+            val newDate = Instant.ofEpochMilli(picked).atZone(ZoneId.of("UTC")).toLocalDate()
+            toMillis = LocalDateTime.of(newDate, oldTime).atZone(zone).toInstant().toEpochMilli()
+          }
+          showToDatePicker = false
+        }) { Text("OK") }
+      },
+      dismissButton = { TextButton(onClick = { showToDatePicker = false }) { Text("Cancel") } },
+    ) { DatePicker(state = pickerState) }
+  }
+
+  if (showToTimePicker) {
+    val curTime = Instant.ofEpochMilli(toMillis).atZone(zone).toLocalTime()
+    val timeState = rememberTimePickerState(initialHour = curTime.hour, initialMinute = curTime.minute)
+    AlertDialog(
+      onDismissRequest = { showToTimePicker = false },
+      title = { Text("Select To Time") },
+      text = { TimePicker(state = timeState) },
+      confirmButton = {
+        TextButton(onClick = {
+          val date = Instant.ofEpochMilli(toMillis).atZone(zone).toLocalDate()
+          toMillis = LocalDateTime.of(date, LocalTime.of(timeState.hour, timeState.minute)).atZone(zone).toInstant().toEpochMilli()
+          showToTimePicker = false
+        }) { Text("OK") }
+      },
+      dismissButton = { TextButton(onClick = { showToTimePicker = false }) { Text("Cancel") } },
+    )
+  }
+}
+
 @Composable
 private fun AccordionCard(
   title: String,
@@ -1363,16 +2040,13 @@ private fun AccordionCard(
 ) {
   TrackerCard {
     Row(
-      modifier = Modifier.fillMaxWidth().clickable { onToggle() },
-      horizontalArrangement = Arrangement.SpaceBetween,
+      modifier = Modifier
+        .fillMaxWidth()
+        .heightIn(min = 48.dp)
+        .clickable { onToggle() },
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-      Icon(
-        imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-        contentDescription = if (expanded) "Collapse" else "Expand",
-        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
     }
     AnimatedVisibility(visible = expanded) {
       Column(modifier = Modifier.padding(top = 10.dp)) {

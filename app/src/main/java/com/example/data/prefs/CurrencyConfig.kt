@@ -120,4 +120,31 @@ object CurrencyFormatter {
       else -> format(amount, currency, showDecimals = false)
     }
   }
+
+  fun formatPercent(
+    pct: Double,
+    decimals: Int = 0,
+    showPlus: Boolean = false,
+  ): String {
+    if (!pct.isFinite()) return "—"
+    if (pct > 100.0) return ">100%"
+    val prefix = if (showPlus && pct > 0.0) "+" else ""
+    return if (decimals > 0) {
+      val formatted = String.format(Locale.US, "%.${decimals}f", pct)
+      val roundedDouble = formatted.toDoubleOrNull()
+      if (roundedDouble != null && roundedDouble > 100.0) ">100%" else "$prefix$formatted%"
+    } else {
+      val rounded = pct.roundToLong()
+      if (rounded > 100L) ">100%" else "$prefix$rounded%"
+    }
+  }
+
+  fun formatPercent(
+    part: Long,
+    whole: Long,
+    decimals: Int = 0,
+    showPlus: Boolean = false,
+    zeroFallback: String = "0%",
+  ): String = if (whole > 0L) formatPercent((part * 100.0) / whole.toDouble(), decimals, showPlus) else zeroFallback
 }
+

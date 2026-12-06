@@ -125,6 +125,22 @@ data class BreakdownTimePoint(
   val targetPaise: Long,
 )
 
+data class CategoryBudgetActualItem(
+  val category: CategoryEntity,
+  val budgetPaise: Long,
+  val actualPaise: Long,
+  val pctOfBudget: Double,
+  val isOverBudget: Boolean,
+)
+
+data class BudgetVsActualSummary(
+  val items: List<CategoryBudgetActualItem>,
+  val underBudgetCount: Int,
+  val overBudgetCount: Int,
+  val underBudgetPct: Double,
+  val overBudgetPct: Double,
+)
+
 object BudgetEngine {
 
   fun counted(snapshot: VaultSnapshot, tx: TransactionEntity): Long {
@@ -316,6 +332,7 @@ object BudgetEngine {
     draftTx: TransactionEntity?,
     fallbackAmountPaise: Long,
     editingTxId: Long?,
+    settings: VaultSettingsState = VaultSettingsState(),
   ): EntryBudgetLiveMetrics {
     val cleanSnapshot = if (editingTxId != null) {
       snapshot.copy(transactions = snapshot.transactions.filterNot { it.id == editingTxId })
@@ -326,8 +343,14 @@ object BudgetEngine {
     val totalsMap = totals(rows)
     val expSummary = totalsMap[CategoryType.EXPENSE] ?: TypeBudgetSummary(0L, 0L)
     val loanSummary = totalsMap[CategoryType.LOAN] ?: TypeBudgetSummary(0L, 0L)
+    val incomeSummary = totalsMap[CategoryType.INCOME] ?: TypeBudgetSummary(0L, 0L)
 
-    val monthlyBudget = expSummary.budgetPaise + loanSummary.budgetPaise
+    val plannedSubBudget = plannedMonthBudgetPaise(cleanSnapshot, ym)
+    val monthlyBudget = if (plannedSubBudget > 0L) {
+      plannedSubBudget
+    } else {
+      expSummary.budgetPaise + loanSummary.budgetPaise
+    }
     val monthlySpentBefore = expSummary.actualPaise + loanSummary.actualPaise
     val daysInMonth = ym.lengthOfMonth().coerceAtLeast(1)
     val dailyBudget = monthlyBudget / daysInMonth
@@ -353,9 +376,11 @@ object BudgetEngine {
     val txMonthlyPct = if (monthlyBudget > 0L && txCounted > 0L) {
       (txCounted * 100.0) / monthlyBudget
     } else 0.0
+    val projectedSpent = monthlySpentBefore + txCounted
     val projectedMonthlyPct = if (monthlyBudget > 0L) {
-      ((monthlySpentBefore + txCounted) * 100.0) / monthlyBudget
+      (projectedSpent * 100.0) / monthlyBudget
     } else 0.0
+    val monthlyLeft = if (monthlyBudget > 0L) monthlyBudget - projectedSpent else 0L
 
     val txSubPct = if (subPlanned > 0L && txCounted > 0L) {
       (txCounted * 100.0) / subPlanned
@@ -364,12 +389,63 @@ object BudgetEngine {
       ((subSpentBefore + txCounted) * 100.0) / subPlanned
     } else 0.0
 
-    val monthlyOver = (monthlySpentBefore + txCounted) - monthlyBudget
+    val monthlyOver = projectedSpent - monthlyBudget
     val subOver = (subSpentBefore + txCounted) - subPlanned
-    val monthlyAlert = level(CategoryType.EXPENSE, monthlyBudget, monthlySpentBefore + txCounted)
+    val monthlyAlert = level(CategoryType.EXPENSE, monthlyBudget, projectedSpent)
     val subAlert = if (selectedType != null) {
       level(selectedType, subPlanned, subSpentBefore + txCounted)
     } else BudgetAlertLevel.NONE
+
+    // Whatever balance is in HDFC bank accounts is treated as the Emergency Fund.
+    val balances = LedgerEngine.balances(cleanSnapshot)
+    val hdfcFund = cleanSnapshot.accounts
+      .filter { !it.archived && it.name.contains("hdfc", ignoreCase = true) }
+      .sumOf { balances[it.id] ?: 0L }
+      .coerceAtLeast(0L)
+    val needMonths = listOf(0, 1, 2).map { offset ->
+      monthRows(cleanSnapshot, ym.minusMonths(offset.toLong()))
+        .filter { it.category.type == CategoryType.EXPENSE }
+        .flatMap { it.subs }
+        .filter { it.sub.needWant == NeedWantType.NEED }
+        .sumOf { it.actualPaise }
+    }.filter { it > 0L }
+    val avgNeed = if (needMonths.isNotEmpty()) {
+      needMonths.sum() / needMonths.size
+    } else {
+      val plannedNeedSubs = rows.filter { it.category.type == CategoryType.EXPENSE }
+        .flatMap { it.subs }
+        .filter { it.sub.needWant == NeedWantType.NEED }
+        .sumOf { it.budgetPaise }
+      if (plannedNeedSubs > 0L) plannedNeedSubs else monthlyBudget
+    }
+    val hdfcTarget = avgNeed * settings.emergencyMonths.coerceAtLeast(1)
+    val hdfcPct = if (hdfcTarget > 0L) (hdfcFund * 100.0) / hdfcTarget else 0.0
+
+    val me = cleanSnapshot.selfPerson?.id ?: 0L
+    val cardDue = -cleanSnapshot.accounts
+      .filter { !it.archived && it.kind == AccountKind.CREDIT_CARD && it.ownerPersonId == me }
+      .sumOf { (balances[it.id] ?: 0L).coerceAtMost(0L) }
+    val hudBasis = if (monthlyBudget > 0L) monthlyBudget else incomeSummary.actualPaise
+    val cardDuePct = if (hudBasis > 0L) (cardDue * 100.0) / hudBasis else 0.0
+
+    val emiSpentBefore = rows.filter { it.category.type == CategoryType.EXPENSE }
+      .flatMap { r -> r.subs.map { s -> r.category to s } }
+      .filter { (cat, s) -> s.sub.paysLoan || cat.name.equals("EMI", ignoreCase = true) }
+      .sumOf { (_, s) -> s.actualPaise }
+    val txCountsAsEmi = selectedSub != null && selectedCat != null &&
+      selectedCat.type == CategoryType.EXPENSE &&
+      (selectedSub.paysLoan || selectedCat.name.equals("EMI", ignoreCase = true))
+    val emiTotal = emiSpentBefore + if (txCountsAsEmi) txCounted else 0L
+    val emiPct = if (hudBasis > 0L) (emiTotal * 100.0) / hudBasis else 0.0
+
+    val saveBasis = when {
+      incomeSummary.actualPaise > 0L -> incomeSummary.actualPaise
+      monthlyBudget > 0L -> monthlyBudget
+      else -> incomeSummary.budgetPaise
+    }
+    val actualSavedPaise = (saveBasis - projectedSpent).coerceAtLeast(0L)
+    val actualSavedPct = if (saveBasis > 0L) (actualSavedPaise * 100.0) / saveBasis else 0.0
+    val targetSavePct = settings.savingsTargetPct.toDouble()
 
     return EntryBudgetLiveMetrics(
       monthlyBudgetPaise = monthlyBudget,
@@ -388,6 +464,17 @@ object BudgetEngine {
       projectedSubPct = projectedSubPct,
       subAlert = subAlert,
       subOverPaise = subOver.coerceAtLeast(0L),
+      monthlyLeftPaise = monthlyLeft,
+      alreadySpentPct = projectedMonthlyPct,
+      hdfcEmergencyFundPaise = hdfcFund,
+      hdfcEmergencyTargetPaise = hdfcTarget,
+      hdfcEmergencyPct = hdfcPct,
+      cardDuePaise = cardDue,
+      cardDuePct = cardDuePct,
+      emiPaise = emiTotal,
+      emiPct = emiPct,
+      actualSavedPct = actualSavedPct,
+      targetSavePct = targetSavePct,
     )
   }
 
@@ -745,6 +832,48 @@ object BudgetEngine {
       savedByYearPaise = savedByYear,
     )
   }
+
+  fun budgetVsActualSummary(rows: List<CategoryBudgetRow>): BudgetVsActualSummary {
+    val outflowRows = rows.filter {
+      it.category.type == CategoryType.EXPENSE ||
+        it.category.type == CategoryType.INVESTMENT ||
+        it.category.type == CategoryType.LOAN
+    }
+    val items = outflowRows.map { row ->
+      val budget = row.budgetPaise.coerceAtLeast(0L)
+      val actual = row.actualPaise.coerceAtLeast(0L)
+      val pct = when {
+        budget > 0L -> (actual * 100.0) / budget.toDouble()
+        actual > 0L -> 100.0
+        else -> 0.0
+      }
+      val over = actual > budget
+      CategoryBudgetActualItem(
+        category = row.category,
+        budgetPaise = budget,
+        actualPaise = actual,
+        pctOfBudget = pct,
+        isOverBudget = over,
+      )
+    }
+    val activeItems = items.filter { it.budgetPaise > 0L || it.actualPaise > 0L }
+    val overCount = activeItems.count { it.isOverBudget }
+    val underCount = activeItems.count { !it.isOverBudget && it.budgetPaise > 0L }
+    val totalBudget = items.sumOf { it.budgetPaise }
+    val underHeadroom = activeItems
+      .filter { !it.isOverBudget && it.budgetPaise > it.actualPaise }
+      .sumOf { it.budgetPaise - it.actualPaise }
+    val overExcess = activeItems
+      .filter { it.isOverBudget }
+      .sumOf { it.actualPaise - it.budgetPaise }
+    return BudgetVsActualSummary(
+      items = items,
+      underBudgetCount = underCount,
+      overBudgetCount = overCount,
+      underBudgetPct = if (totalBudget > 0L) (underHeadroom * 100.0) / totalBudget else 0.0,
+      overBudgetPct = if (totalBudget > 0L) (overExcess * 100.0) / totalBudget else 0.0,
+    )
+  }
 }
 
 data class WantNeedTypeRow(
@@ -832,6 +961,17 @@ data class EntryBudgetLiveMetrics(
   val projectedSubPct: Double,
   val subAlert: BudgetAlertLevel,
   val subOverPaise: Long,
+  val monthlyLeftPaise: Long = 0L,
+  val alreadySpentPct: Double = 0.0,
+  val hdfcEmergencyFundPaise: Long = 0L,
+  val hdfcEmergencyTargetPaise: Long = 0L,
+  val hdfcEmergencyPct: Double = 0.0,
+  val cardDuePaise: Long = 0L,
+  val cardDuePct: Double = 0.0,
+  val emiPaise: Long = 0L,
+  val emiPct: Double = 0.0,
+  val actualSavedPct: Double = 0.0,
+  val targetSavePct: Double = 20.0,
 )
 
 object PortfolioEngine {
@@ -893,7 +1033,7 @@ object PortfolioEngine {
 object AdviceEngine {
 
   private fun pctText(part: Long, whole: Long): String =
-    if (whole > 0L) "${((part * 100.0) / whole).roundToLong()}%" else "—"
+    CurrencyFormatter.formatPercent(part, whole, zeroFallback = "—")
 
   fun generate(
     snapshot: VaultSnapshot,

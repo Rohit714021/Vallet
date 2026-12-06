@@ -20,7 +20,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     ValuationEntity::class,
     RecurringRuleEntity::class,
   ],
-  version = 5,
+  version = 6,
   exportSchema = false,
 )
 @TypeConverters(VaultConverters::class)
@@ -69,6 +69,13 @@ abstract class ObsidianDatabase : RoomDatabase() {
       }
     }
 
+    val MIGRATION_5_6 = object : Migration(5, 6) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE recurring_rules ADD COLUMN endTimestamp INTEGER")
+        db.execSQL("ALTER TABLE recurring_rules ADD COLUMN isReminderOnly INTEGER NOT NULL DEFAULT 0")
+      }
+    }
+
     @Volatile
     private var INSTANCE: ObsidianDatabase? = null
 
@@ -87,7 +94,7 @@ abstract class ObsidianDatabase : RoomDatabase() {
 
     private fun buildDatabase(appContext: Context): ObsidianDatabase {
       return Room.databaseBuilder(appContext, ObsidianDatabase::class.java, DATABASE_NAME)
-        .addMigrations(MIGRATION_3_4, MIGRATION_4_5)
+        .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
         .fallbackToDestructiveMigration(dropAllTables = true)
         .addCallback(object : Callback() {
           override fun onCreate(db: SupportSQLiteDatabase) {

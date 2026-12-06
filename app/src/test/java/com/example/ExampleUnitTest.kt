@@ -21,6 +21,7 @@ import com.example.domain.AdviceEngine
 import com.example.domain.BudgetAlertLevel
 import com.example.domain.BudgetAlertMonitor
 import com.example.domain.BudgetEngine
+import com.example.domain.BulkEntryGenerator
 import com.example.domain.CalcEvaluationResult
 import com.example.domain.CsvLedgerCodec
 import com.example.domain.DashboardTrendRange
@@ -820,5 +821,197 @@ class ExampleUnitTest {
     assertEquals(60_000_00L, q3Income[1].actualPaise)
     assertEquals(70_000_00L, q3Income[2].actualPaise)
     assertEquals(60_000_00L, q3Income[0].targetPaise)
+  }
+
+  @Test
+  fun `budget vs actual summary computes under over counts headroom excess and zero budget defaults`() {
+    val me = PersonEntity(id = 1L, name = "Me", isSelf = true)
+    val slice = AccountEntity(id = 10L, name = "Slice", kind = AccountKind.BANK, ownerPersonId = 1L)
+
+    val catFood = CategoryEntity(id = 100L, name = "Food", type = CategoryType.EXPENSE, monthlyBudgetPaise = 10_000_00L, sortOrder = 0)
+    val catRent = CategoryEntity(id = 101L, name = "Rent", type = CategoryType.EXPENSE, monthlyBudgetPaise = 10_000_00L, sortOrder = 1)
+    val catUnset = CategoryEntity(id = 102L, name = "Misc", type = CategoryType.EXPENSE, monthlyBudgetPaise = 0L, sortOrder = 2)
+    val catInv = CategoryEntity(id = 103L, name = "Investment", type = CategoryType.INVESTMENT, monthlyBudgetPaise = 5_000_00L, sortOrder = 3)
+    val catSalary = CategoryEntity(id = 104L, name = "Salary", type = CategoryType.INCOME, monthlyBudgetPaise = 50_000_00L, sortOrder = 4)
+
+    val subFood = SubCategoryEntity(id = 1000L, categoryId = 100L, name = "Groceries", monthlyBudgetPaise = 0L)
+    val subRent = SubCategoryEntity(id = 1001L, categoryId = 101L, name = "House", monthlyBudgetPaise = 0L)
+    val subUnset = SubCategoryEntity(id = 1002L, categoryId = 102L, name = "Other", monthlyBudgetPaise = 0L)
+    val subInv = SubCategoryEntity(id = 1003L, categoryId = 103L, name = "SIP", monthlyBudgetPaise = 0L)
+    val subSalary = SubCategoryEntity(id = 1004L, categoryId = 104L, name = "Monthly", monthlyBudgetPaise = 0L)
+
+    val zone = ZoneId.of("UTC")
+    val ts = LocalDateTime.of(2026, 12, 5, 10, 0).atZone(zone).toInstant().toEpochMilli()
+
+    val snapshot = VaultSnapshot(
+      persons = listOf(me),
+      accounts = listOf(slice),
+      categories = listOf(catFood, catRent, catUnset, catInv, catSalary),
+      subCategories = listOf(subFood, subRent, subUnset, subInv, subSalary),
+      transactions = listOf(
+        // Food: actual 6,000 vs budget 10,000 -> under by 4,000 (60%)
+        TransactionEntity(id = 1L, timestamp = ts, amountPaise = 6_000_00L, subCategoryId = 1000L, fromAccountId = 10L, personId = 1L),
+        // Rent: actual 12,500 vs budget 10,000 -> over by 2,500 (125%)
+        TransactionEntity(id = 2L, timestamp = ts, amountPaise = 12_500_00L, subCategoryId = 1001L, fromAccountId = 10L, personId = 1L),
+        // Unset Misc: actual 0, budget defaults to 0
+        // Inv: actual 5,000 vs budget 5,000 -> under/at budget (headroom 0, 100%)
+        TransactionEntity(id = 3L, timestamp = ts, amountPaise = 5_000_00L, subCategoryId = 1003L, fromAccountId = 10L, personId = 1L),
+        // Salary income should be excluded from BudgetVsActual outflow list
+        TransactionEntity(id = 4L, timestamp = ts, amountPaise = 80_000_00L, subCategoryId = 1004L, toAccountId = 10L, personId = 1L),
+      ),
+    )
+
+    val rows = BudgetEngine.monthRows(snapshot, YearMonth.of(2026, 12))
+    val bva = BudgetEngine.budgetVsActualSummary(rows)
+
+    // Outflows include Expense + Investment (+ Loan), not Income
+    assertEquals(4, bva.items.size)
+    assertTrue(bva.items.none { it.category.id == 104L })
+
+    val foodItem = bva.items.first { it.category.id == 100L }
+    assertEquals(60.0, foodItem.pctOfBudget, 0.01)
+    assertEquals(false, foodItem.isOverBudget)
+
+    val rentItem = bva.items.first { it.category.id == 101L }
+    assertEquals(125.0, rentItem.pctOfBudget, 0.01)
+    assertEquals(true, rentItem.isOverBudget)
+
+    val unsetItem = bva.items.first { it.category.id == 102L }
+    assertEquals(0L, unsetItem.budgetPaise)
+    assertEquals(0L, unsetItem.actualPaise)
+    assertEquals(0.0, unsetItem.pctOfBudget, 0.01)
+    assertEquals(false, unsetItem.isOverBudget)
+
+    // Total outflow budget = 25,000; under headroom = 4,000 (16%); over excess = 2,500 (10%)
+    assertEquals(2, bva.underBudgetCount) // Food & Inv
+    assertEquals(1, bva.overBudgetCount) // Rent
+    assertEquals(16.0, bva.underBudgetPct, 0.01)
+    assertEquals(10.0, bva.overBudgetPct, 0.01)
+  }
+
+  @Test
+  fun `currency formatter caps percentages above 100 as greater than 100 percent`() {
+    assertEquals("0%", CurrencyFormatter.formatPercent(0.0))
+    assertEquals("45%", CurrencyFormatter.formatPercent(45.2))
+    assertEquals("100%", CurrencyFormatter.formatPercent(100.0))
+    assertEquals(">100%", CurrencyFormatter.formatPercent(100.1))
+    assertEquals(">100%", CurrencyFormatter.formatPercent(245.8, decimals = 1))
+    assertEquals(">100%", CurrencyFormatter.formatPercent(100.6, decimals = 0))
+    assertEquals(">100%", CurrencyFormatter.formatPercent(part = 15_000_00L, whole = 10_000_00L))
+    assertEquals("50%", CurrencyFormatter.formatPercent(part = 5_000_00L, whole = 10_000_00L))
+    assertEquals("—", CurrencyFormatter.formatPercent(part = 5_000_00L, whole = 0L, zeroFallback = "—"))
+  }
+
+  @Test
+  fun `entry hud computes hdfc emergency fund card due emi and savings targets`() {
+    val zone = ZoneId.of("UTC")
+    val ts = LocalDateTime.of(2026, 12, 10, 12, 0).atZone(zone).toInstant().toEpochMilli()
+    val me = PersonEntity(id = 1L, name = "Me", isSelf = true)
+    val hdfc = AccountEntity(id = 10L, name = "HDFC Bank", kind = AccountKind.BANK, ownerPersonId = 1L, openingBalancePaise = 300_000_00L)
+    val slice = AccountEntity(id = 11L, name = "Slice", kind = AccountKind.BANK, ownerPersonId = 1L, openingBalancePaise = 20_000_00L)
+    val card = AccountEntity(id = 12L, name = "Slice Card", kind = AccountKind.CREDIT_CARD, ownerPersonId = 1L, openingBalancePaise = -10_000_00L)
+
+    val catBudget = CategoryEntity(id = 100L, name = "Self Transfer", type = CategoryType.TRANSFER)
+    val subBudget = SubCategoryEntity(id = 1000L, categoryId = 100L, name = "Budget")
+    val catEmi = CategoryEntity(id = 101L, name = "EMI", type = CategoryType.EXPENSE)
+    val subEmi = SubCategoryEntity(id = 1001L, categoryId = 101L, name = "Interest", needWant = NeedWantType.NEED)
+    val catFood = CategoryEntity(id = 102L, name = "Food", type = CategoryType.EXPENSE)
+    val subFood = SubCategoryEntity(id = 1002L, categoryId = 102L, name = "Groceries", monthlyBudgetPaise = 5_000_00L, needWant = NeedWantType.NEED)
+    val catSal = CategoryEntity(id = 103L, name = "Salary", type = CategoryType.INCOME)
+    val subSal = SubCategoryEntity(id = 1003L, categoryId = 103L, name = "Corporate")
+
+    val snapshot = VaultSnapshot(
+      persons = listOf(me),
+      accounts = listOf(hdfc, slice, card),
+      categories = listOf(catBudget, catEmi, catFood, catSal),
+      subCategories = listOf(subBudget, subEmi, subFood, subSal),
+      transactions = listOf(
+        TransactionEntity(id = 1L, timestamp = ts, amountPaise = 50_000_00L, subCategoryId = 1000L, fromAccountId = 10L, toAccountId = 11L, personId = 1L),
+        TransactionEntity(id = 2L, timestamp = ts, amountPaise = 5_000_00L, subCategoryId = 1001L, fromAccountId = 11L, personId = 1L),
+        TransactionEntity(id = 3L, timestamp = ts, amountPaise = 5_000_00L, subCategoryId = 1002L, fromAccountId = 11L, personId = 1L),
+        TransactionEntity(id = 4L, timestamp = ts, amountPaise = 80_000_00L, subCategoryId = 1003L, toAccountId = 11L, personId = 1L),
+      ),
+    )
+
+    // HDFC balance = 300,000 opening - 50,000 transfer = 250,000
+    // Avg need expense = 10,000 * 6 months = 60,000 target -> 250,000 / 60,000 > 100%
+    // Monthly budget = 50,000, spent = 10,000 -> left = 40,000, alreadySpent = 20%
+    // Card due = 10,000 (20% of 50,000), EMI = 5,000 (10% of 50,000), Saved = 70,000 (>100% of 50,000)
+    val hud = BudgetEngine.computeEntryLiveMetrics(
+      snapshot = snapshot,
+      ym = YearMonth.of(2026, 12),
+      selectedSubId = 1002L,
+      draftTx = null,
+      fallbackAmountPaise = 0L,
+      editingTxId = null,
+      settings = VaultSettingsState(emergencyMonths = 6, savingsTargetPct = 20),
+    )
+    assertEquals(50_000_00L, hud.monthlyBudgetPaise)
+    assertEquals(40_000_00L, hud.monthlyLeftPaise)
+    assertEquals(20.0, hud.alreadySpentPct, 0.01)
+    assertEquals(250_000_00L, hud.hdfcEmergencyFundPaise)
+    assertEquals(">100%", CurrencyFormatter.formatPercent(hud.hdfcEmergencyPct))
+    assertEquals(10_000_00L, hud.cardDuePaise)
+    assertEquals(20.0, hud.cardDuePct, 0.01)
+    assertEquals(5_000_00L, hud.emiPaise)
+    assertEquals(10.0, hud.emiPct, 0.01)
+    assertEquals(5_000_00L, hud.subSpentBeforePaise)
+    assertEquals(5_000_00L, hud.subPlannedPaise)
+  }
+
+  @Test
+  fun `recurring scheduler supports reminder-only mode and auto-deactivates after endTimestamp`() {
+    val zone = ZoneId.of("UTC")
+    fun ms(y: Int, m: Int, d: Int) = LocalDateTime.of(y, m, d, 9, 0).atZone(zone).toInstant().toEpochMilli()
+
+    val reminderRule = RecurringRuleEntity(
+      id = 5L,
+      title = "Pay Electricity",
+      frequency = RecurrenceFrequency.MONTHLY,
+      subCategoryId = 100L,
+      fromAccountId = 10L,
+      personId = 1L,
+      amountPaise = 2_000_00L,
+      nextDueTimestamp = ms(2026, 1, 10),
+      endTimestamp = ms(2026, 3, 15),
+      isReminderOnly = true,
+      isActive = true,
+    )
+    val res = RecurringScheduler.materializeDue(reminderRule, nowMillis = ms(2026, 4, 1), zoneId = zone)
+    assertTrue(res.transactions.isEmpty())
+    assertEquals(3, res.dueTimestamps.size) // Jan 10, Feb 10, Mar 10
+    assertEquals(false, res.updatedRule.isActive)
+    assertEquals(ms(2026, 4, 10), res.updatedRule.nextDueTimestamp)
+  }
+
+  @Test
+  fun `bulk entry generator logs past or future occurrences independently with null recurringRuleId`() {
+    val zone = ZoneId.of("UTC")
+    fun ms(y: Int, m: Int, d: Int, h: Int = 9) = LocalDateTime.of(y, m, d, h, 0).atZone(zone).toInstant().toEpochMilli()
+
+    val template = TransactionEntity(
+      id = 99L,
+      timestamp = 0L,
+      amountPaise = 5_000_00L,
+      subCategoryId = 1002L,
+      fromAccountId = 10L,
+      personId = 1L,
+      note = "SIP Installment",
+      recurringRuleId = 77L,
+    )
+    val txs = BulkEntryGenerator.generateTransactions(
+      fromMillis = ms(2025, 1, 31, 9),
+      toMillis = ms(2025, 5, 1, 9),
+      frequency = RecurrenceFrequency.MONTHLY,
+      template = template,
+      zoneId = zone,
+    )
+    // Jan 31, Feb 28, Mar 31, Apr 30
+    assertEquals(4, txs.size)
+    assertTrue(txs.all { it.id == 0L && it.recurringRuleId == null && it.amountPaise == 5_000_00L })
+    assertEquals(ms(2025, 1, 31, 9), txs[0].timestamp)
+    assertEquals(ms(2025, 2, 28, 9), txs[1].timestamp)
+    assertEquals(ms(2025, 3, 31, 9), txs[2].timestamp)
+    assertEquals(ms(2025, 4, 30, 9), txs[3].timestamp)
   }
 }

@@ -423,7 +423,7 @@ fun BudgetProgressBar(
         color = MaterialTheme.colorScheme.onSurface,
       )
       Text(
-        text = "${com.example.data.prefs.CurrencyFormatter.formatPaise(spentPaise, currency)} / ${com.example.data.prefs.CurrencyFormatter.formatPaise(budgetPaise, currency)} (${String.format(java.util.Locale.US, "%.1f%%", pct)})",
+        text = "${com.example.data.prefs.CurrencyFormatter.formatPaise(spentPaise, currency)} / ${com.example.data.prefs.CurrencyFormatter.formatPaise(budgetPaise, currency)} (${com.example.data.prefs.CurrencyFormatter.formatPercent(pct, decimals = 1)})",
         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
         color = color,
       )

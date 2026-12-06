@@ -73,8 +73,10 @@ object BudgetAlertMonitor {
             } else {
               ""
             }
+            val rawPct = (actual * 100.0) / budget.toDouble()
+            val pctText = CurrencyFormatter.formatPercent(rawPct)
             val msg = "Spent ${CurrencyFormatter.formatPaise(actual, currency)} of " +
-              "${CurrencyFormatter.formatPaise(budget, currency)} ($actualPct%$overPart) in ${row.category.name}."
+              "${CurrencyFormatter.formatPaise(budget, currency)} ($pctText$overPart) in ${row.category.name}."
             alerts.add(
               SubCategoryBudgetAlert(
                 key = key100,
@@ -91,7 +93,8 @@ object BudgetAlertMonitor {
           currentMonthActiveKeys.add(key80)
           if (key80 !in alreadyNotifiedKeys) {
             val left = (budget - actual).coerceAtLeast(0L)
-            val title = "◔ $actualPct% budget used: ${subRow.sub.icon} ${subRow.sub.name}"
+            val pctText = CurrencyFormatter.formatPercent((actual * 100.0) / budget.toDouble())
+            val title = "◔ $pctText budget used: ${subRow.sub.icon} ${subRow.sub.name}"
             val msg = "${CurrencyFormatter.formatPaise(actual, currency)} of " +
               "${CurrencyFormatter.formatPaise(budget, currency)} used in ${row.category.name} " +
               "(${CurrencyFormatter.formatPaise(left, currency)} left)."

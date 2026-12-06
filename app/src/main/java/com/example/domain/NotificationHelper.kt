@@ -57,6 +57,19 @@ class NotificationHelper(private val context: Context) {
     NotificationManagerCompat.from(context).notify(notificationId, notification)
   }
 
+  fun postRecurringReminder(title: String, message: String, notificationId: Int) {
+    if (!hasNotificationPermission()) return
+    val notification = NotificationCompat.Builder(context, CHANNEL_BUDGET_ALERTS)
+      .setSmallIcon(R.mipmap.ic_launcher_round)
+      .setContentTitle(title)
+      .setContentText(message)
+      .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+      .setPriority(NotificationCompat.PRIORITY_HIGH)
+      .setAutoCancel(true)
+      .build()
+    NotificationManagerCompat.from(context).notify(notificationId, notification)
+  }
+
   fun postYearlyBackupReminder() {
     if (!hasNotificationPermission()) return
     val notification = NotificationCompat.Builder(context, CHANNEL_VAULT_REMINDERS)
