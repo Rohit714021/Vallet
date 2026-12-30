@@ -242,13 +242,14 @@ fun PersonEditorDialog(
   var name by remember(existing?.id) { mutableStateOf(existing?.name ?: "") }
   var icon by remember(existing?.id) { mutableStateOf(existing?.icon ?: "👤") }
   var dueText by remember(existing?.id) { mutableStateOf(existing?.let { CurrencyFormatter.paiseToInputString(it.openingDuePaise) } ?: "") }
+  var isLoanEntity by remember(existing?.id) { mutableStateOf(existing?.isLoanEntity ?: false) }
 
   val duePaise = if (dueText.isBlank()) 0L else CurrencyFormatter.parseToPaise(dueText)
   val dueError = dueText.isNotBlank() && duePaise == null
 
   AlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text(if (existing != null) "Edit person" else "New person") },
+    title = { Text(if (existing != null) "Edit entity" else "New entity") },
     text = {
       Column(
         modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -257,7 +258,7 @@ fun PersonEditorDialog(
         OutlinedTextField(
           value = name,
           onValueChange = { name = it },
-          label = { Text("Name (a person or a lender)") },
+          label = { Text("Entity name (person, lender, broker, etc.)") },
           singleLine = true,
           modifier = Modifier.fillMaxWidth(),
         )
@@ -283,9 +284,16 @@ fun PersonEditorDialog(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
             modifier = Modifier.fillMaxWidth(),
           )
+          Row(
+            modifier = Modifier.fillMaxWidth().clickable { isLoanEntity = !isLoanEntity },
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Checkbox(checked = isLoanEntity, onCheckedChange = { isLoanEntity = it })
+            Text("Loan entity (show loan statistics instead of investment table)", style = MaterialTheme.typography.bodySmall)
+          }
           if (existing != null && !canDelete) {
             Text(
-              text = "Delete is disabled while this person is linked to accounts or entries.",
+              text = "Delete is disabled while this entity is linked to accounts or entries.",
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -304,6 +312,7 @@ fun PersonEditorDialog(
                 icon = icon.ifBlank { "👤" },
                 isSelf = existing?.isSelf ?: false,
                 openingDuePaise = if (existing?.isSelf == true) 0L else duePaise,
+                isLoanEntity = if (existing?.isSelf == true) false else isLoanEntity,
               ),
             )
           }
@@ -1065,7 +1074,7 @@ fun CsvImportPreviewDialog(
             add("Accounts: ${preview.newAccountNames.joinToString(", ")}")
           }
           if (preview.newPeopleNames.isNotEmpty()) {
-            add("People: ${preview.newPeopleNames.joinToString(", ")}")
+            add("Entities: ${preview.newPeopleNames.joinToString(", ")}")
           }
           if (preview.newCategorySpecs.isNotEmpty()) {
             add("Categories: ${preview.newCategorySpecs.joinToString(", ") { "${it.first} (${it.second.label})" }}")

@@ -1,12 +1,15 @@
 package com.example.domain
 
+import com.example.data.local.AccountEntity
 import com.example.data.local.AccountKind
 import com.example.data.local.CategoryEntity
 import com.example.data.local.CategoryType
 import com.example.data.local.LoanDirection
 import com.example.data.local.NeedWantType
+import com.example.data.local.PersonEntity
 import com.example.data.local.SubCategoryEntity
 import com.example.data.local.TransactionEntity
+import com.example.data.local.isInvestmentAccount
 import com.example.data.prefs.CurrencyFormatter
 import com.example.data.prefs.VaultCurrency
 import com.example.data.prefs.VaultSettingsState
@@ -73,6 +76,45 @@ data class InvestmentHolding(
   val valuedAtMillis: Long?,
 )
 
+data class InvestmentAccountHolding(
+  val account: AccountEntity,
+  val investedPaise: Long,
+  val withdrawnPaise: Long,
+  val currentBalancePaise: Long,
+  val pnlPaise: Long,
+  val returnPct: Double?,
+  val isProfit: Boolean,
+  val isLoss: Boolean,
+  val holdingsPct: Double = 0.0,
+)
+
+data class EntityInvestmentSummary(
+  val entity: PersonEntity,
+  val putInPaise: Long,
+  val gotBackPaise: Long,
+  val netBalancePaise: Long,
+  val profitPaise: Long,
+  val returnPct: Double?,
+  val holdingsPct: Double,
+  val accounts: List<InvestmentAccountHolding>,
+)
+
+data class EntityLoanSummary(
+  val entity: PersonEntity,
+  val principalLentPaise: Long,
+  val principalBorrowedPaise: Long,
+  val recoveredFromEntityPaise: Long,
+  val repaidToEntityPaise: Long,
+  val netOutstandingPaise: Long,
+  val interestOrExtraPaise: Long,
+  val repaymentProgressPct: Double,
+  val isSettled: Boolean,
+  val transactionCount: Int,
+  val lastActivityMillis: Long?,
+  val loanAccounts: List<AccountEntity>,
+  val loanAccountBalancePaise: Long,
+)
+
 data class NetWorthSummary(
   val cashPaise: Long,
   val investmentsPaise: Long,
@@ -84,6 +126,9 @@ data class NetWorthSummary(
   val netWorthPaise: Long,
   val holdings: List<InvestmentHolding>,
   val dues: List<DebtDelta>,
+  val accountHoldings: List<InvestmentAccountHolding> = emptyList(),
+  val consoleInvestmentsPaise: Long = 0L,
+  val consoleLoanDebtPaise: Long = 0L,
 )
 
 enum class AdviceLevel { BAD, WARN, GOOD, INFO }
@@ -145,7 +190,7 @@ object BudgetEngine {
 
   fun counted(snapshot: VaultSnapshot, tx: TransactionEntity): Long {
     val effect = LedgerEngine.effect(snapshot, tx)
-    if (effect.type == CategoryType.INVESTMENT && tx.fromAccountId == null) return 0L
+    if (effect.type == CategoryType.INVESTMENT && LedgerEngine.isInvestmentWithdrawal(snapshot, tx)) return 0L
     if (effect.type == CategoryType.LOAN && tx.loanDirection != LoanDirection.GIVE) return 0L
     return effect.mySharePaise
   }
@@ -244,6 +289,7 @@ object BudgetEngine {
       CategoryType.EXPENSE,
       CategoryType.INVESTMENT,
       CategoryType.LOAN,
+      CategoryType.INSURANCE,
     ).associateWith { type ->
       val matching = rows.filter { it.category.type == type }
       TypeBudgetSummary(
@@ -254,7 +300,7 @@ object BudgetEngine {
   }
 
   fun level(type: CategoryType, budgetPaise: Long, actualPaise: Long): BudgetAlertLevel {
-    if ((type != CategoryType.EXPENSE && type != CategoryType.LOAN) || budgetPaise <= 0L) {
+    if ((type != CategoryType.EXPENSE && type != CategoryType.LOAN && type != CategoryType.INSURANCE) || budgetPaise <= 0L) {
       return BudgetAlertLevel.NONE
     }
     return when {
@@ -285,7 +331,7 @@ object BudgetEngine {
     var total = 0L
     for (tx in snapshot.transactions) {
       val type = LedgerEngine.typeOf(snapshot, tx.subCategoryId) ?: continue
-      if (type != CategoryType.EXPENSE && type != CategoryType.INVESTMENT && type != CategoryType.LOAN) continue
+      if (type != CategoryType.EXPENSE && type != CategoryType.INVESTMENT && type != CategoryType.LOAN && type != CategoryType.INSURANCE) continue
       val v = counted(snapshot, tx)
       val catId = snapshot.subCategoryMap[tx.subCategoryId]?.categoryId ?: continue
       sums[catId] = (sums[catId] ?: 0L) + v
@@ -343,15 +389,16 @@ object BudgetEngine {
     val totalsMap = totals(rows)
     val expSummary = totalsMap[CategoryType.EXPENSE] ?: TypeBudgetSummary(0L, 0L)
     val loanSummary = totalsMap[CategoryType.LOAN] ?: TypeBudgetSummary(0L, 0L)
+    val insSummary = totalsMap[CategoryType.INSURANCE] ?: TypeBudgetSummary(0L, 0L)
     val incomeSummary = totalsMap[CategoryType.INCOME] ?: TypeBudgetSummary(0L, 0L)
 
     val plannedSubBudget = plannedMonthBudgetPaise(cleanSnapshot, ym)
     val monthlyBudget = if (plannedSubBudget > 0L) {
       plannedSubBudget
     } else {
-      expSummary.budgetPaise + loanSummary.budgetPaise
+      expSummary.budgetPaise + loanSummary.budgetPaise + insSummary.budgetPaise
     }
-    val monthlySpentBefore = expSummary.actualPaise + loanSummary.actualPaise
+    val monthlySpentBefore = expSummary.actualPaise + loanSummary.actualPaise + insSummary.actualPaise
     val daysInMonth = ym.lengthOfMonth().coerceAtLeast(1)
     val dailyBudget = monthlyBudget / daysInMonth
 
@@ -360,7 +407,7 @@ object BudgetEngine {
     val selectedType = selectedCat?.type
 
     val txCounted = when {
-      draftTx != null && (selectedType == CategoryType.EXPENSE || selectedType == CategoryType.LOAN) ->
+      draftTx != null && (selectedType == CategoryType.EXPENSE || selectedType == CategoryType.LOAN || selectedType == CategoryType.INSURANCE) ->
         runCatching { counted(snapshot, draftTx) }.getOrDefault(fallbackAmountPaise.coerceAtLeast(0L))
       selectedSub == null -> fallbackAmountPaise.coerceAtLeast(0L)
       else -> 0L
@@ -659,15 +706,17 @@ object BudgetEngine {
     val expenseActual = totalsMap[CategoryType.EXPENSE]?.actualPaise ?: 0L
     val investActual = totalsMap[CategoryType.INVESTMENT]?.actualPaise ?: 0L
     val loanActual = totalsMap[CategoryType.LOAN]?.actualPaise ?: 0L
+    val insuranceActual = totalsMap[CategoryType.INSURANCE]?.actualPaise ?: 0L
 
     val expectedIncomeTotal = totalsMap[CategoryType.INCOME]?.budgetPaise ?: 0L
     val allocatedOutflowTotal = (totalsMap[CategoryType.EXPENSE]?.budgetPaise ?: 0L) +
       (totalsMap[CategoryType.INVESTMENT]?.budgetPaise ?: 0L) +
-      (totalsMap[CategoryType.LOAN]?.budgetPaise ?: 0L)
+      (totalsMap[CategoryType.LOAN]?.budgetPaise ?: 0L) +
+      (totalsMap[CategoryType.INSURANCE]?.budgetPaise ?: 0L)
 
     val savingsBasis = if (plannedBudget > 0L) plannedBudget else expectedIncomeTotal
     val plannedToSave = ((savingsBasis * settings.savingsTargetPct) / 100.0).roundToLong()
-    val actualSaved = incomeActual - expenseActual
+    val actualSaved = incomeActual - expenseActual - insuranceActual
 
     val wantNeedTypes = listOf(
       CategoryType.EXPENSE,
@@ -692,6 +741,7 @@ object BudgetEngine {
           CategoryType.INCOME -> "Income"
           CategoryType.INVESTMENT -> "Invest"
           CategoryType.LOAN -> "Loan"
+          CategoryType.INSURANCE -> "Insurance"
           CategoryType.TRANSFER -> "Self"
         },
         needPaise = needSum,
@@ -747,6 +797,22 @@ object BudgetEngine {
       incomeTable = incomeTable,
       expenseTable = expenseTable,
     )
+  }
+
+  /**
+   * Dashboard shows the previous month's actual income as the current month's Income KPI
+   * and Income Breakdown reference.
+   */
+  fun previousMonthReport(
+    snapshot: VaultSnapshot,
+    activeMonth: YearMonth,
+    settings: VaultSettingsState,
+    zone: ZoneId = ZoneId.systemDefault(),
+  ): DashboardRangeReport {
+    val prevMonth = activeMonth.minusMonths(1)
+    val startMs = prevMonth.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+    val endMs = prevMonth.atEndOfMonth().atTime(23, 59, 59, 999_000_000).atZone(zone).toInstant().toEpochMilli()
+    return rangeReport(snapshot, startMs, endMs, settings, zone)
   }
 
   fun monthlyCategoryMatrix(
@@ -837,7 +903,8 @@ object BudgetEngine {
     val outflowRows = rows.filter {
       it.category.type == CategoryType.EXPENSE ||
         it.category.type == CategoryType.INVESTMENT ||
-        it.category.type == CategoryType.LOAN
+        it.category.type == CategoryType.LOAN ||
+        it.category.type == CategoryType.INSURANCE
     }
     val items = outflowRows.map { row ->
       val budget = row.budgetPaise.coerceAtLeast(0L)
@@ -982,8 +1049,17 @@ object PortfolioEngine {
       snapshot.categoryMap[it.categoryId]?.type == CategoryType.INVESTMENT
     }
     return invSubs.mapNotNull { sub ->
-      val flows = txns.filter { it.subCategoryId == sub.id }.map { tx ->
-        tx.timestamp to if (tx.fromAccountId != null) tx.amountPaise else -tx.amountPaise
+      // Transactions routed to/from a dedicated investment/demat/crypto account or linked to a
+      // Console Investment Asset are tracked separately so netWorth() never double-counts them.
+      val flows = txns.filter { tx ->
+        if (tx.subCategoryId != sub.id) return@filter false
+        if (tx.linkedAssetId != null) return@filter false
+        val fromInv = tx.fromAccountId?.let { snapshot.accountMap[it]?.kind?.isInvestmentAccount() } == true
+        val toInv = tx.toAccountId?.let { snapshot.accountMap[it]?.kind?.isInvestmentAccount() } == true
+        !fromInv && !toInv
+      }.map { tx ->
+        val sign = if (LedgerEngine.isInvestmentWithdrawal(snapshot, tx)) -1L else 1L
+        tx.timestamp to (sign * tx.amountPaise)
       }
       val invested = sub.openingInvestedPaise + flows.sumOf { it.second }
       val latestVal = snapshot.valuations
@@ -1000,20 +1076,357 @@ object PortfolioEngine {
     }
   }
 
+  fun computeInvestmentReturn(
+    investedPaise: Long,
+    withdrawnPaise: Long,
+  ): Triple<Long, Double?, Pair<Boolean, Boolean>> {
+    if (withdrawnPaise <= 0L || investedPaise <= 0L) {
+      return Triple(0L, null, false to false)
+    }
+    val pnl = withdrawnPaise - investedPaise
+    val pct = (pnl * 100.0) / investedPaise.toDouble()
+    return Triple(pnl, pct, (pnl > 0L) to (pnl < 0L))
+  }
+
+  fun investmentAccountHoldings(
+    snapshot: VaultSnapshot,
+    asOfMillis: Long? = null,
+  ): List<InvestmentAccountHolding> {
+    val me = snapshot.selfPerson?.id ?: 0L
+    val txns = LedgerEngine.upTo(snapshot, asOfMillis)
+    val balances = LedgerEngine.balances(snapshot, asOfMillis)
+
+    // Accounts explicitly marked Investment/Demat/Crypto, plus any account owned by self that
+    // directly participates in an Investment transaction.
+    val invAccountIds = linkedSetOf<Long>()
+    snapshot.accounts.filter { it.ownerPersonId == me && it.kind.isInvestmentAccount() }.forEach {
+      invAccountIds.add(it.id)
+    }
+    txns.forEach { tx ->
+      if (LedgerEngine.typeOf(snapshot, tx.subCategoryId) == CategoryType.INVESTMENT) {
+        val withdrawal = LedgerEngine.isInvestmentWithdrawal(snapshot, tx)
+        if (!withdrawal && tx.toAccountId != null) {
+          snapshot.accountMap[tx.toAccountId]?.takeIf { it.ownerPersonId == me }?.let { invAccountIds.add(it.id) }
+        }
+        if (withdrawal && tx.fromAccountId != null) {
+          snapshot.accountMap[tx.fromAccountId]?.takeIf { it.ownerPersonId == me }?.let { invAccountIds.add(it.id) }
+        }
+      }
+    }
+
+    val rawHoldings = invAccountIds.mapNotNull { accId ->
+      val acc = snapshot.accountMap[accId] ?: return@mapNotNull null
+      var invested = acc.openingBalancePaise.coerceAtLeast(0L)
+      var withdrawn = 0L
+
+      txns.forEach { tx ->
+        val type = LedgerEngine.typeOf(snapshot, tx.subCategoryId)
+        val fromKind = tx.fromAccountId?.let { snapshot.accountMap[it]?.kind }
+        val toKind = tx.toAccountId?.let { snapshot.accountMap[it]?.kind }
+        when (type) {
+          CategoryType.INVESTMENT -> {
+            val isWithdrawal = LedgerEngine.isInvestmentWithdrawal(snapshot, tx)
+            if (!isWithdrawal && tx.toAccountId == acc.id) {
+              invested += tx.amountPaise
+            } else if (isWithdrawal && tx.fromAccountId == acc.id) {
+              withdrawn += tx.amountPaise
+            }
+          }
+          CategoryType.TRANSFER -> {
+            if (acc.kind.isInvestmentAccount()) {
+              if (tx.toAccountId == acc.id && fromKind?.isInvestmentAccount() != true) {
+                invested += tx.amountPaise
+              } else if (tx.fromAccountId == acc.id && toKind?.isInvestmentAccount() != true) {
+                withdrawn += tx.amountPaise
+              }
+            }
+          }
+          else -> Unit
+        }
+      }
+
+      if (acc.archived && invested == 0L && withdrawn == 0L) return@mapNotNull null
+      if (!acc.kind.isInvestmentAccount() && invested == 0L && withdrawn == 0L) return@mapNotNull null
+
+      val rawBalance = balances[acc.id] ?: 0L
+      val remainingBalance = rawBalance.coerceAtLeast(0L)
+      val (pnl, pct, flags) = computeInvestmentReturn(invested, withdrawn)
+      InvestmentAccountHolding(
+        account = acc,
+        investedPaise = invested,
+        withdrawnPaise = withdrawn,
+        currentBalancePaise = remainingBalance,
+        pnlPaise = pnl,
+        returnPct = pct,
+        isProfit = flags.first,
+        isLoss = flags.second,
+      )
+    }
+
+    val totalHoldingWeight = rawHoldings.sumOf { h ->
+      if (h.currentBalancePaise > 0L) h.currentBalancePaise else (h.investedPaise - h.withdrawnPaise).coerceAtLeast(0L)
+    }
+    return rawHoldings.map { h ->
+      val weight = if (h.currentBalancePaise > 0L) h.currentBalancePaise else (h.investedPaise - h.withdrawnPaise).coerceAtLeast(0L)
+      val pct = if (totalHoldingWeight > 0L) (weight * 100.0) / totalHoldingWeight.toDouble() else 0.0
+      h.copy(holdingsPct = pct)
+    }
+  }
+
+  fun isLoanEntity(snapshot: VaultSnapshot, entity: PersonEntity, asOfMillis: Long? = null): Boolean {
+    if (entity.isSelf) return false
+    if (entity.isLoanEntity) return true
+    if (snapshot.accounts.any { it.ownerPersonId == entity.id && it.kind == AccountKind.LOAN }) return true
+    val txns = LedgerEngine.upTo(snapshot, asOfMillis)
+    return txns.any { tx ->
+      val type = LedgerEngine.typeOf(snapshot, tx.subCategoryId)
+      tx.loanPersonId == entity.id || (type == CategoryType.LOAN && tx.personId == entity.id)
+    }
+  }
+
+  fun entityInvestmentSummaries(
+    snapshot: VaultSnapshot,
+    asOfMillis: Long? = null,
+  ): List<EntityInvestmentSummary> {
+    val txns = LedgerEngine.upTo(snapshot, asOfMillis)
+    val balances = LedgerEngine.balances(snapshot, asOfMillis)
+    val nonLoanEntities = snapshot.persons.filter { !it.isSelf && !isLoanEntity(snapshot, it, asOfMillis) }
+
+    val draftSummaries = nonLoanEntities.map { entity ->
+      val ownedAccounts = snapshot.accounts.filter { it.ownerPersonId == entity.id && !it.archived }
+      val ownedIds = ownedAccounts.map { it.id }.toSet()
+
+      val accRows = ownedAccounts.map { acc ->
+        var putIn = acc.openingBalancePaise.coerceAtLeast(0L)
+        var gotBack = 0L
+        txns.forEach { tx ->
+          val type = LedgerEngine.typeOf(snapshot, tx.subCategoryId)
+          if (tx.toAccountId == acc.id) {
+            putIn += tx.amountPaise
+          }
+          if (tx.fromAccountId == acc.id) {
+            gotBack += tx.amountPaise
+          }
+          if (tx.fromAccountId == null && tx.toAccountId == null && tx.personId == entity.id && type == CategoryType.INCOME) {
+            gotBack += tx.amountPaise
+          }
+        }
+        val bal = (balances[acc.id] ?: 0L).coerceAtLeast(0L)
+        val (pnl, pct, flags) = computeInvestmentReturn(putIn, gotBack)
+        InvestmentAccountHolding(
+          account = acc,
+          investedPaise = putIn,
+          withdrawnPaise = gotBack,
+          currentBalancePaise = bal,
+          pnlPaise = pnl,
+          returnPct = pct,
+          isProfit = flags.first,
+          isLoss = flags.second,
+        )
+      }
+
+      var putInTotal = accRows.sumOf { it.investedPaise }
+      var gotBackTotal = accRows.sumOf { it.withdrawnPaise }
+      txns.forEach { tx ->
+        val touchesOwned = (tx.fromAccountId != null && tx.fromAccountId in ownedIds) ||
+          (tx.toAccountId != null && tx.toAccountId in ownedIds)
+        if (!touchesOwned && tx.personId == entity.id) {
+          when (LedgerEngine.typeOf(snapshot, tx.subCategoryId)) {
+            CategoryType.INCOME -> gotBackTotal += tx.amountPaise
+            CategoryType.INVESTMENT -> {
+              if (LedgerEngine.isInvestmentWithdrawal(snapshot, tx)) gotBackTotal += tx.amountPaise
+              else putInTotal += tx.amountPaise
+            }
+            CategoryType.EXPENSE -> putInTotal += tx.amountPaise
+            else -> Unit
+          }
+        }
+      }
+
+      val netBal = accRows.sumOf { it.currentBalancePaise }
+      val profit = (gotBackTotal - putInTotal).coerceAtLeast(0L)
+      val returnPct = if (putInTotal > 0L && gotBackTotal > 0L) {
+        ((gotBackTotal - putInTotal) * 100.0) / putInTotal.toDouble()
+      } else null
+
+      EntityInvestmentSummary(
+        entity = entity,
+        putInPaise = putInTotal,
+        gotBackPaise = gotBackTotal,
+        netBalancePaise = netBal,
+        profitPaise = profit,
+        returnPct = returnPct,
+        holdingsPct = 0.0,
+        accounts = accRows,
+      )
+    }
+
+    val totalPortfolioBasis = draftSummaries.sumOf { s ->
+      if (s.netBalancePaise > 0L) s.netBalancePaise else (s.putInPaise - s.gotBackPaise).coerceAtLeast(0L)
+    }.let { entityBasis ->
+      val selfAccBasis = investmentAccountHoldings(snapshot, asOfMillis).sumOf { h ->
+        if (h.currentBalancePaise > 0L) h.currentBalancePaise else (h.investedPaise - h.withdrawnPaise).coerceAtLeast(0L)
+      }
+      entityBasis + selfAccBasis
+    }
+
+    return draftSummaries.map { s ->
+      val entityWeight = if (s.netBalancePaise > 0L) s.netBalancePaise else (s.putInPaise - s.gotBackPaise).coerceAtLeast(0L)
+      val entityPct = if (totalPortfolioBasis > 0L) (entityWeight * 100.0) / totalPortfolioBasis.toDouble() else 0.0
+      val updatedAccounts = s.accounts.map { a ->
+        val w = if (a.currentBalancePaise > 0L) a.currentBalancePaise else (a.investedPaise - a.withdrawnPaise).coerceAtLeast(0L)
+        val pct = if (totalPortfolioBasis > 0L) (w * 100.0) / totalPortfolioBasis.toDouble() else 0.0
+        a.copy(holdingsPct = pct)
+      }
+      s.copy(holdingsPct = entityPct, accounts = updatedAccounts)
+    }
+  }
+
+  fun entityLoanSummaries(
+    snapshot: VaultSnapshot,
+    asOfMillis: Long? = null,
+  ): List<EntityLoanSummary> {
+    val me = snapshot.selfPerson?.id ?: 0L
+    val txns = LedgerEngine.upTo(snapshot, asOfMillis)
+    val balances = LedgerEngine.balances(snapshot, asOfMillis)
+    val dues = LedgerEngine.dues(snapshot, asOfMillis)
+    val loanEntities = snapshot.persons.filter { !it.isSelf && isLoanEntity(snapshot, it, asOfMillis) }
+
+    return loanEntities.map { entity ->
+      var lent = entity.openingDuePaise.coerceAtLeast(0L)
+      var borrowed = (-entity.openingDuePaise).coerceAtLeast(0L)
+      var recovered = 0L
+      var repaid = 0L
+      var count = 0
+      var lastTs: Long? = null
+
+      val dueEntry = dues.firstOrNull {
+        (it.debtorId == entity.id && it.creditorId == me) ||
+          (it.creditorId == entity.id && it.debtorId == me)
+      }
+      val netOutstanding = when {
+        dueEntry == null -> 0L
+        dueEntry.debtorId == entity.id -> dueEntry.amountPaise
+        else -> -dueEntry.amountPaise
+      }
+
+      txns.forEach { tx ->
+        val effect = LedgerEngine.effect(snapshot, tx)
+        val touchesLoanEntity = tx.loanPersonId == entity.id ||
+          effect.debts.any { it.debtorId == entity.id || it.creditorId == entity.id }
+        if (!touchesLoanEntity) return@forEach
+        count++
+        lastTs = if (lastTs == null) tx.timestamp else maxOf(lastTs!!, tx.timestamp)
+
+        effect.debts.forEach { d ->
+          if (d.debtorId == entity.id && d.creditorId == me) {
+            if (netOutstanding < 0L) repaid += d.amountPaise else lent += d.amountPaise
+          } else if (d.creditorId == entity.id && d.debtorId == me) {
+            if (netOutstanding > 0L) recovered += d.amountPaise else borrowed += d.amountPaise
+          }
+        }
+      }
+
+      // Compute balanced loan view directly from I gave vs I got totals when net direction flips/settles
+      var totalGaveToEntity = entity.openingDuePaise.coerceAtLeast(0L)
+      var totalGotFromEntity = (-entity.openingDuePaise).coerceAtLeast(0L)
+      txns.forEach { tx ->
+        val effect = LedgerEngine.effect(snapshot, tx)
+        effect.debts.forEach { d ->
+          if (d.debtorId == entity.id && d.creditorId == me) totalGaveToEntity += d.amountPaise
+          else if (d.creditorId == entity.id && d.debtorId == me) totalGotFromEntity += d.amountPaise
+        }
+      }
+
+      val principalLent = totalGaveToEntity
+      val principalBorrowed = totalGotFromEntity
+      val isLenderMode = netOutstanding >= 0L && principalLent >= principalBorrowed
+      val basis = if (isLenderMode) principalLent else principalBorrowed
+      val settledAmt = if (isLenderMode) totalGotFromEntity else totalGaveToEntity
+      val progress = when {
+        basis > 0L -> ((settledAmt * 100.0) / basis.toDouble()).coerceIn(0.0, 100.0)
+        count > 0 && netOutstanding == 0L -> 100.0
+        else -> 0.0
+      }
+      val extraInterest = if (basis > 0L && settledAmt > basis) settledAmt - basis else 0L
+
+      val loanAccounts = snapshot.accounts.filter {
+        !it.archived && it.ownerPersonId == entity.id && it.kind == AccountKind.LOAN
+      }
+      val loanAccBalance = loanAccounts.sumOf { balances[it.id] ?: 0L }
+
+      EntityLoanSummary(
+        entity = entity,
+        principalLentPaise = principalLent,
+        principalBorrowedPaise = principalBorrowed,
+        recoveredFromEntityPaise = totalGotFromEntity,
+        repaidToEntityPaise = totalGaveToEntity,
+        netOutstandingPaise = netOutstanding,
+        interestOrExtraPaise = extraInterest,
+        repaymentProgressPct = progress,
+        isSettled = netOutstanding == 0L && (count > 0 || loanAccounts.isNotEmpty()),
+        transactionCount = count,
+        lastActivityMillis = lastTs,
+        loanAccounts = loanAccounts,
+        loanAccountBalancePaise = loanAccBalance,
+      )
+    }
+  }
+
   fun netWorth(snapshot: VaultSnapshot, asOfMillis: Long? = null): NetWorthSummary {
     val me = snapshot.selfPerson?.id ?: 0L
     val balances = LedgerEngine.balances(snapshot, asOfMillis)
     val myAccounts = snapshot.accounts.filter { it.ownerPersonId == me }
-    val cash = myAccounts.sumOf { acc -> (balances[acc.id] ?: 0L).coerceAtLeast(0L) }
-    val cardAndOverdraft = -myAccounts.sumOf { acc -> (balances[acc.id] ?: 0L).coerceAtMost(0L) }
+    val cashAccounts = myAccounts.filter { !it.kind.isInvestmentAccount() }
+    val invAccounts = myAccounts.filter { it.kind.isInvestmentAccount() }
+
+    val cash = cashAccounts.sumOf { acc -> (balances[acc.id] ?: 0L).coerceAtLeast(0L) }
+    val cardAndOverdraft = -cashAccounts.sumOf { acc -> (balances[acc.id] ?: 0L).coerceAtMost(0L) }
 
     val holdings = holdings(snapshot, asOfMillis)
-    val investments = holdings.sumOf { it.currentValuePaise }
+    val accountHoldings = investmentAccountHoldings(snapshot, asOfMillis)
+    val invAccountBalanceSum = invAccounts.sumOf { acc -> (balances[acc.id] ?: 0L).coerceAtLeast(0L) }
+
+    val txnsUpTo = LedgerEngine.upTo(snapshot, asOfMillis)
+    val consoleInv = if (asOfMillis == null) {
+      snapshot.investmentAssets.filter { it.isActive }.sumOf { it.currentValuePaise.coerceAtLeast(0L) }
+    } else {
+      snapshot.investmentAssets.filter { it.isActive && it.setupDate <= asOfMillis }.sumOf { asset ->
+        var value = asset.initialPrincipalPaise.coerceAtLeast(0L)
+        txnsUpTo.filter { it.linkedAssetId == asset.id }.forEach { tx ->
+          value = ConsoleEngine.applyAssetDelta(
+            asset.copy(currentValuePaise = value),
+            tx.transactionNature,
+            tx.amountPaise,
+          ).currentValuePaise
+        }
+        value.coerceAtLeast(0L)
+      }
+    }
+
+    val consoleLoanDebt = if (asOfMillis == null) {
+      snapshot.loanAccounts.filter { !it.isClosed }.sumOf { it.currentOutstandingPaise.coerceAtLeast(0L) }
+    } else {
+      snapshot.loanAccounts.filter { it.startDate <= asOfMillis }.sumOf { loan ->
+        var cur = loan.totalSanctionedPaise.coerceAtLeast(0L)
+        txnsUpTo.filter { it.linkedLoanId == loan.id }.forEach { tx ->
+          cur = ConsoleEngine.applyLoanDelta(
+            loan.copy(currentOutstandingPaise = cur, isClosed = false),
+            tx.transactionNature,
+            tx.amountPaise,
+          ).currentOutstandingPaise
+        }
+        cur.coerceAtLeast(0L)
+      }
+    }
+
+    val investments = holdings.sumOf { it.currentValuePaise } + invAccountBalanceSum + consoleInv
+
     val dues = LedgerEngine.dues(snapshot, asOfMillis)
     val receivable = dues.filter { it.creditorId == me }.sumOf { it.amountPaise }
     val payable = dues.filter { it.debtorId == me }.sumOf { it.amountPaise }
     val assets = cash + investments + receivable
-    val liabilities = cardAndOverdraft + payable
+    val liabilities = cardAndOverdraft + payable + consoleLoanDebt
 
     return NetWorthSummary(
       cashPaise = cash,
@@ -1026,6 +1439,9 @@ object PortfolioEngine {
       netWorthPaise = assets - liabilities,
       holdings = holdings,
       dues = dues,
+      accountHoldings = accountHoldings,
+      consoleInvestmentsPaise = consoleInv,
+      consoleLoanDebtPaise = consoleLoanDebt,
     )
   }
 }

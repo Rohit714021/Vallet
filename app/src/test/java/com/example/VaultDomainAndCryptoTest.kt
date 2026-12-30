@@ -145,7 +145,7 @@ class VaultDomainAndCryptoTest {
   }
 
   @Test
-  fun `room seeded database creates Me default banks and 6 sub-categories per category`() = runTest {
+  fun `room seeded database creates Me zero default accounts and 5 single-sub default categories`() = runTest {
     val db = ObsidianDatabase.getInstance(context)
     val persons = db.personDao().observeAll().first()
     val accounts = db.accountDao().observeAll().first()
@@ -153,7 +153,12 @@ class VaultDomainAndCryptoTest {
     val subs = db.subCategoryDao().observeAll().first()
 
     assertTrue(persons.any { it.isSelf && it.name == "Me" })
-    assertEquals(3, accounts.size)
+    assertTrue(accounts.isEmpty())
+    assertEquals(5, categories.size)
+    assertEquals(
+      listOf("Transaction", "Expense", "Salary", "Investment", "Loans"),
+      categories.sortedBy { it.sortOrder }.map { it.name },
+    )
     assertTrue(categories.any { it.type == CategoryType.INCOME })
     assertTrue(categories.any { it.type == CategoryType.EXPENSE })
     assertTrue(categories.any { it.type == CategoryType.INVESTMENT })
@@ -162,8 +167,13 @@ class VaultDomainAndCryptoTest {
 
     for (cat in categories) {
       val children = subs.filter { it.categoryId == cat.id }
-      assertEquals("Expected 6 sub-categories for ${cat.name}", 6, children.size)
+      assertEquals("Expected 1 sub-category for ${cat.name}", 1, children.size)
+      assertEquals(NeedWantType.NEED, children.first().needWant)
     }
+    assertEquals(
+      setOf("Budget", "Food", "Corporate", "Mutual Funds", "Salary Loan"),
+      subs.map { it.name }.toSet(),
+    )
 
     val backupFile = File(context.cacheDir, "test_backup.enc")
     val backupUri = Uri.fromFile(backupFile)

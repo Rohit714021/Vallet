@@ -12,13 +12,16 @@ import androidx.activity.enableEdgeToEdge
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
@@ -125,40 +128,49 @@ class MainActivity : FragmentActivity() {
     val factory = TrackerViewModelFactory(app)
 
     setContent {
-      val settingsState by app.preferences.settingsFlow.collectAsStateWithLifecycle(
-        initialValue = com.example.data.prefs.VaultSettingsState(),
+      val settingsStateOrNull by app.preferences.settingsFlow.collectAsStateWithLifecycle(
+        initialValue = null,
       )
+      val settingsState = settingsStateOrNull
 
-      ObsidianVaultTheme(darkTheme = settingsState.darkTheme) {
-        var isUnlocked by rememberSaveable { mutableStateOf(false) }
-        var lockInitialized by remember { mutableStateOf(false) }
-
-        LaunchedEffect(settingsState.appLockEnabled) {
-          if (!lockInitialized) {
-            isUnlocked = !settingsState.appLockEnabled
-            lockInitialized = true
-            if (settingsState.appLockEnabled) {
-              launchBiometricPrompt { isUnlocked = true }
-            }
-          } else if (!settingsState.appLockEnabled) {
-            isUnlocked = true
-          }
-        }
-
-        if (settingsState.appLockEnabled && !isUnlocked) {
-          LockGateScreen(
-            hasPinConfigured = settingsState.hasPinConfigured,
-            onTriggerBiometric = { launchBiometricPrompt { isUnlocked = true } },
-            onVerifyPin = { pin -> app.preferences.verifyPinFlow(pin).first() },
-            onUnlocked = { isUnlocked = true },
+      ObsidianVaultTheme(darkTheme = settingsState?.darkTheme ?: true) {
+        if (settingsState == null) {
+          Box(
+            modifier = Modifier
+              .fillMaxSize()
+              .background(MaterialTheme.colorScheme.background),
           )
         } else {
-          TrackerAppShell(
-            factory = factory,
-            openEntrySignal = openEntryRequestSignal,
-            onRequestNotificationPermission = ::requestNotificationPermissionCompat,
-            onLaunchDocumentPicker = ::launchSafDocument,
-          )
+          var isUnlocked by rememberSaveable { mutableStateOf(false) }
+          var lockInitialized by remember { mutableStateOf(false) }
+
+          LaunchedEffect(settingsState.appLockEnabled) {
+            if (!lockInitialized) {
+              isUnlocked = !settingsState.appLockEnabled
+              lockInitialized = true
+              if (settingsState.appLockEnabled) {
+                launchBiometricPrompt { isUnlocked = true }
+              }
+            } else if (!settingsState.appLockEnabled) {
+              isUnlocked = true
+            }
+          }
+
+          if (settingsState.appLockEnabled && !isUnlocked) {
+            LockGateScreen(
+              hasPinConfigured = settingsState.hasPinConfigured,
+              onTriggerBiometric = { launchBiometricPrompt { isUnlocked = true } },
+              onVerifyPin = { pin -> app.preferences.verifyPinFlow(pin).first() },
+              onUnlocked = { isUnlocked = true },
+            )
+          } else {
+            TrackerAppShell(
+              factory = factory,
+              openEntrySignal = openEntryRequestSignal,
+              onRequestNotificationPermission = ::requestNotificationPermissionCompat,
+              onLaunchDocumentPicker = ::launchSafDocument,
+            )
+          }
         }
       }
     }
@@ -176,6 +188,11 @@ class MainActivity : FragmentActivity() {
     val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
       BiometricManager.Authenticators.DEVICE_CREDENTIAL
     if (BiometricManager.from(this).canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
+      Toast.makeText(
+        this,
+        "Biometric or device credential unavailable. Use your Vault PIN.",
+        Toast.LENGTH_SHORT,
+      ).show()
       return
     }
     val prompt = BiometricPrompt(
@@ -313,7 +330,10 @@ private fun TrackerAppShell(
       if (useRail) {
         NavigationRail(
           containerColor = MaterialTheme.colorScheme.surface,
-          modifier = Modifier.fillMaxHeight(),
+          modifier = Modifier
+            .fillMaxHeight()
+            .statusBarsPadding()
+            .navigationBarsPadding(),
         ) {
           tabs.forEach { tab ->
             val selected = currentDest?.hasRoute(tab.route::class) == true
@@ -473,6 +493,9 @@ private fun TrackerAppShell(
               },
               onOpenSettleEntry = { debtorId, creditorId, amt ->
                 vm.prefillSettlement(debtorId, creditorId, amt)
+                navigateTo(AddRoute)
+              },
+              onOpenAddEntry = {
                 navigateTo(AddRoute)
               },
               onOpenCalculators = {

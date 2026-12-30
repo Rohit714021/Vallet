@@ -3,6 +3,9 @@ package com.example.domain
 import com.example.data.local.AccountEntity
 import com.example.data.local.CategoryEntity
 import com.example.data.local.CategoryType
+import com.example.data.local.InsurancePolicyEntity
+import com.example.data.local.InvestmentAssetEntity
+import com.example.data.local.LoanAccountEntity
 import com.example.data.local.LoanDirection
 import com.example.data.local.PersonEntity
 import com.example.data.local.RecurringRuleEntity
@@ -11,6 +14,7 @@ import com.example.data.local.SplitShare
 import com.example.data.local.SubCategoryEntity
 import com.example.data.local.TransactionEntity
 import com.example.data.local.ValuationEntity
+import com.example.data.local.isInvestmentAccount
 import java.time.Instant
 import java.time.YearMonth
 import java.time.ZoneId
@@ -23,11 +27,17 @@ data class VaultSnapshot(
   val transactions: List<TransactionEntity> = emptyList(),
   val valuations: List<ValuationEntity> = emptyList(),
   val recurringRules: List<RecurringRuleEntity> = emptyList(),
+  val investmentAssets: List<InvestmentAssetEntity> = emptyList(),
+  val loanAccounts: List<LoanAccountEntity> = emptyList(),
+  val insurancePolicies: List<InsurancePolicyEntity> = emptyList(),
 ) {
   val personMap: Map<Long, PersonEntity> = persons.associateBy { it.id }
   val accountMap: Map<Long, AccountEntity> = accounts.associateBy { it.id }
   val categoryMap: Map<Long, CategoryEntity> = categories.associateBy { it.id }
   val subCategoryMap: Map<Long, SubCategoryEntity> = subCategories.associateBy { it.id }
+  val investmentAssetMap: Map<Long, InvestmentAssetEntity> = investmentAssets.associateBy { it.id }
+  val loanAccountMap: Map<Long, LoanAccountEntity> = loanAccounts.associateBy { it.id }
+  val insurancePolicyMap: Map<Long, InsurancePolicyEntity> = insurancePolicies.associateBy { it.id }
   val selfPerson: PersonEntity? = persons.firstOrNull { it.isSelf } ?: persons.firstOrNull()
 }
 
@@ -60,6 +70,19 @@ object LedgerEngine {
     val accountId = if (tx.loanDirection == LoanDirection.GIVE) tx.fromAccountId else tx.toAccountId
     val account = accountId?.let { snapshot.accountMap[it] }
     return account?.ownerPersonId ?: tx.personId
+  }
+
+  fun isInvestmentWithdrawal(snapshot: VaultSnapshot, tx: TransactionEntity): Boolean {
+    if (typeOf(snapshot, tx.subCategoryId) != CategoryType.INVESTMENT) return false
+    if (tx.loanDirection == LoanDirection.GET) return true
+    if (tx.loanDirection == LoanDirection.GIVE) return false
+    val fromAcc = tx.fromAccountId?.let { snapshot.accountMap[it] }
+    val toAcc = tx.toAccountId?.let { snapshot.accountMap[it] }
+    if (tx.fromAccountId == null && tx.toAccountId != null) return true
+    if (fromAcc != null && fromAcc.kind.isInvestmentAccount() && (toAcc == null || !toAcc.kind.isInvestmentAccount())) {
+      return true
+    }
+    return false
   }
 
   fun effect(snapshot: VaultSnapshot, tx: TransactionEntity): TransactionEffect {
@@ -125,6 +148,11 @@ object LedgerEngine {
         }
         myShare = if (party == me) tx.amountPaise else 0L
       }
+      CategoryType.INSURANCE -> {
+        val payer = fromAcc?.ownerPersonId ?: tx.personId
+        owe(me, payer, tx.amountPaise)
+        myShare = tx.amountPaise
+      }
       null -> Unit
     }
 
@@ -181,7 +209,7 @@ object LedgerEngine {
     val me = snapshot.selfPerson?.id
     val type = typeOf(snapshot, tx.subCategoryId) ?: return "Choose a sub category."
     if (tx.amountPaise <= 0L) return "Enter an amount above zero."
-    if (!snapshot.personMap.containsKey(tx.personId)) return "Choose the person."
+    if (!snapshot.personMap.containsKey(tx.personId)) return "Choose the entity."
     if (tx.fromAccountId != null && !snapshot.accountMap.containsKey(tx.fromAccountId)) return "Choose a valid source account."
     if (tx.toAccountId != null && !snapshot.accountMap.containsKey(tx.toAccountId)) return "Choose a valid destination account."
     if (tx.loanPersonId != null && !snapshot.personMap.containsKey(tx.loanPersonId)) return "Choose who the loan is with."
@@ -193,7 +221,7 @@ object LedgerEngine {
       }
       CategoryType.EXPENSE -> {
         if (tx.fromAccountId == null && tx.personId == me) {
-          return "Choose an account, or pick the other person who paid."
+          return "Choose an account, or pick the other entity who paid."
         }
       }
       CategoryType.INCOME -> {
@@ -201,18 +229,28 @@ object LedgerEngine {
       }
       CategoryType.INVESTMENT -> {
         if (tx.fromAccountId == null && tx.toAccountId == null) return "Choose an account."
+        if (tx.fromAccountId != null && tx.fromAccountId == tx.toAccountId) {
+          return "The two accounts must be different."
+        }
       }
       CategoryType.LOAN -> {
-        if (tx.loanPersonId == null) return "Choose who the loan is with."
-        if (tx.loanPersonId == loanPartyId(snapshot, tx)) return "The loan must be between two different people."
+        if (tx.linkedLoanId == null) {
+          if (tx.loanPersonId == null) return "Choose who the loan is with or select a loan account."
+          if (tx.loanPersonId == loanPartyId(snapshot, tx)) return "The loan must be between two different entities."
+        }
+      }
+      CategoryType.INSURANCE -> {
+        if (tx.fromAccountId == null && tx.personId == me) {
+          return "Choose an account, or pick the other entity who paid."
+        }
       }
     }
 
     val shares = SplitCodec.decode(tx.splitJson)
     if (tx.splitJson != null) {
-      if (shares.size < 2) return "A split needs at least 2 people."
-      if (shares.any { !snapshot.personMap.containsKey(it.personId) }) return "Choose every person in the split."
-      if (shares.map { it.personId }.toSet().size != shares.size) return "Each person can appear only once in a split."
+      if (shares.size < 2) return "A split needs at least 2 entities."
+      if (shares.any { !snapshot.personMap.containsKey(it.personId) }) return "Choose every entity in the split."
+      if (shares.map { it.personId }.toSet().size != shares.size) return "Each entity can appear only once in a split."
       if (shares.any { it.amountPaise < 0L }) return "Check the split amounts."
       if (shares.sumOf { it.amountPaise } != tx.amountPaise) return "Split shares must add up to the total."
     }

@@ -10,12 +10,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
@@ -69,6 +71,7 @@ import com.example.ui.theme.WarmAmber
 import com.example.ui.theme.categoryTypeColor
 import com.example.ui.viewmodel.TrackerUiState
 import com.example.ui.viewmodel.TrackerViewModel
+import com.example.ui.viewmodel.filterEntries
 import java.text.SimpleDateFormat
 import java.time.Instant
 import java.time.LocalDate
@@ -90,36 +93,15 @@ fun EntriesScreen(
   val filter = state.entriesFilter
 
   val filteredRows = remember(snapshot, filter) {
-    val q = filter.query.trim().lowercase()
-    val zone = ZoneId.systemDefault()
-    val fromStartMillis = filter.fromDateMillis
-    val toEndMillis = filter.toDateMillis
-    snapshot.transactions.filter { tx ->
-      if (fromStartMillis != null && tx.timestamp < fromStartMillis) {
-        return@filter false
-      }
-      if (toEndMillis != null && tx.timestamp > toEndMillis) {
-        return@filter false
-      }
-      if (filter.importantOnly && !tx.important) return@filter false
-      if (filter.accountId != null && tx.fromAccountId != filter.accountId && tx.toAccountId != filter.accountId) {
-        return@filter false
-      }
-      if (q.isNotEmpty()) {
-        val sub = snapshot.subCategoryMap[tx.subCategoryId]
-        val cat = sub?.let { snapshot.categoryMap[it.categoryId] }
-        val person = snapshot.personMap[tx.personId]
-        val haystack = listOfNotNull(tx.note, sub?.name, cat?.name, person?.name).joinToString(" ").lowercase()
-        if (!haystack.contains(q)) return@filter false
-      }
-      true
-    }
+    filterEntries(snapshot, filter)
   }
 
   val dateLabelFmt = remember { SimpleDateFormat("dd MMM yyyy, h:mm a", Locale.getDefault()) }
   val rangeDateFmt = remember { SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()) }
 
   var accountExpanded by remember { mutableStateOf(false) }
+  var categoryExpanded by remember { mutableStateOf(false) }
+  var subCategoryExpanded by remember { mutableStateOf(false) }
   var pickingDateTarget by remember { mutableStateOf<String?>(null) } // "from" or "to"
   var pickingTimeTarget by remember { mutableStateOf<String?>(null) } // "from" or "to"
 
@@ -127,7 +109,7 @@ fun EntriesScreen(
     LazyColumn(
       modifier = Modifier.widthIn(max = 600.dp).fillMaxSize(),
       contentPadding = PaddingValues(14.dp, 12.dp, 14.dp, 96.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.Top,
     ) {
       item {
         OutlinedTextField(
@@ -141,13 +123,13 @@ fun EntriesScreen(
             focusedContainerColor = MaterialTheme.colorScheme.surface,
             unfocusedContainerColor = MaterialTheme.colorScheme.surface,
           ),
-          modifier = Modifier.fillMaxWidth().testTag("entries_search_input"),
+          modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("entries_search_input"),
         )
       }
 
       item {
         Row(
-          modifier = Modifier.fillMaxWidth(),
+          modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           DateRangeFilterButton(
@@ -171,7 +153,7 @@ fun EntriesScreen(
 
       item {
         Row(
-          modifier = Modifier.fillMaxWidth(),
+          modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -250,6 +232,120 @@ fun EntriesScreen(
         }
       }
 
+      item {
+        val sortedCats = remember(snapshot.categories) {
+          snapshot.categories.sortedBy { it.sortOrder }
+        }
+        val filteredSubOptions = remember(snapshot.subCategories, snapshot.categoryMap, filter.categoryId) {
+          snapshot.subCategories
+            .filter { filter.categoryId == null || it.categoryId == filter.categoryId }
+            .sortedWith(
+              compareBy<com.example.data.local.SubCategoryEntity> {
+                snapshot.categoryMap[it.categoryId]?.sortOrder ?: Int.MAX_VALUE
+              }.thenBy { it.sortOrder },
+            )
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          ExposedDropdownMenuBox(
+            expanded = categoryExpanded,
+            onExpandedChange = { categoryExpanded = !categoryExpanded },
+            modifier = Modifier.weight(1f).testTag("entries_category_filter"),
+          ) {
+            val selectedCat = filter.categoryId?.let { snapshot.categoryMap[it] }
+            OutlinedTextField(
+              value = selectedCat?.let { "${it.icon} ${it.name}" } ?: "All categories",
+              onValueChange = {},
+              readOnly = true,
+              singleLine = true,
+              trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryExpanded) },
+              shape = RoundedCornerShape(10.dp),
+              colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+              ),
+              modifier = Modifier
+                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                .fillMaxWidth(),
+            )
+            ExposedDropdownMenu(expanded = categoryExpanded, onDismissRequest = { categoryExpanded = false }) {
+              DropdownMenuItem(
+                text = { Text("All categories") },
+                onClick = {
+                  vm.updateEntriesFilter { it.copy(categoryId = null) }
+                  categoryExpanded = false
+                },
+              )
+              sortedCats.forEach { cat ->
+                DropdownMenuItem(
+                  text = { Text("${cat.icon} ${cat.name}") },
+                  onClick = {
+                    vm.updateEntriesFilter { cur ->
+                      val currentSub = cur.subCategoryId?.let { snapshot.subCategoryMap[it] }
+                      cur.copy(
+                        categoryId = cat.id,
+                        subCategoryId = if (currentSub?.categoryId == cat.id) cur.subCategoryId else null,
+                      )
+                    }
+                    categoryExpanded = false
+                  },
+                )
+              }
+            }
+          }
+
+          ExposedDropdownMenuBox(
+            expanded = subCategoryExpanded,
+            onExpandedChange = { subCategoryExpanded = !subCategoryExpanded },
+            modifier = Modifier.weight(1f).testTag("entries_subcategory_filter"),
+          ) {
+            val selectedSub = filter.subCategoryId?.let { snapshot.subCategoryMap[it] }
+            OutlinedTextField(
+              value = selectedSub?.let { "${it.icon} ${it.name}" } ?: "All sub categories",
+              onValueChange = {},
+              readOnly = true,
+              singleLine = true,
+              trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = subCategoryExpanded) },
+              shape = RoundedCornerShape(10.dp),
+              colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+              ),
+              modifier = Modifier
+                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                .fillMaxWidth(),
+            )
+            ExposedDropdownMenu(expanded = subCategoryExpanded, onDismissRequest = { subCategoryExpanded = false }) {
+              DropdownMenuItem(
+                text = { Text("All sub categories") },
+                onClick = {
+                  vm.updateEntriesFilter { it.copy(subCategoryId = null) }
+                  subCategoryExpanded = false
+                },
+              )
+              filteredSubOptions.forEach { sub ->
+                val parentCat = snapshot.categoryMap[sub.categoryId]
+                val labelText = if (filter.categoryId == null && parentCat != null) {
+                  "${parentCat.name} › ${sub.icon} ${sub.name}"
+                } else {
+                  "${sub.icon} ${sub.name}"
+                }
+                DropdownMenuItem(
+                  text = { Text(labelText) },
+                  onClick = {
+                    vm.updateEntriesFilter { cur -> cur.copy(subCategoryId = sub.id) }
+                    subCategoryExpanded = false
+                  },
+                )
+              }
+            }
+          }
+        }
+      }
+
       if (filteredRows.isEmpty()) {
         item {
           EmptyTrackerState(
@@ -259,77 +355,105 @@ fun EntriesScreen(
           )
         }
       } else {
-        item {
-          Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-          ) {
-            Column {
-              filteredRows.forEachIndexed { idx, tx ->
-                val sub = snapshot.subCategoryMap[tx.subCategoryId]
-                val cat = sub?.let { snapshot.categoryMap[it.categoryId] }
-                val fromAcc = tx.fromAccountId?.let { snapshot.accountMap[it] }
-                val toAcc = tx.toAccountId?.let { snapshot.accountMap[it] }
-                val wayText = when {
-                  fromAcc != null && toAcc != null -> "${fromAcc.icon} ${fromAcc.name} → ${toAcc.icon} ${toAcc.name}"
-                  fromAcc != null -> "from ${fromAcc.icon} ${fromAcc.name}"
-                  toAcc != null -> "to ${toAcc.icon} ${toAcc.name}"
-                  else -> "no account"
-                }
-                val sign = when {
-                  cat?.type == CategoryType.TRANSFER -> ""
-                  tx.fromAccountId == null && tx.toAccountId == null -> ""
-                  tx.toAccountId != null -> "+"
-                  else -> "−"
-                }
-                val personName = snapshot.personMap[tx.personId]?.name ?: ""
-                val splits = SplitCodec.decode(tx.splitJson)
-                val splitTag = if (splits.isNotEmpty()) " · split ${splits.size}" else ""
-                val autoTag = if (tx.recurringRuleId != null) " · ↻ Auto" else ""
-                val title = (if (tx.important) "★ " else "") + tx.note.ifBlank { sub?.name ?: "Entry" }
-
-                Row(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onOpenEditEntry(tx) }
-                    .padding(horizontal = 10.dp, vertical = 10.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  EmojiAvatar(emoji = sub?.icon ?: cat?.icon ?: "•")
-                  Spacer(Modifier.width(10.dp))
-                  Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                      text = title,
-                      style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                      text = "${cat?.name ?: ""} › ${sub?.name ?: ""} · $wayText",
-                      style = MaterialTheme.typography.bodySmall,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                      text = "${dateLabelFmt.format(Date(tx.timestamp))} · $personName$splitTag$autoTag",
-                      style = MaterialTheme.typography.labelSmall,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                  }
-                  Spacer(Modifier.width(8.dp))
-                  val amountColor = categoryTypeColor(cat?.type) ?: MaterialTheme.colorScheme.onSurface
-                  Text(
-                    text = "$sign${CurrencyFormatter.formatPaise(tx.amountPaise, state.settings.currency)}",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = amountColor,
-                  )
-                }
-                if (idx < filteredRows.lastIndex) {
-                  HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                }
+        itemsIndexed(
+          items = filteredRows,
+          key = { _, tx -> tx.id },
+        ) { idx, tx ->
+          val sub = snapshot.subCategoryMap[tx.subCategoryId]
+          val cat = sub?.let { snapshot.categoryMap[it.categoryId] }
+          val fromAcc = tx.fromAccountId?.let { snapshot.accountMap[it] }
+          val toAcc = tx.toAccountId?.let { snapshot.accountMap[it] }
+          val wayText = when {
+            fromAcc != null && toAcc != null -> "${fromAcc.icon} ${fromAcc.name} → ${toAcc.icon} ${toAcc.name}"
+            fromAcc != null -> "from ${fromAcc.icon} ${fromAcc.name}"
+            toAcc != null -> "to ${toAcc.icon} ${toAcc.name}"
+            else -> "no account"
+          }
+          val sign = when {
+            cat?.type == CategoryType.TRANSFER -> ""
+            cat?.type == CategoryType.INVESTMENT -> when {
+              LedgerEngine.isInvestmentWithdrawal(snapshot, tx) -> "+"
+              tx.fromAccountId != null && tx.toAccountId != null -> ""
+              else -> "−"
+            }
+            tx.fromAccountId == null && tx.toAccountId == null -> ""
+            tx.toAccountId != null -> "+"
+            else -> "−"
+          }
+          val personName = snapshot.personMap[tx.personId]?.name ?: ""
+          val splits = remember(tx.splitJson) { SplitCodec.decode(tx.splitJson) }
+          val splitTag = if (splits.isNotEmpty()) " · split ${splits.size}" else ""
+          val autoTag = if (tx.recurringRuleId != null) " · ↻ Auto" else ""
+          val linkedTag = remember(tx.linkedAssetId, tx.linkedLoanId, tx.linkedInsuranceId, tx.transactionNature, snapshot) {
+            when {
+              tx.linkedAssetId != null -> {
+                val a = snapshot.investmentAssetMap[tx.linkedAssetId]
+                val n = tx.transactionNature?.label?.let { " ($it)" } ?: ""
+                a?.let { " · ${it.sectorType.icon} ${it.name}$n" } ?: ""
               }
+              tx.linkedLoanId != null -> {
+                val l = snapshot.loanAccountMap[tx.linkedLoanId]
+                val n = tx.transactionNature?.label?.let { " ($it)" } ?: ""
+                l?.let { " · ${it.loanType.icon} ${it.name}$n" } ?: ""
+              }
+              tx.linkedInsuranceId != null -> {
+                val p = snapshot.insurancePolicyMap[tx.linkedInsuranceId]
+                p?.let { " · ${it.insuranceType.icon} ${it.policyName}" } ?: ""
+              }
+              else -> ""
+            }
+          }
+          val title = (if (tx.important) "★ " else "") + tx.note.ifBlank { sub?.name ?: "Entry" }
+
+          Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = when {
+              filteredRows.size == 1 -> RoundedCornerShape(12.dp)
+              idx == 0 -> RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
+              idx == filteredRows.lastIndex -> RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp)
+              else -> RoundedCornerShape(0.dp)
+            },
+            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onOpenEditEntry(tx) }
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              EmojiAvatar(emoji = sub?.icon ?: cat?.icon ?: "•")
+              Spacer(Modifier.width(10.dp))
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = title,
+                  style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                  text = "${cat?.name ?: ""} › ${sub?.name ?: ""} · $wayText",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                  text = "${dateLabelFmt.format(Date(tx.timestamp))} · $personName$splitTag$autoTag$linkedTag",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+              Spacer(Modifier.width(8.dp))
+              val amountColor = categoryTypeColor(cat?.type) ?: MaterialTheme.colorScheme.onSurface
+              Text(
+                text = "$sign${CurrencyFormatter.formatPaise(tx.amountPaise, state.settings.currency)}",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = amountColor,
+              )
             }
           }
         }

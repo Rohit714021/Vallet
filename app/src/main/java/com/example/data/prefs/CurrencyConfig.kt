@@ -61,7 +61,7 @@ object CurrencyFormatter {
     }
   }
 
-  fun formatPaise(paise: Long, currency: VaultCurrency = VaultCurrency.INR, forceDecimals: Boolean = false): String {
+  fun formatPaise(paise: Long, currency: VaultCurrency = VaultCurrency.INR, forceDecimals: Boolean = true): String {
     val showDecimals = forceDecimals || (paise % 100L != 0L)
     return format(paise / 100.0, currency, showDecimals)
   }

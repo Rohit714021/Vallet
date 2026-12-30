@@ -13,6 +13,7 @@ import com.example.data.security.CsvImportPreviewResult
 import com.example.data.security.RestoreResult
 import com.example.data.security.SetupConfigReadResult
 import com.example.domain.BudgetAlertMonitor
+import com.example.domain.ConsoleEngine
 import com.example.domain.CsvImportPreview
 import com.example.domain.CsvLedgerCodec
 import com.example.domain.LedgerEngine
@@ -43,24 +44,37 @@ class VaultRepository(
   @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
   val snapshotFlow: Flow<VaultSnapshot> = dbGeneration.flatMapLatest {
     val database = db()
-    combine(
+    val coreFlow = combine(
       database.personDao().observeAll(),
       database.accountDao().observeAll(),
       database.categoryDao().observeAll(),
       database.subCategoryDao().observeAll(),
       database.transactionDao().observeAll(),
+    ) { persons, accounts, categories, subs, txns ->
+      listOf(persons, accounts, categories, subs, txns)
+    }
+    val consoleFlow = combine(
       database.valuationDao().observeAll(),
       database.recurringRuleDao().observeAll(),
-    ) { values ->
+      database.investmentAssetDao().observeAll(),
+      database.loanAccountDao().observeAll(),
+      database.insurancePolicyDao().observeAll(),
+    ) { valuations, rules, assets, loans, policies ->
+      listOf(valuations, rules, assets, loans, policies)
+    }
+    combine(coreFlow, consoleFlow) { core, extra ->
       @Suppress("UNCHECKED_CAST")
       VaultSnapshot(
-        persons = values[0] as List<PersonEntity>,
-        accounts = values[1] as List<AccountEntity>,
-        categories = values[2] as List<CategoryEntity>,
-        subCategories = values[3] as List<SubCategoryEntity>,
-        transactions = values[4] as List<TransactionEntity>,
-        valuations = values[5] as List<ValuationEntity>,
-        recurringRules = values[6] as List<RecurringRuleEntity>,
+        persons = core[0] as List<PersonEntity>,
+        accounts = core[1] as List<AccountEntity>,
+        categories = core[2] as List<CategoryEntity>,
+        subCategories = core[3] as List<SubCategoryEntity>,
+        transactions = core[4] as List<TransactionEntity>,
+        valuations = extra[0] as List<ValuationEntity>,
+        recurringRules = extra[1] as List<RecurringRuleEntity>,
+        investmentAssets = extra[2] as List<InvestmentAssetEntity>,
+        loanAccounts = extra[3] as List<LoanAccountEntity>,
+        insurancePolicies = extra[4] as List<InsurancePolicyEntity>,
       )
     }
   }
@@ -136,10 +150,55 @@ class VaultRepository(
   }
 
   suspend fun saveTransaction(tx: TransactionEntity): Long = withContext(Dispatchers.IO) {
-    val id = if (tx.id == 0L) db().transactionDao().insert(tx)
-    else {
-      db().transactionDao().update(tx)
-      tx.id
+    val database = db()
+    val id = database.withTransaction {
+      val oldTx = if (tx.id != 0L) database.transactionDao().getById(tx.id) else null
+      if (oldTx != null) {
+        oldTx.linkedAssetId?.let { assetId ->
+          database.investmentAssetDao().getById(assetId)?.let { asset ->
+            database.investmentAssetDao().update(
+              ConsoleEngine.applyAssetDelta(asset, oldTx.transactionNature, oldTx.amountPaise, revert = true),
+            )
+          }
+        }
+        oldTx.linkedLoanId?.let { loanId ->
+          database.loanAccountDao().getById(loanId)?.let { loan ->
+            database.loanAccountDao().update(
+              ConsoleEngine.applyLoanDelta(loan, oldTx.transactionNature, oldTx.amountPaise, revert = true),
+            )
+          }
+        }
+      }
+
+      val savedId = if (tx.id == 0L) {
+        database.transactionDao().insert(tx)
+      } else {
+        database.transactionDao().update(tx)
+        tx.id
+      }
+
+      tx.linkedAssetId?.let { assetId ->
+        database.investmentAssetDao().getById(assetId)?.let { asset ->
+          database.investmentAssetDao().update(
+            ConsoleEngine.applyAssetDelta(asset, tx.transactionNature, tx.amountPaise, revert = false),
+          )
+        }
+      }
+      tx.linkedLoanId?.let { loanId ->
+        database.loanAccountDao().getById(loanId)?.let { loan ->
+          database.loanAccountDao().update(
+            ConsoleEngine.applyLoanDelta(loan, tx.transactionNature, tx.amountPaise, revert = false),
+          )
+        }
+      }
+      if (tx.linkedInsuranceId != null && (oldTx == null || oldTx.linkedInsuranceId != tx.linkedInsuranceId)) {
+        database.insurancePolicyDao().getById(tx.linkedInsuranceId)?.let { policy ->
+          database.insurancePolicyDao().update(
+            ConsoleEngine.applyInsurancePayment(policy, tx.timestamp),
+          )
+        }
+      }
+      savedId
     }
     BudgetAlertMonitor.checkAndNotify(context)
     BudgetWidgetProvider.requestRefresh(context)
@@ -147,9 +206,80 @@ class VaultRepository(
   }
 
   suspend fun deleteTransaction(id: Long) = withContext(Dispatchers.IO) {
-    db().transactionDao().deleteById(id)
+    val database = db()
+    database.withTransaction {
+      val oldTx = database.transactionDao().getById(id)
+      if (oldTx != null) {
+        oldTx.linkedAssetId?.let { assetId ->
+          database.investmentAssetDao().getById(assetId)?.let { asset ->
+            database.investmentAssetDao().update(
+              ConsoleEngine.applyAssetDelta(asset, oldTx.transactionNature, oldTx.amountPaise, revert = true),
+            )
+          }
+        }
+        oldTx.linkedLoanId?.let { loanId ->
+          database.loanAccountDao().getById(loanId)?.let { loan ->
+            database.loanAccountDao().update(
+              ConsoleEngine.applyLoanDelta(loan, oldTx.transactionNature, oldTx.amountPaise, revert = true),
+            )
+          }
+        }
+      }
+      database.transactionDao().deleteById(id)
+    }
     BudgetAlertMonitor.checkAndNotify(context)
     BudgetWidgetProvider.requestRefresh(context)
+  }
+
+  suspend fun saveInvestmentAsset(asset: InvestmentAssetEntity): Long = withContext(Dispatchers.IO) {
+    if (asset.id == 0L) db().investmentAssetDao().insert(asset)
+    else {
+      db().investmentAssetDao().update(asset)
+      asset.id
+    }
+  }
+
+  suspend fun deleteInvestmentAsset(id: Long) = withContext(Dispatchers.IO) {
+    db().investmentAssetDao().deleteById(id)
+  }
+
+  suspend fun updateAssetValuation(assetId: Long, newValuePaise: Long) = withContext(Dispatchers.IO) {
+    val database = db()
+    database.withTransaction {
+      database.investmentAssetDao().getById(assetId)?.let { asset ->
+        database.investmentAssetDao().update(
+          asset.copy(currentValuePaise = newValuePaise.coerceAtLeast(0L)),
+        )
+      }
+    }
+  }
+
+  suspend fun saveLoanAccount(loan: LoanAccountEntity): Long = withContext(Dispatchers.IO) {
+    val normalized = loan.copy(
+      currentOutstandingPaise = loan.currentOutstandingPaise.coerceAtLeast(0L),
+      isClosed = loan.isClosed || loan.currentOutstandingPaise <= 0L,
+    )
+    if (normalized.id == 0L) db().loanAccountDao().insert(normalized)
+    else {
+      db().loanAccountDao().update(normalized)
+      normalized.id
+    }
+  }
+
+  suspend fun deleteLoanAccount(id: Long) = withContext(Dispatchers.IO) {
+    db().loanAccountDao().deleteById(id)
+  }
+
+  suspend fun saveInsurancePolicy(policy: InsurancePolicyEntity): Long = withContext(Dispatchers.IO) {
+    if (policy.id == 0L) db().insurancePolicyDao().insert(policy)
+    else {
+      db().insurancePolicyDao().update(policy)
+      policy.id
+    }
+  }
+
+  suspend fun deleteInsurancePolicy(id: Long) = withContext(Dispatchers.IO) {
+    db().insurancePolicyDao().deleteById(id)
   }
 
   suspend fun saveValuation(subCategoryId: Long, valuePaise: Long, timestamp: Long = System.currentTimeMillis()): Long =
@@ -273,6 +403,7 @@ class VaultRepository(
       database.valuationDao().deleteAll()
       database.transactionDao().deleteAll()
     }
+    VaultPreferences(context).setNotifiedBudgetAlerts(emptySet())
     BudgetWidgetProvider.requestRefresh(context)
   }
 
@@ -280,7 +411,10 @@ class VaultRepository(
     val database = db()
     database.withTransaction {
       val cats = database.categoryDao().getAllOnce().filter {
-        it.type == CategoryType.EXPENSE || it.type == CategoryType.INVESTMENT || it.type == CategoryType.LOAN
+        it.type == CategoryType.EXPENSE ||
+          it.type == CategoryType.INVESTMENT ||
+          it.type == CategoryType.LOAN ||
+          it.type == CategoryType.INSURANCE
       }
       val catIds = cats.map { it.id }.toSet()
       val updatedCats = cats.map {
@@ -387,6 +521,7 @@ class VaultRepository(
             name = dto.name.trim(),
             icon = dto.icon.ifBlank { matched.icon },
             openingDuePaise = if (matched.isSelf) 0L else dto.openingDuePaise,
+            isLoanEntity = if (matched.isSelf) false else dto.isLoanEntity,
           )
           database.personDao().update(updated)
           oldPersonToNewId[dto.id] = updated.id
@@ -396,6 +531,7 @@ class VaultRepository(
             icon = dto.icon.ifBlank { "👤" },
             isSelf = dto.isSelf && selfPerson == null,
             openingDuePaise = if (dto.isSelf) 0L else dto.openingDuePaise,
+            isLoanEntity = !dto.isSelf && dto.isLoanEntity,
           )
           val newId = database.personDao().insert(entity)
           val saved = entity.copy(id = newId)
@@ -554,6 +690,78 @@ class VaultRepository(
           )
         }
       }
+
+      val existingAssets = database.investmentAssetDao().getAllOnce()
+      val assetByKey = existingAssets.associateBy { CsvLedgerCodec.normalizeKey(it.name) }
+      backup.investmentAssets.forEach { dto ->
+        val matched = assetByKey[CsvLedgerCodec.normalizeKey(dto.name)]
+        val entity = InvestmentAssetEntity(
+          id = matched?.id ?: 0L,
+          name = dto.name.trim(),
+          sectorType = dto.sectorType,
+          subType = dto.subType,
+          institution = dto.institution,
+          identifier = dto.identifier,
+          setupDate = dto.setupDate.takeIf { it > 0L } ?: System.currentTimeMillis(),
+          initialPrincipalPaise = dto.initialPrincipalPaise,
+          currentValuePaise = dto.currentValuePaise,
+          units = dto.units,
+          notes = dto.notes,
+          isActive = dto.isActive,
+        )
+        if (matched != null) database.investmentAssetDao().update(entity)
+        else database.investmentAssetDao().insert(entity)
+      }
+
+      val existingLoans = database.loanAccountDao().getAllOnce()
+      val loanByKey = existingLoans.associateBy { CsvLedgerCodec.normalizeKey(it.name) }
+      backup.loanAccounts.forEach { dto ->
+        val matched = loanByKey[CsvLedgerCodec.normalizeKey(dto.name)]
+        val entity = LoanAccountEntity(
+          id = matched?.id ?: 0L,
+          name = dto.name.trim(),
+          loanType = dto.loanType,
+          institution = dto.institution,
+          accountNumber = dto.accountNumber,
+          totalSanctionedPaise = dto.totalSanctionedPaise,
+          currentOutstandingPaise = dto.currentOutstandingPaise,
+          interestRate = dto.interestRate,
+          tenureMonths = dto.tenureMonths,
+          startDate = dto.startDate.takeIf { it > 0L } ?: System.currentTimeMillis(),
+          emiAmountPaise = dto.emiAmountPaise,
+          notes = dto.notes,
+          isClosed = dto.isClosed,
+        )
+        if (matched != null) database.loanAccountDao().update(entity)
+        else database.loanAccountDao().insert(entity)
+      }
+
+      val existingPolicies = database.insurancePolicyDao().getAllOnce()
+      val policyByKey = existingPolicies.associateBy {
+        "${CsvLedgerCodec.normalizeKey(it.policyName)}|${CsvLedgerCodec.normalizeKey(it.policyNumber)}"
+      }
+      backup.insurancePolicies.forEach { dto ->
+        val key = "${CsvLedgerCodec.normalizeKey(dto.policyName)}|${CsvLedgerCodec.normalizeKey(dto.policyNumber)}"
+        val matched = policyByKey[key]
+        val entity = InsurancePolicyEntity(
+          id = matched?.id ?: 0L,
+          policyName = dto.policyName.trim(),
+          insuranceType = dto.insuranceType,
+          provider = dto.provider,
+          policyNumber = dto.policyNumber,
+          sumAssuredPaise = dto.sumAssuredPaise,
+          premiumAmountPaise = dto.premiumAmountPaise,
+          premiumFrequency = dto.premiumFrequency,
+          startDate = dto.startDate.takeIf { it > 0L } ?: System.currentTimeMillis(),
+          dueDate = dto.dueDate.takeIf { it > 0L } ?: System.currentTimeMillis(),
+          expiryDate = dto.expiryDate.takeIf { it > 0L } ?: System.currentTimeMillis(),
+          lastPaidDate = dto.lastPaidDate,
+          notes = dto.notes,
+          isActive = dto.isActive,
+        )
+        if (matched != null) database.insurancePolicyDao().update(entity)
+        else database.insurancePolicyDao().insert(entity)
+      }
     }
     BudgetAlertMonitor.checkAndNotify(context)
     BudgetWidgetProvider.requestRefresh(context)
@@ -617,8 +825,31 @@ class VaultRepository(
         suspend fun ensureAccount(name: String): Long {
           val key = CsvLedgerCodec.normalizeKey(name)
           accountByKey[key]?.let { return it.id }
-          val kind = if (name.contains("cash", ignoreCase = true)) AccountKind.CASH else AccountKind.BANK
-          val icon = if (kind == AccountKind.CASH) "💵" else "🏦"
+          val low = name.lowercase(java.util.Locale.US)
+          val kind = when {
+            low.contains("loan") -> AccountKind.LOAN
+            low.contains("card") || low.contains("credit") -> AccountKind.CREDIT_CARD
+            low.contains("cash") || low.contains("wallet") || low.contains("upi") || low.contains("paytm") || low.contains("gpay") -> AccountKind.WALLET
+            low.contains("demat") || low.contains("zerodha") || low.contains("groww") -> AccountKind.DEMAT
+            low.contains("equit") || low.contains("stock") || low.contains("sip") || low.contains("mutual") -> AccountKind.EQUITIES
+            low.contains("govt") || low.contains("ppf") || low.contains("epf") || low.contains("nps") -> AccountKind.GOVT_DEPOSITS
+            low.contains("fd") || low.contains("rd") || low.contains("deposit") -> AccountKind.PRIVATE_DEPOSITS
+            low.contains("real estate") || low.contains("property") || low.contains("land") -> AccountKind.REAL_ESTATE
+            low.contains("gold") || low.contains("silver") || low.contains("commodit") -> AccountKind.COMMODITIES
+            else -> AccountKind.BANK
+          }
+          val icon = when (kind) {
+            AccountKind.LOAN -> "🏦"
+            AccountKind.BANK -> "🏦"
+            AccountKind.CREDIT_CARD -> "💳"
+            AccountKind.WALLET -> "👛"
+            AccountKind.DEMAT -> "📊"
+            AccountKind.EQUITIES -> "📈"
+            AccountKind.GOVT_DEPOSITS -> "🏛️"
+            AccountKind.PRIVATE_DEPOSITS -> "🧾"
+            AccountKind.REAL_ESTATE -> "🏠"
+            AccountKind.COMMODITIES -> "🪙"
+          }
           val entity = AccountEntity(
             name = name.trim(),
             icon = icon,
@@ -641,6 +872,7 @@ class VaultRepository(
             CategoryType.INCOME -> "💼"
             CategoryType.INVESTMENT -> "📈"
             CategoryType.LOAN -> "💸"
+            CategoryType.INSURANCE -> "🛡️"
             CategoryType.TRANSFER -> "🔁"
           }
           val entity = CategoryEntity(

@@ -12,6 +12,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -58,7 +59,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -471,60 +475,109 @@ fun TrackerNetWorthLineChart(
   val lineColor = MaterialTheme.colorScheme.outline
   val strokeColor = ChartSlicePalette[0]
   val cardColor = MaterialTheme.colorScheme.surface
+  val labelTextColor = MaterialTheme.colorScheme.onSurface
+  val labelStyle = MaterialTheme.typography.labelSmall.copy(
+    fontSize = 10.sp,
+    fontWeight = FontWeight.SemiBold,
+  )
+  val textMeasurer = rememberTextMeasurer()
 
-  Column(modifier = modifier.fillMaxWidth()) {
-    Box(modifier = Modifier.fillMaxWidth()) {
-      Text(
-        text = CurrencyFormatter.formatCompactPaise(valuesPaise.last(), currency),
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.align(Alignment.TopEnd).padding(end = 4.dp),
-      )
-      Canvas(
-        modifier = Modifier
-          .fillMaxWidth()
-          .height(130.dp)
-          .padding(top = 12.dp, bottom = 4.dp),
-      ) {
-        val padX = 18.dp.toPx()
-        val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
-        val usableH = (size.height - 20.dp.toPx()).coerceAtLeast(1f)
-        fun xAt(i: Int): Float = padX + i * usableW / (labels.size - 1).coerceAtLeast(1)
-        fun yAt(v: Long): Float = 10.dp.toPx() + ((maxVal - v).toFloat() / span.toFloat()) * usableH
+  BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+    val availWidth = maxWidth
+    val count = valuesPaise.size.coerceAtLeast(1)
+    val minColWidth = 92.dp
+    val colWidth = maxOf(availWidth / count, minColWidth)
+    val contentWidth = colWidth * count
+    val needsScroll = contentWidth > availWidth + 1.dp
+    val hScroll = rememberScrollState()
 
-        val zeroY = yAt(0L)
-        drawLine(
-          color = lineColor,
-          start = Offset(0f, zeroY),
-          end = Offset(size.width, zeroY),
-          strokeWidth = 1.dp.toPx(),
-        )
-
-        val path = Path()
-        valuesPaise.forEachIndexed { idx, v ->
-          val pt = Offset(xAt(idx), yAt(v))
-          if (idx == 0) path.moveTo(pt.x, pt.y) else path.lineTo(pt.x, pt.y)
-        }
-        drawPath(path = path, color = strokeColor, style = Stroke(width = 2.5.dp.toPx()))
-
-        valuesPaise.forEachIndexed { idx, v ->
-          val pt = Offset(xAt(idx), yAt(v))
-          drawCircle(color = cardColor, radius = 6.dp.toPx(), center = pt)
-          drawCircle(color = strokeColor, radius = 4.dp.toPx(), center = pt)
-        }
-      }
-    }
-
-    Row(
+    Column(
       modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-      labels.forEach { label ->
-        Text(
-          text = label,
-          style = MaterialTheme.typography.labelSmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+      val formattedLabels = remember(valuesPaise, currency) {
+        valuesPaise.map { CurrencyFormatter.formatPaise(it, currency, forceDecimals = true) }
+      }
+
+      val scrollModifier = if (needsScroll) {
+        Modifier.fillMaxWidth().horizontalScroll(hScroll)
+      } else {
+        Modifier.fillMaxWidth()
+      }
+
+      Row(modifier = scrollModifier) {
+        Column(modifier = Modifier.width(if (needsScroll) contentWidth else availWidth)) {
+          Canvas(
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(166.dp),
+          ) {
+            val topMargin = 28.dp.toPx()
+            val bottomMargin = 16.dp.toPx()
+            val usableH = (size.height - topMargin - bottomMargin).coerceAtLeast(1f)
+            val colPx = size.width / count.toFloat()
+
+            fun xAt(i: Int): Float = colPx * i + colPx / 2f
+            fun yAt(v: Long): Float = topMargin + ((maxVal - v).toFloat() / span.toFloat()) * usableH
+
+            val zeroY = yAt(0L)
+            drawLine(
+              color = lineColor,
+              start = Offset(0f, zeroY),
+              end = Offset(size.width, zeroY),
+              strokeWidth = 1.dp.toPx(),
+            )
+
+            val path = Path()
+            valuesPaise.forEachIndexed { idx, v ->
+              val pt = Offset(xAt(idx), yAt(v))
+              if (idx == 0) path.moveTo(pt.x, pt.y) else path.lineTo(pt.x, pt.y)
+            }
+            drawPath(path = path, color = strokeColor, style = Stroke(width = 2.5.dp.toPx()))
+
+            valuesPaise.forEachIndexed { idx, v ->
+              val pt = Offset(xAt(idx), yAt(v))
+              drawCircle(color = cardColor, radius = 6.dp.toPx(), center = pt)
+              drawCircle(color = strokeColor, radius = 4.dp.toPx(), center = pt)
+
+              val amountStr = formattedLabels[idx]
+              val measured = textMeasurer.measure(
+                text = amountStr,
+                style = labelStyle.merge(TextStyle(color = labelTextColor)),
+              )
+              val textW = measured.size.width.toFloat()
+              val textH = measured.size.height.toFloat()
+              val textX = (pt.x - textW / 2f).coerceIn(2.dp.toPx(), (size.width - textW - 2.dp.toPx()).coerceAtLeast(2.dp.toPx()))
+              val aboveY = pt.y - textH - 8.dp.toPx()
+              val textY = if (aboveY >= 2.dp.toPx()) aboveY else (pt.y + 8.dp.toPx()).coerceAtMost(size.height - textH - 2.dp.toPx())
+              drawRoundRect(
+                color = cardColor.copy(alpha = 0.88f),
+                topLeft = Offset(textX - 3.dp.toPx(), textY - 1.dp.toPx()),
+                size = Size(textW + 6.dp.toPx(), textH + 2.dp.toPx()),
+                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+              )
+              drawText(
+                textLayoutResult = measured,
+                topLeft = Offset(textX, textY),
+              )
+            }
+          }
+
+          Row(modifier = Modifier.fillMaxWidth()) {
+            labels.forEach { label ->
+              Box(
+                modifier = Modifier.width(if (needsScroll) colWidth else availWidth / count),
+                contentAlignment = Alignment.Center,
+              ) {
+                Text(
+                  text = label,
+                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  textAlign = TextAlign.Center,
+                )
+              }
+            }
+          }
+        }
       }
     }
   }
@@ -1011,10 +1064,11 @@ fun CompactPieChart(
       )
     } else {
       Text(
-        text = "Total ${CurrencyFormatter.formatCompactPaise(total, currency)}",
+        text = "Total ${CurrencyFormatter.formatPaise(total, currency)}",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
       )
     }
   }
@@ -1084,7 +1138,7 @@ fun CategoryPieWithLegend(
           )
           Spacer(Modifier.width(6.dp))
           Text(
-            text = "$pctStr · ${CurrencyFormatter.formatCompactPaise(value, currency)}",
+            text = "$pctStr · ${CurrencyFormatter.formatPaise(value, currency)}",
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
@@ -1469,8 +1523,11 @@ private val WantCyan = Color(0xFF00E5FF)
 @Composable
 fun DashboardTopOverviewWidget(
   monthLabel: String,
+  yearLabel: String,
   onPrevMonth: () -> Unit,
   onNextMonth: () -> Unit,
+  onPrevYear: () -> Unit,
+  onNextYear: () -> Unit,
   incomeActualPaise: Long,
   expenseActualPaise: Long,
   investActualPaise: Long,
@@ -1479,6 +1536,7 @@ fun DashboardTopOverviewWidget(
   wantNeedByType: List<WantNeedTypeRow>,
   currency: VaultCurrency,
   modifier: Modifier = Modifier,
+  incomeSubtitle: String? = null,
 ) {
   val basis = if (plannedBudgetPaise > 0L) plannedBudgetPaise else incomeActualPaise
   val basisWord = if (plannedBudgetPaise > 0L) "Budget" else "Income"
@@ -1506,80 +1564,132 @@ fun DashboardTopOverviewWidget(
     modifier = modifier.fillMaxWidth(),
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    // Centered < Month Year > header
+    // Side-by-side < Month > and < Year > pill switchers matching reference
     Row(
       modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      IconButton(
-        onClick = onPrevMonth,
-        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("dash_prev_month"),
+      Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier.weight(1.1f),
       ) {
-        Icon(
-          imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-          contentDescription = "Previous month",
-        )
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          IconButton(
+            onClick = onPrevMonth,
+            modifier = Modifier.sizeIn(minWidth = 44.dp, minHeight = 44.dp).testTag("dash_prev_month"),
+          ) {
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+              contentDescription = "Previous month",
+            )
+          }
+          Text(
+            text = monthLabel,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            color = InvestmentYellow,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.testTag("dash_month_label"),
+          )
+          IconButton(
+            onClick = onNextMonth,
+            modifier = Modifier.sizeIn(minWidth = 44.dp, minHeight = 44.dp).testTag("dash_next_month"),
+          ) {
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+              contentDescription = "Next month",
+            )
+          }
+        }
       }
-      Text(
-        text = monthLabel,
-        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.testTag("dash_month_label"),
-      )
-      IconButton(
-        onClick = onNextMonth,
-        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("dash_next_month"),
+
+      Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier.weight(0.9f),
       ) {
-        Icon(
-          imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-          contentDescription = "Next month",
-        )
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          IconButton(
+            onClick = onPrevYear,
+            modifier = Modifier.sizeIn(minWidth = 44.dp, minHeight = 44.dp).testTag("dash_prev_year"),
+          ) {
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+              contentDescription = "Previous year",
+            )
+          }
+          Text(
+            text = yearLabel,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            color = InvestmentYellow,
+            maxLines = 1,
+            modifier = Modifier.testTag("dash_year_label"),
+          )
+          IconButton(
+            onClick = onNextYear,
+            modifier = Modifier.sizeIn(minWidth = 44.dp, minHeight = 44.dp).testTag("dash_next_year"),
+          ) {
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+              contentDescription = "Next year",
+            )
+          }
+        }
       }
     }
 
-    // Combined KPI + Want Vs Need card
+    // Combined 4-column horizontal KPI + Want Vs Need card
     TrackerCard(modifier = Modifier.testTag("dashboard_top_overview_card")) {
-      // 4-column summary KPI row aligned to the bottom so amounts align nicely
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.Bottom,
       ) {
         OverviewTypeMetricCell(
-          topSub = null,
-          amountText = CurrencyFormatter.formatCompactPaise(incomeActualPaise, currency),
+          topSub = incomeSubtitle ?: "",
+          amountText = CurrencyFormatter.formatPaise(incomeActualPaise, currency, forceDecimals = true),
           label = "Income",
           amountColor = IncomeGreen,
           modifier = Modifier.weight(1f).testTag("overview_kpi_income"),
         )
         OverviewTypeMetricCell(
           topSub = pctText(expenseActualPaise),
-          amountText = CurrencyFormatter.formatCompactPaise(expenseActualPaise, currency),
+          amountText = CurrencyFormatter.formatPaise(expenseActualPaise, currency, forceDecimals = true),
           label = "Expense",
           amountColor = ExpenseRed,
           modifier = Modifier.weight(1f).testTag("overview_kpi_expense"),
         )
         OverviewTypeMetricCell(
           topSub = pctText(investActualPaise),
-          amountText = CurrencyFormatter.formatCompactPaise(investActualPaise, currency),
+          amountText = CurrencyFormatter.formatPaise(investActualPaise, currency, forceDecimals = true),
           label = "Investment",
           amountColor = InvestmentYellow,
           modifier = Modifier.weight(1f).testTag("overview_kpi_investment"),
         )
         OverviewTypeMetricCell(
           topSub = pctText(loanActualPaise),
-          amountText = CurrencyFormatter.formatCompactPaise(loanActualPaise, currency),
+          amountText = CurrencyFormatter.formatPaise(loanActualPaise, currency, forceDecimals = true),
           label = "Loan",
           amountColor = LoanBlue,
           modifier = Modifier.weight(1f).testTag("overview_kpi_loan"),
         )
       }
 
-      Spacer(Modifier.height(12.dp))
+      Spacer(Modifier.height(10.dp))
       HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-      Spacer(Modifier.height(12.dp))
+      Spacer(Modifier.height(10.dp))
 
       // Want Vs Need Header + Overall Need/Want legend
       Row(
@@ -1641,7 +1751,6 @@ fun DashboardTopOverviewWidget(
               .padding(vertical = 4.dp, horizontal = 2.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
           ) {
-            // % row above bars
             Row(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.SpaceEvenly,
@@ -1661,7 +1770,6 @@ fun DashboardTopOverviewWidget(
             }
             Spacer(Modifier.height(4.dp))
 
-            // Vertical pair of Need (orange) and Want (cyan) bars
             Row(
               modifier = Modifier
                 .fillMaxWidth()
@@ -1689,7 +1797,6 @@ fun DashboardTopOverviewWidget(
 
             Spacer(Modifier.height(4.dp))
 
-            // Amounts below bars
             Row(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.SpaceEvenly,
@@ -1731,8 +1838,8 @@ fun DashboardTopOverviewWidget(
       if (selIdx != null && selIdx in orderedTypes.indices) {
         val (type, label) = orderedTypes[selIdx]
         val row = rowsByType[type]
-        val nVal = CurrencyFormatter.formatPaise(row?.needPaise ?: 0L, currency)
-        val wVal = CurrencyFormatter.formatPaise(row?.wantPaise ?: 0L, currency)
+        val nVal = CurrencyFormatter.formatPaise(row?.needPaise ?: 0L, currency, forceDecimals = true)
+        val wVal = CurrencyFormatter.formatPaise(row?.wantPaise ?: 0L, currency, forceDecimals = true)
         Spacer(Modifier.height(8.dp))
         Surface(
           shape = RoundedCornerShape(8.dp),
@@ -1754,38 +1861,41 @@ fun DashboardTopOverviewWidget(
 
 @Composable
 private fun OverviewTypeMetricCell(
-  topSub: String?,
+  topSub: String,
   amountText: String,
   label: String,
   amountColor: Color,
   modifier: Modifier = Modifier,
 ) {
+  val amtSize = when {
+    amountText.length >= 13 -> 11.sp
+    amountText.length >= 10 -> 12.sp
+    else -> 14.sp
+  }
   Column(
-    modifier = modifier.padding(horizontal = 2.dp),
+    modifier = modifier.padding(horizontal = 2.dp, vertical = 4.dp),
     horizontalAlignment = Alignment.Start,
   ) {
-    if (topSub != null) {
-      Text(
-        text = topSub,
-        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
-    } else {
-      Spacer(Modifier.height(14.dp))
-    }
+    Text(
+      text = topSub,
+      style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
+    Spacer(Modifier.height(2.dp))
     Text(
       text = amountText,
-      style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+      style = MaterialTheme.typography.titleSmall.copy(fontSize = amtSize, fontWeight = FontWeight.ExtraBold),
       color = amountColor,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
     )
+    Spacer(Modifier.height(2.dp))
     Text(
       text = label,
-      style = MaterialTheme.typography.labelSmall,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+      color = amountColor.copy(alpha = 0.9f),
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
     )

@@ -2,25 +2,21 @@
 <html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
-<meta name="color-scheme" content="dark light">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#000000">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Vault Tracker Preview</title>
 <style>
-:root { /* Super-Black AMOLED Dark (default) */
-  --ink:#e6e6ea; --muted:#a3a3ae; --line:#24242e; --bg:#000000; --card:#000000; --field:#000000;
-  --accent:#7852d9; --accent-text:#ab91f7; --good:#4cc38a; --warn:#e0a030; --bad:#ff7b72;
-  --income:#4cc38a; --expense:#ff7b72; --loan:#3987e5; --invest:#facc15;
-  --bad-bg:#3b2123; --warn-bg:#382c15; --good-bg:#1b3327; --track:#1e1e26; --toast:#282834;
-  --s1:#3987e5; --s2:#199e70; --s3:#c98500; --s4:#008300; --s5:#9085e9; --s6:#e66767; --other:#7a7a7a;
+:root { /* Permanent Super-Black AMOLED Dark */
+  --ink:#f5f5fa; --muted:#8c8c9e; --line:#21212e; --line-strong:#2e2e40;
+  --bg:#000000; --card:#0a0a0f; --surface-elev:#111118; --field:#14141d;
+  --accent:#00e676; --accent-text:#00e676; --good:#00e676; --warn:#facc15; --bad:#ff453a;
+  --income:#00e676; --expense:#ff453a; --loan:#3b82f6; --invest:#facc15; --insurance:#00e5ff;
+  --bad-bg:rgba(255,69,58,0.12); --warn-bg:rgba(250,204,21,0.12); --good-bg:rgba(0,230,118,0.12);
+  --info-bg:rgba(59,130,246,0.12); --cyan-bg:rgba(0,229,255,0.12);
+  --track:#1b1b26; --toast:#16161f;
+  --s1:#00e676; --s2:#3b82f6; --s3:#facc15; --s4:#ff453a; --s5:#00e5ff; --s6:#a78bfa; --other:#7a7a8c;
   color-scheme: dark;
-}
-:root[data-theme=light] {
-  --ink:#17181a; --muted:#63666c; --line:#e4e5e8; --bg:#f6f7f8; --card:#ffffff; --field:#ffffff;
-  --accent:#6c46cc; --accent-text:#5f3dc4; --good:#0b7a3e; --warn:#b86e00; --bad:#c0301f;
-  --income:#0b7a3e; --expense:#c0301f; --loan:#2a78d6; --invest:#ca8a04;
-  --bad-bg:#fdf1ef; --warn-bg:#fff6e6; --good-bg:#eef8f1; --track:#e9eaec; --toast:#222222;
-  --s1:#2a78d6; --s2:#1baf7a; --s3:#eda100; --s4:#008300; --s5:#4a3aa7; --s6:#e34948; --other:#8a8983;
-  color-scheme: light;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -86,7 +82,7 @@ summary small { color:var(--muted); font-weight:400; display:block; }
 #list .row { padding:10px 12px; }
 .num { font-variant-numeric:tabular-nums; font-weight:700; white-space:nowrap; }
 .num small { color:var(--muted); font-weight:400; }
-.c-income { color:var(--income); } .c-expense { color:var(--expense); } .c-loan { color:var(--loan); } .c-investment { color:var(--invest); }
+.c-income { color:var(--income); } .c-expense { color:var(--expense); } .c-loan { color:var(--loan); } .c-investment { color:var(--invest); } .c-insurance { color:var(--insurance); }
 .bad { color:var(--bad); } .good { color:var(--good); }
 .filters { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px; }
 .filters input[type=search] { grid-column:1/-1; }
@@ -127,10 +123,11 @@ details[data-cat] summary::-webkit-details-marker { display:none; }
 .calc-pad { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-top:10px; }
 .calc-pad button { min-height:46px; border:1px solid var(--line); border-radius:10px; background:var(--field); font-weight:600; cursor:pointer; }
 .calc-pad button.op { color:var(--accent-text); }
-.calc-pad button.eq { background:var(--accent); border-color:var(--accent); color:#fff; }
+.calc-eq-full { width:100%; min-height:48px; margin-top:8px; border:0; border-radius:10px; background:#00e676; color:#000; font-weight:800; font-size:18px; cursor:pointer; }
 .calc-screen { background:var(--field); border:1px solid var(--line); border-radius:10px; padding:12px; text-align:right; }
 .calc-screen small { display:block; color:var(--muted); min-height:18px; }
 .calc-screen b { font-size:26px; display:block; word-break:break-all; }
+.calc-screen .calc-err { color:var(--bad); font-size:12px; font-weight:600; margin-top:4px; }
 #modal { position:fixed; inset:0; background:#0009; z-index:6; display:flex; align-items:flex-end; justify-content:center; }
 .sheet { background:var(--card); width:100%; max-width:560px; max-height:90vh; overflow:auto; border-radius:16px 16px 0 0; padding:16px; border:1px solid var(--line); }
 .pre { white-space:pre-line; }
@@ -172,11 +169,100 @@ summary .num small { display:inline; }
 .exp-row:last-child { border-bottom:0; }
 .exp-row input:not([type=checkbox]) { min-height:36px; padding:5px 8px; font-size:13px; }
 .subhdr { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:10px 0 6px; font-weight:700; display:flex; align-items:center; justify-content:space-between; gap:8px; }
-.ov-kpis { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; align-items:end; padding-bottom:12px; border-bottom:1px solid var(--line); }
+.dash-nav-row { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:10px; }
+.dash-pill-nav { display:flex; align-items:center; justify-content:space-between; border:1px solid var(--line); border-radius:999px; background:var(--card); padding:2px 6px; min-height:44px; }
+.dash-pill-nav button { border:0; background:none; color:var(--muted); width:36px; height:36px; font-size:20px; cursor:pointer; }
+.dash-pill-nav b { font-size:15px; color:#facc15; font-weight:700; white-space:nowrap; }
+.ov-kpis { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; padding-bottom:12px; border-bottom:1px solid var(--line); }
+@media (max-width:360px) { .ov-kpis { grid-template-columns:repeat(2, 1fr); } }
 .ov-kpi { min-width:0; }
-.ov-kpi small { display:block; font-size:10px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.ov-kpi b { display:block; font-size:16px; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.ov-kpi span { display:block; font-size:11px; color:var(--muted); }
+.ov-kpi-sub { font-size:10px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-height:14px; }
+.ov-kpi b { display:block; font-size:14px; line-height:1.25; font-variant-numeric:tabular-nums; word-break:break-word; }
+.ov-kpi-lbl { font-size:11px; color:var(--muted); }
+.dash-sec-hdr { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.dash-sec-hdr b { font-size:15px; }
+.pill-toggles { display:flex; gap:8px; flex:none; }
+.pill-toggle { border:1px solid var(--line); background:var(--field); color:var(--ink); border-radius:8px; padding:5px 12px; font-size:12px; font-weight:600; cursor:pointer; min-height:32px; }
+.pill-toggle.on { background:#00e676; border-color:#00e676; color:#000; font-weight:700; }
+.entry-date-pill { display:flex; align-items:center; justify-content:center; width:100%; min-height:46px; border:1px solid var(--line); border-radius:12px; background:var(--field); color:var(--ink); font-size:16px; font-weight:600; cursor:pointer; margin-bottom:10px; }
+.self-from-to { display:grid; grid-template-columns:78px 1fr 1fr; gap:10px; align-items:end; margin-bottom:11px; }
+.self-from-to .field { margin:0; }
+.self-col { display:flex; flex-direction:column; gap:6px; align-items:stretch; min-width:0; }
+.self-col > span { font-size:12px; color:var(--muted); font-weight:600; text-align:center; line-height:1.2; }
+.self-btn { min-height:48px; width:100%; border-radius:11px; border:1px solid var(--line-strong); background:var(--field); color:var(--muted); display:flex; align-items:center; justify-content:center; gap:6px; font-size:12px; font-weight:700; cursor:pointer; transition:all 0.15s ease; }
+.self-btn .self-dot { width:12px; height:12px; border-radius:50%; border:2px solid var(--muted); flex:none; transition:all 0.15s ease; }
+.self-btn.on { background:var(--good-bg); border-color:var(--good); color:var(--good); }
+.self-btn.on .self-dot { background:var(--good); border-color:var(--good); box-shadow:0 0 8px rgba(0,230,118,0.7); }
+.self-from-to input:not([type=checkbox]), .self-from-to select { min-height:48px; border-radius:11px; }
+@media (max-width:400px) { .self-from-to { grid-template-columns:64px 1fr 1fr; gap:7px; } .self-btn { font-size:11px; gap:4px; padding:0 4px; } }
+.circle-row { display:flex; align-items:center; gap:10px; padding:6px 0; cursor:pointer; background:none; border:0; width:100%; text-align:left; }
+.circle-dot { width:22px; height:22px; border-radius:50%; border:1.5px solid var(--muted); flex:none; }
+.circle-dot.on { border-color:#00e676; background:#00e676; }
+.entry-save-bar { display:flex; align-items:center; gap:12px; margin-top:12px; }
+.star-icon-btn { width:48px; height:48px; border-radius:12px; border:1px solid var(--line); background:var(--field); font-size:24px; color:var(--muted); cursor:pointer; flex:none; display:flex; align-items:center; justify-content:center; }
+.star-icon-btn.on { color:#facc15; border-color:#facc15; background:var(--warn-bg); }
+.btn-save-green { flex:1; min-height:50px; border:0; border-radius:12px; background:#00e676; color:#000; font-size:17px; font-weight:800; cursor:pointer; }
+.wealth-tabs { display:grid; grid-template-columns:repeat(5, minmax(84px, 1fr)); gap:6px; overflow-x:auto; padding-bottom:2px; margin-bottom:12px; scrollbar-width:none; }
+.wealth-tabs::-webkit-scrollbar { display:none; }
+.tab-btn { min-height:46px; padding:0 10px; border-radius:12px; border:1px solid var(--line); background:var(--card); color:var(--muted); font-size:12.5px; font-weight:700; cursor:pointer; white-space:nowrap; transition:all 0.15s ease; }
+.tab-btn:hover { color:var(--ink); border-color:var(--line-strong); }
+.tab-btn.on { background:#00e676; border-color:#00e676; color:#000000; }
+.wealth-note { font-size:11.5px; color:var(--muted); text-align:center; margin:-2px 0 12px; padding:0 8px; }
+.hero { background:radial-gradient(circle at top right, rgba(0,230,118,0.08), transparent 55%), var(--card); border:1px solid var(--line); border-radius:18px; padding:18px 16px; margin-bottom:12px; text-align:center; }
+.hero.inv { background:radial-gradient(circle at top right, rgba(250,204,21,0.10), transparent 55%), var(--card); }
+.hero.loan { background:radial-gradient(circle at top right, rgba(255,69,58,0.10), transparent 55%), var(--card); }
+.hero.ins { background:radial-gradient(circle at top right, rgba(0,229,255,0.10), transparent 55%), var(--card); }
+.hero.bank { background:radial-gradient(circle at top right, rgba(59,130,246,0.11), transparent 55%), var(--card); }
+.hero > span { display:block; font-size:11px; color:var(--muted); font-weight:700; text-transform:uppercase; letter-spacing:0.06em; }
+.hero > b { display:block; font-size:30px; font-weight:800; margin:5px 0 12px; letter-spacing:-0.02em; font-variant-numeric:tabular-nums; }
+.split-pills { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; text-align:left; }
+.split-pills.four { grid-template-columns:repeat(4, 1fr); }
+@media (max-width:560px) { .split-pills.four { grid-template-columns:repeat(2, 1fr); } }
+@media (max-width:440px) { .split-pills { grid-template-columns:1fr; } }
+.split-pill { border:1px solid var(--line); border-radius:12px; padding:10px 11px; background:rgba(20,20,29,0.85); }
+.split-pill span { display:block; font-size:11px; color:var(--muted); font-weight:600; }
+.split-pill b { font-size:13.5px; display:block; margin-top:3px; font-variant-numeric:tabular-nums; }
+.card-hdr { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
+.card-hdr b { font-size:14px; font-weight:700; letter-spacing:-0.01em; }
+.kpi-box { background:var(--field); border:1px solid var(--line); border-radius:12px; padding:11px; min-width:0; }
+.kpi-box span { display:block; font-size:11px; color:var(--muted); font-weight:600; }
+.kpi-box b { display:block; font-size:14px; margin-top:3px; font-variant-numeric:tabular-nums; word-break:break-word; }
+.donut-wrap { display:flex; flex-wrap:wrap; gap:16px; align-items:center; }
+.donut-leg { flex:1; min-width:180px; display:flex; flex-direction:column; gap:6px; }
+.donut-leg-row { display:flex; align-items:center; justify-content:space-between; gap:10px; font-size:12px; padding:3px 0; border-bottom:1px solid rgba(33,33,46,0.6); }
+.donut-leg-row:last-child { border-bottom:0; }
+.donut-leg-name { display:inline-flex; align-items:center; gap:7px; color:var(--ink); font-weight:600; }
+.donut-leg-name i { width:9px; height:9px; border-radius:3px; display:inline-block; flex:none; }
+.donut-leg-val { text-align:right; font-variant-numeric:tabular-nums; }
+.donut-leg-val b { display:block; font-size:12px; }
+.donut-leg-val small { display:block; font-size:10.5px; color:var(--muted); }
+.pct-card { background:var(--field); border:1px solid var(--line); border-radius:13px; padding:12px; margin-bottom:9px; }
+.pct-card:last-child { margin-bottom:0; }
+.pct-top { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; }
+.pct-name-wrap { display:flex; align-items:flex-start; gap:9px; min-width:0; flex:1; }
+.pct-dot { width:9px; height:9px; border-radius:3px; margin-top:5px; flex:none; }
+.pct-title { font-size:13.5px; font-weight:700; color:var(--ink); word-break:break-word; }
+.pct-sub { font-size:11.5px; color:var(--muted); margin-top:2px; }
+.pct-right { text-align:right; flex:none; font-variant-numeric:tabular-nums; }
+.pct-right b { display:block; font-size:13.5px; }
+.pct-chip { display:inline-block; font-size:11.5px; font-weight:800; margin-top:1px; }
+.pct-track { height:7px; border-radius:999px; background:var(--track); overflow:hidden; margin-top:9px; }
+.pct-fill { height:100%; border-radius:999px; transition:width 0.3s ease; }
+.pct-foot { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-top:7px; font-size:11px; color:var(--muted); }
+.badge { display:inline-block; font-size:10px; font-weight:700; padding:2px 6px; border-radius:6px; border:1px solid var(--line-strong); background:var(--surface-elev); color:var(--insurance); margin-left:5px; vertical-align:middle; }
+.badge.overdue { color:var(--bad); border-color:var(--bad); background:var(--bad-bg); }
+.badge.soon { color:var(--warn); border-color:var(--warn); background:var(--warn-bg); }
+.badge.good { color:var(--good); border-color:var(--good); background:var(--good-bg); }
+.badge.info { color:var(--loan); border-color:var(--loan); background:var(--info-bg); }
+.clean-row { display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:52px; padding:10px 0; border-bottom:1px solid var(--line); }
+.clean-row:last-child { border-bottom:0; }
+.clean-row b { display:block; font-size:14px; }
+.clean-row small { display:block; font-size:12px; color:var(--muted); }
+.sec-bar { display:flex; height:11px; border-radius:999px; overflow:hidden; background:var(--track); margin:10px 0 8px; gap:2px; }
+.sec-leg { display:flex; flex-wrap:wrap; gap:6px 12px; font-size:11px; color:var(--muted); }
+.sec-leg span { display:inline-flex; align-items:center; gap:5px; }
+.sec-leg i { width:8px; height:8px; border-radius:3px; display:inline-block; }
+.nw-scroll { overflow-x:auto; }
 .wn-hdr { display:flex; justify-content:space-between; align-items:center; gap:8px; margin:12px 0 10px; flex-wrap:wrap; }
 .wn-dots { display:flex; gap:10px; font-size:12px; font-weight:600; }
 .wn-dots i { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:4px; }
@@ -198,9 +284,6 @@ summary .num small { display:inline; }
 .bva-pct { font-size:10px; font-weight:700; margin-top:4px; }
 .bva-name { height:64px; writing-mode:vertical-rl; transform:rotate(180deg); font-size:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:flex; align-items:center; margin-top:4px; }
 .bva-ico { font-size:15px; padding:3px 0 4px; }
-.bulk-item { display:flex; align-items:center; gap:8px; padding:7px 9px; border:1px solid var(--line); border-radius:8px; margin-bottom:5px; cursor:pointer; }
-.bulk-item.on { border-color:var(--accent); background:var(--toast); }
-.bulk-item input[type=checkbox] { width:17px; height:17px; accent-color:var(--accent); flex:none; margin:0; }
 </style>
 </head>
 <body>
@@ -216,7 +299,7 @@ summary .num small { display:inline; }
 <nav>
   <button data-tab="dashboard"><i>◔</i>Dashboard</button>
   <button data-tab="entries"><i>☰</i>Entries</button>
-  <button data-tab="money"><i>₹</i>Money</button>
+  <button data-tab="wealth"><i>₹</i>Wealth</button>
   <button data-tab="setup"><i>⚙</i>Setup</button>
 </nav>
 <div id="modal" hidden></div>
@@ -236,7 +319,7 @@ const U = {
   rupees: p => (p ? String(p / 100) : ''),
   money(p) {
     const abs = Math.abs(p) / 100;
-    const s = abs.toLocaleString('en-IN', { minimumFractionDigits: Number.isInteger(abs) ? 0 : 2, maximumFractionDigits: 2 });
+    const s = abs.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     return (p < 0 ? '-₹' : '₹') + s;
   },
   fmtPct(pct, decimals = 0) {
@@ -246,6 +329,11 @@ const U = {
     const r = Math.round(pct * f) / f;
     if (r > 100) return '>100%';
     return (decimals > 0 ? r.toFixed(decimals) : String(Math.round(r))) + '%';
+  },
+  fmtSharePct(pct, decimals = 1, signed = false) {
+    if (!Number.isFinite(pct)) return '0.0%';
+    const sign = signed && pct > 0 ? '+' : '';
+    return sign + pct.toFixed(decimals) + '%';
   },
   pct: (part, whole, decimals = 0) => (whole > 0 ? U.fmtPct((part / whole) * 100, decimals) : '—'),
   pad: n => String(n).padStart(2, '0'),
@@ -271,6 +359,13 @@ const U = {
   addMonths(ym, n) { const [y, m] = ym.split('-').map(Number); const d = new Date(y, m - 1 + n, 1); return `${d.getFullYear()}-${U.pad(d.getMonth() + 1)}`; },
   monthName: (ym, short) => new Date(ym + '-01T00:00').toLocaleDateString('en-IN', short ? { month: 'short' } : { month: 'long', year: 'numeric' }),
   dateLabel: iso => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }),
+  datePillLabel: iso => {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return iso;
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const h24 = d.getHours(), h12 = (h24 % 12) || 12, ap = h24 >= 12 ? 'PM' : 'AM';
+    return `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()} ${h12}:${U.pad(d.getMinutes())}${ap}`;
+  },
   sum: (list, f) => list.reduce((a, x) => a + f(x), 0),
   label: x => (x.icon ? `${x.icon} ${x.name}` : x.name),
   options: (list, selected, blank) =>
@@ -278,7 +373,64 @@ const U = {
     list.map(x => `<option value="${U.esc(x.id)}"${x.id === selected ? ' selected' : ''}>${U.esc(U.label(x))}</option>`).join('')
 };
 
-const COLLECTIONS = ['accounts', 'people', 'categories', 'subs', 'txns', 'valuations', 'recurring', 'settings'];
+const ACCOUNT_KINDS = [
+  ['loan', 'Loan'],
+  ['bank', 'Bank'],
+  ['card', 'Credit card'],
+  ['wallet', 'Wallet'],
+  ['demat', 'Demat'],
+  ['equities', 'Equities'],
+  ['govt_deposits', 'Govt Deposits'],
+  ['private_deposits', 'Private Deposits'],
+  ['real_estate', 'Real Estate'],
+  ['commodities', 'Commodities']
+];
+
+const SECTOR_TYPES = [
+  ['EQUITIES', 'Equities', '#3987e5'],
+  ['GOVT_DEPOSIT_EPF', 'Govt / EPF / PPF', '#199e70'],
+  ['PRIVATE_DEPOSIT_FD', 'Private / FD / RD', '#c98500'],
+  ['REAL_ESTATE', 'Real Estate', '#9085e9'],
+  ['COMMODITIES', 'Commodities / Gold', '#facc15'],
+  ['CRYPTO', 'Crypto / Digital', '#38bdf8']
+];
+const LOAN_TYPES = [
+  ['HOME_LOAN', 'Home Loan'],
+  ['AUTO_LOAN', 'Auto Loan'],
+  ['PERSONAL_LOAN', 'Personal Loan'],
+  ['EDUCATION_LOAN', 'Education Loan'],
+  ['GOLD_LOAN', 'Gold Loan'],
+  ['CREDIT_LINE', 'Credit Line / BNPL']
+];
+const INSURANCE_TYPES = [
+  ['TERM_LIFE', 'Term Life'],
+  ['HEALTH', 'Health'],
+  ['LIFE_ENDOWMENT', 'Life Endowment'],
+  ['CRITICAL_ILLNESS', 'Critical Illness'],
+  ['MOTOR', 'Motor'],
+  ['PROPERTY', 'Property']
+];
+const PREMIUM_FREQS = [
+  ['MONTHLY', 'Monthly'],
+  ['QUARTERLY', 'Quarterly'],
+  ['HALF_YEARLY', 'Half-Yearly'],
+  ['ANNUALLY', 'Annually'],
+  ['ONE_TIME', 'One-time']
+];
+const TX_NATURES = {
+  BUY: 'Buy',
+  CONTRIBUTION: 'Contribution / SIP',
+  SELL: 'Sell',
+  REDEMPTION: 'Redemption',
+  DIVIDEND: 'Dividend',
+  INTEREST: 'Interest',
+  VALUE_UPDATE: 'Value Update',
+  EMI_PRINCIPAL: 'EMI Principal',
+  EMI_INTEREST: 'EMI Interest',
+  PREMIUM_PAYMENT: 'Premium Payment'
+};
+
+const COLLECTIONS = ['accounts', 'people', 'categories', 'subs', 'txns', 'valuations', 'recurring', 'assets', 'loans', 'policies', 'settings'];
 const Store = {
   data: null,
   persistent: true,
@@ -286,7 +438,7 @@ const Store = {
   load() {
     const d = Store.empty();
     let raw = null;
-    try { raw = JSON.parse(localStorage.getItem('tracker-v1.2') || 'null'); }
+    try { raw = JSON.parse(localStorage.getItem('tracker-v1.3') || 'null'); }
     catch (e) { Store.persistent = false; }
     if (raw) for (const c of COLLECTIONS) for (const r of Object.values(raw[c] || {})) d[c][r.id] = r;
     Store.data = d;
@@ -302,7 +454,7 @@ const Store = {
       if (o.op === 'put') next[o.c][o.v.id] = o.v; else delete next[o.c][o.id];
     }
     if (Store.persistent) {
-      try { localStorage.setItem('tracker-v1.2', JSON.stringify(next)); }
+      try { localStorage.setItem('tracker-v1.3', JSON.stringify(next)); }
       catch (e) { throw new Error('Browser storage is full or blocked.'); }
     }
     Store.data = next;
@@ -315,68 +467,22 @@ const Store = {
 
 const Seed = {
   CATS: [
-    ['Self Transfer', 'transfer', 'N', ['Bank to Bank', 'Budget', 'Budget Move', 'Wallet', 'Cash Withdrawal', 'Cash Deposit', 'Savings Sweep']],
-    ['Tax', 'expense', 'N', ['Deductions', 'ITR', 'Advance Tax', 'TDS / TCS', 'GST / Cess', 'Professional Tax']],
-    ['EMI', 'expense', 'N', ['Interest', 'Principal*', 'Home / Vehicle EMI*', 'Splitwise EMI', 'Loan Closure*', 'Gadget / Card EMI*']],
-    ['Care', 'expense', 'N', ['Dependents', 'Family', 'Donation', 'Parents Support', 'Child Care', 'Pet Care']],
-    ['Rent', 'expense', 'N', ['House Rent', 'Item Rent', 'Vehicle Rent', 'Employee', 'Maintenance Fee', 'Deposit / Brokerage']],
-    ['Food', 'expense', 'N', ['Regular', 'Food', 'Dine Out', 'Drinks', 'Food Order', 'Coffee & Snacks']],
-    ['Event', 'expense', 'W', ['Event', 'Movies / Shows', 'Occasion', 'Festivals', 'Gifts & Celebrations', 'Concerts & Outings']],
-    ['Travel', 'expense', 'W', ['Fuel Cost', 'Train / Flight', 'Local Transit', 'Trip', 'Transport', 'Hotel & Stays']],
-    ['Utilities', 'expense', 'W', ['Electricity / Water', 'Internet / TV', 'Subscription', 'Cooking Gas', 'Mobile Recharge', 'Cloud & Software']],
-    ['Medical', 'expense', 'N', ['Consultation', 'Medicines', 'Tests', 'Medical Care', 'Supplements', 'Dental & Vision']],
-    ['Charges', 'expense', 'W', ['Bank Charge', 'Penalty', 'Application Fee', 'Settlement', 'Lesson', 'Service Fee']],
-    ['Wellness', 'expense', 'W', ['Gym', 'Sport', 'Habit', 'Well-being', 'Grooming & Salon', 'Therapy & Yoga']],
-    ['Groceries', 'expense', 'W', ['Ration', 'Dairy', 'Fruits / Veg / Meat', 'Snacks', 'Bakery & Bread', 'Beverages']],
-    ['Shopping', 'expense', 'W', ['Clothing', 'Maintenance', 'Seasonal', 'Electronics', 'Vehicle', 'Accessories']],
-    ['Education', 'expense', 'N', ['Fee', 'Course', 'Training', 'Books & Notes', 'Exam & Cert', 'Workshop']],
-    ['Insurance', 'expense', 'N', ['Life', 'Health', 'Vehicle', 'Device', 'Bank', 'Home / Travel']],
-    ['Household', 'expense', 'W', ['Kitchen', 'General', 'Retail', 'Repairs', 'Furniture', 'Cleaning & Maid']],
-    ['Withdraws', 'expense', 'W', ['Internal', 'External', 'ATM Cash Out', 'Card Cash Advance', 'Foreign Forex', 'Misc Outflow']],
-    ['Investment', 'investment', 'N', ['General', 'PF', 'SIP', 'Stocks', 'Crypto', 'FD / Gold']],
-    ['Loans', 'loan', 'N', ['Personal Loan', 'Short Loan', '0% Loan', 'Credit', 'Splitwise', 'Family / Friend Loan']],
-    ['Salary', 'income', 'N', ['Corporate', 'Allowances', 'Claim / Bonus', 'Other Income', 'Freelance / Side', 'Overtime / Stipend']],
-    ['Deposit', 'income', 'W', ['Internal Deposit', 'External Deposit', 'Cashback / Reward', 'Gift Received', 'Rental Income', 'Asset Sale']],
-    ['Refunds', 'income', 'W', ['Pay App', 'E-Commerce', 'Banking', 'Refund', 'Tax Refund', 'Security Deposit']],
-    ['Interest', 'income', 'N', ['Investment Interest', 'Bank Interest', 'FD Interest', 'PPF / Bond Interest', 'P2P Interest', 'Savings Sweep Interest']],
-    ['Returns', 'income', 'N', ['General Return', 'PF Return', 'SIP Return', 'Crypto Return', 'Stock Return', 'Dividends']]
+    ['Transaction', 'transfer', 'N', ['Budget']],
+    ['Expense', 'expense', 'N', ['Food']],
+    ['Salary', 'income', 'N', ['Corporate']],
+    ['Investment', 'investment', 'N', ['Mutual Funds']],
+    ['Loans', 'loan', 'N', ['Salary Loan']],
+    ['Insurance', 'insurance', 'N', ['Term / Health Policy']]
   ],
   ICONS: [
-    '🔁 🏦 🎯 📒 📲 🏧 📥 🧹'
-    , '🏛️ ✂️ 📄 🧾 📑 🏷️   💼 ' 
-    , '📆 📉 💰 🏠 🟠 🔒 📱' 
-    , '🤝 👪 🏡 🎁 ❤️ 🧸 🐶'
-    , '🏠 🏡 🔑 🛵 👔 🏢 📑'
-    , '🍽️ 🍛 🍔 🍴 🥤 📦 ☕'
-    , '🎉 🎊 🎬 🎂 🪔 🎁 🎫'
-    , '✈️ ⛽ 🚆 🚌 🌍 🚚 🏨'
-    , '💡 🚰 📶 🔔 🔥 📱 ☁️'
-    , '🩺 👨‍⚕️ 💊 🔬 🏥 🌿 🦷'
-    , '💳 🏦 🚨 📝 ✨ 📘 🧾'  
-    , '💪 🏋️ 🏸 🎯 💆 💈 🧘'
-    , '🛒 🌾 🥛 🥦 🍪 🍞 🧃'
-    , '🛍️ 👕 🔧 ⛱️ 📱 🚗 🎒'
-    , '🎓 🏫 📚 ✏️ 📖 🏅 💻'
-    , '🛡️ 👴 ⛑️ 🚘 📱 🏦 🏠'
-    ,'🏘️ 🍳 📦 🏬 🛠️ 🛋️ 🧹'
-    , '🏧 ⬆️ ↗️ 💵 💳 💱 📤'
-    ,'📈 💹 🔒 🔄 📊 💰 🪙'
-    , '💸 🤝 ⏳ 🆓 💳 🟠 👥'
-    ,'💼 🏢 ➕ 🎯 💵 💻 ⏱️'
-    , '📥 ⬇️ ↘️ 🎁 🎉 🏠 🏷️'
-    , '↩️ 📲 🛒 🏦 ♻️ 🏛️ 🔑'
-    , '💰 📈 🏦 📜 🛡️ 🤝 💹'
-    ,'🌱 💵 🔒 🔄 💰 📊 💎'
+    '🔁 🎯',
+    '💸 🍽️',
+    '💼 🏢',
+    '📈 💹',
+    '🏦 💳',
+    '🛡️ 🩺'
   ].map(s => s.split(' ')),
-  BASE_ICONS: { me: '🙂'
-  ,'a-slice': '🟣'
-  ,'a-icici': '🏦'
-  ,'a-hdfc': '🏦'
-  ,'a-union': '🏦'
-  ,'a-slicecc': '💵'
-  ,'a-demat': '💵'
-  ,'a-wallet': '💵' 
-  },
+  BASE_ICONS: { me: '🙂' },
   defaultIcon(id) {
     const m = /^c(\d+)(?:s(\d+))?$/.exec(id);
     if (!m) return Seed.BASE_ICONS[id] || '';
@@ -385,17 +491,8 @@ const Seed = {
   ops() {
     const ops = [];
     const put = (c, v) => ops.push({ op: 'put', c, v: c === 'settings' ? v : { ...v, icon: Seed.defaultIcon(v.id) } });
-    put('people', { id: 'me', name: 'Me', self: true, opening: 0 });
-    [
-    ['a-slice', 'Slice', 'bank'],
-    ['a-icici', 'ICICI', 'bank'],
-    ['a-hdfc', 'HDFC', 'bank'],
-    ['a-union', 'Union', 'bank'],
-    ['a-wallet', 'Amazon', 'wallet'],
-    ['a-slicecc', 'Slice Card', 'card'],
-    ['a-demat', 'Demat', 'demat'],
-    ]
-      .forEach(([id, name, kind]) => put('accounts', { id, name, kind, ownerId: 'me', opening: 0 }));
+    put('people', { id: 'me', name: 'Me', self: true, opening: 0, isLoanEntity: false });
+    // No default accounts seeded; users add accounts from Setup or Entry.
     Seed.CATS.forEach(([name, type, need, subs], i) => {
       const categoryId = 'c' + i;
       put('categories', { id: categoryId, name, type, order: i, monthlyBudget: 0, allocUsesPct: false, budgetPct: 0 });
@@ -412,7 +509,29 @@ const Seed = {
 const Ledger = {
   selfId: db => Object.values(db.people).find(p => p.self).id,
   typeOf(db, subId) { const s = db.subs[subId]; return s ? db.categories[s.categoryId].type : null; },
-  typeColorClass: type => type === 'income' ? 'c-income' : type === 'expense' ? 'c-expense' : type === 'loan' ? 'c-loan' : type === 'investment' ? 'c-investment' : '',
+  typeColorClass: type => type === 'income' ? 'c-income' : type === 'expense' ? 'c-expense' : type === 'loan' ? 'c-loan' : type === 'investment' ? 'c-investment' : type === 'insurance' ? 'c-insurance' : '',
+  normalizeKind(k) {
+    const s = String(k || '').toLowerCase();
+    if (s === 'cash') return 'wallet';
+    if (s === 'crypto') return 'demat';
+    if (s === 'investment') return 'equities';
+    return ACCOUNT_KINDS.some(([id]) => id === s) ? s : 'bank';
+  },
+  kindLabel: k => (ACCOUNT_KINDS.find(([id]) => id === Ledger.normalizeKind(k))?.[1] || 'Bank'),
+  isInvestmentAccount: a => !!(a && ['demat', 'equities', 'govt_deposits', 'private_deposits', 'real_estate', 'commodities'].includes(Ledger.normalizeKind(a.kind))),
+  isInvestmentWithdrawal(db, t) {
+    if (Ledger.typeOf(db, t.subId) !== 'investment') return false;
+    if (t.txNature === 'SELL' || t.txNature === 'REDEMPTION' || t.txNature === 'DIVIDEND' || t.txNature === 'INTEREST') return true;
+    if (t.direction === 'get') return true;
+    if (t.direction === 'give') return false;
+    const fromA = t.fromId ? db.accounts[t.fromId] : null;
+    const toA = t.toId ? db.accounts[t.toId] : null;
+    if (fromA && toA) {
+      if (Ledger.isInvestmentAccount(fromA) && !Ledger.isInvestmentAccount(toA)) return true;
+      if (!Ledger.isInvestmentAccount(fromA) && Ledger.isInvestmentAccount(toA)) return false;
+    }
+    return !t.fromId && !!t.toId;
+  },
   effect(db, t) {
     const me = Ledger.selfId(db), type = Ledger.typeOf(db, t.subId);
     const from = t.fromId ? db.accounts[t.fromId] : null, to = t.toId ? db.accounts[t.toId] : null;
@@ -428,6 +547,8 @@ const Ledger = {
       const shares = t.split ? t.split.shares : [{ personId: me, amount: t.amount }];
       for (const s of shares) { owe(s.personId, payer, s.amount); if (s.personId === me) e.mine += s.amount; }
       if (db.subs[t.subId].paysLoan && t.loanPersonId) owe(t.loanPersonId, payer, e.mine);
+    } else if (type === 'insurance') {
+      e.mine = t.amount;
     } else if (type === 'income') {
       if (to) owe(to.ownerId, me, t.amount);
       e.mine = t.amount;
@@ -437,8 +558,10 @@ const Ledger = {
       e.mine = t.amount;
     } else if (type === 'loan') {
       const party = Ledger.loanParty(db, t);
-      if (t.direction === 'give') owe(t.loanPersonId, party, t.amount);
-      else owe(party, t.loanPersonId, t.amount);
+      if (t.loanPersonId) {
+        if (t.direction === 'give') owe(t.loanPersonId, party, t.amount);
+        else owe(party, t.loanPersonId, t.amount);
+      }
       e.mine = party === me ? t.amount : 0;
     }
     return e;
@@ -472,25 +595,30 @@ const Ledger = {
     if (!t.at) return 'Choose a date.';
     if (!type) return 'Choose a sub category.';
     if (!Number.isInteger(t.amount) || t.amount <= 0) return 'Enter an amount above zero.';
-    if (!db.people[t.personId]) return 'Choose the person.';
+    if (!db.people[t.personId]) return 'Choose the entity.';
     if ((t.fromId && !db.accounts[t.fromId]) || (t.toId && !db.accounts[t.toId])) return 'Choose an account.';
     if (t.loanPersonId && !db.people[t.loanPersonId]) return 'Choose who the loan is with.';
     if (type === 'transfer') {
       if (!t.fromId || !t.toId) return 'Choose both accounts for a self transfer.';
       if (t.fromId === t.toId) return 'The two accounts must be different.';
     }
-    if (type === 'expense' && !t.fromId && t.personId === me) return 'Choose an account, or pick the other person who paid.';
+    if (type === 'expense' && !t.fromId && t.personId === me) return 'Choose an account, or pick the other entity who paid.';
+    if (type === 'insurance' && !t.fromId && t.personId === me) return 'Choose the paying account or policy payer entity.';
     if (type === 'income' && !t.toId) return 'Choose the receiving account.';
-    if (type === 'investment' && !t.fromId && !t.toId) return 'Choose an account.';
+    if (type === 'investment') {
+      if (!t.fromId && !t.toId) return 'Choose at least one account for this investment.';
+      if (!t.linkedAssetId && (!t.fromId || !t.toId)) return 'Choose both accounts, or link a Setup Investment Asset.';
+      if (t.fromId && t.toId && t.fromId === t.toId) return 'Source and destination accounts must be different.';
+    }
     if (type === 'loan') {
-      if (!t.loanPersonId || !db.people[t.loanPersonId]) return 'Choose who the loan is with.';
-      if (t.loanPersonId === Ledger.loanParty(db, t)) return 'The loan must be between two different people.';
+      if (!t.linkedLoanId && (!t.loanPersonId || !db.people[t.loanPersonId])) return 'Choose who the loan is with, or link a Setup Loan.';
+      if (t.loanPersonId && t.loanPersonId === Ledger.loanParty(db, t)) return 'The loan must be between two different entities.';
     }
     if (t.split) {
       const s = t.split.shares;
-      if (s.length < 2) return 'A split needs at least 2 people.';
-      if (s.some(x => !db.people[x.personId])) return 'Choose every person in the split.';
-      if (new Set(s.map(x => x.personId)).size !== s.length) return 'Each person can appear only once in a split.';
+      if (s.length < 2) return 'A split needs at least 2 entities.';
+      if (s.some(x => !db.people[x.personId])) return 'Choose every entity in the split.';
+      if (new Set(s.map(x => x.personId)).size !== s.length) return 'Each entity can appear only once in a split.';
       if (s.some(x => !Number.isInteger(x.amount) || x.amount < 0)) return 'Check the split amounts.';
       if (U.sum(s, x => x.amount) !== t.amount) return 'Split shares must add up to the total.';
     }
@@ -520,7 +648,7 @@ const Budget = {
   },
   counted(db, t) {
     const e = Ledger.effect(db, t);
-    if (e.type === 'investment' && !t.fromId) return 0;
+    if (e.type === 'investment' && Ledger.isInvestmentWithdrawal(db, t)) return 0;
     if (e.type === 'loan' && t.direction !== 'give') return 0;
     return e.mine;
   },
@@ -541,8 +669,12 @@ const Budget = {
   totals(rows) {
     const of = (type, key) => U.sum(rows.filter(r => r.type === type), r => r[key]);
     const out = {};
-    for (const type of ['income', 'expense', 'investment', 'loan']) out[type] = { actual: of(type, 'actual'), budget: of(type, 'budget') };
+    for (const type of ['income', 'expense', 'investment', 'loan', 'insurance']) out[type] = { actual: of(type, 'actual'), budget: of(type, 'budget') };
     return out;
+  },
+  previousMonthReport(db, ym, settings) {
+    const prevYm = U.addMonths(ym, -1);
+    return Budget.rangeReport(db, `${prevYm}-01T00:00`, `${prevYm}-${U.pad(U.daysInMonth(prevYm))}T23:59`, settings);
   },
   rangeReport(db, fromAt, toAt, settings) {
     const start = fromAt && toAt && fromAt > toAt ? toAt : fromAt;
@@ -572,7 +704,7 @@ const Budget = {
     const savingsTargetPct = settings?.savingsTarget ?? 20;
     const savingsBasis = plannedBudget > 0 ? plannedBudget : t.income.budget;
     const plannedToSave = Math.round(savingsBasis * savingsTargetPct / 100);
-    const actualSaved = t.income.actual - t.expense.actual;
+    const actualSaved = t.income.actual - t.expense.actual - t.insurance.actual;
     const wantNeedByType = [
       ['expense', 'Expense'], ['income', 'Income'], ['investment', 'Invest'], ['loan', 'Loan']
     ].map(([type, label]) => {
@@ -681,7 +813,7 @@ const Budget = {
   },
   budgetVsActualSummary(catRows) {
     const items = catRows
-      .filter(r => r.type === 'expense' || r.type === 'investment' || r.type === 'loan')
+      .filter(r => ['expense', 'investment', 'loan', 'insurance'].includes(r.type))
       .map(r => {
         const budget = Math.max(0, r.budget || 0), actual = Math.max(0, r.actual || 0);
         const pct = budget > 0 ? (actual / budget * 100) : (actual > 0 ? 100 : 0);
@@ -702,7 +834,7 @@ const Budget = {
     };
   },
   level(type, budget, actual) {
-    if ((type !== 'expense' && type !== 'loan') || budget <= 0) return null;
+    if (!['expense', 'loan', 'insurance'].includes(type) || budget <= 0) return null;
     return actual > budget ? 'over' : actual >= budget * 0.8 ? 'near' : null;
   },
   warnings(rows) {
@@ -717,7 +849,7 @@ const Budget = {
   averageShare(db) {
     const sums = {}; let total = 0;
     for (const t of Object.values(db.txns)) {
-      if (!['expense', 'investment', 'loan'].includes(Ledger.typeOf(db, t.subId))) continue;
+      if (!['expense', 'investment', 'loan', 'insurance'].includes(Ledger.typeOf(db, t.subId))) continue;
       const v = Budget.counted(db, t), c = db.subs[t.subId].categoryId;
       sums[c] = (sums[c] || 0) + v; total += v;
     }
@@ -728,16 +860,16 @@ const Budget = {
     if (editingId) delete others.txns[editingId];
     const rows = Budget.month(others, ym);
     const plannedSubBudget = Budget.plannedMonthBudget(others, ym);
-    const expBudget = U.sum(rows.filter(r => r.type === 'expense' || r.type === 'loan'), r => r.budget);
+    const expBudget = U.sum(rows.filter(r => r.type === 'expense' || r.type === 'loan' || r.type === 'insurance'), r => r.budget);
     const monthlyBudget = plannedSubBudget > 0 ? plannedSubBudget : expBudget;
-    const expLoanSpent = U.sum(rows.filter(r => r.type === 'expense' || r.type === 'loan'), r => r.actual);
+    const expLoanSpent = U.sum(rows.filter(r => r.type === 'expense' || r.type === 'loan' || r.type === 'insurance'), r => r.actual);
     const days = U.daysInMonth(ym);
     const dailyBudget = Math.round(monthlyBudget / Math.max(1, days));
     const txVal = (tx && !Ledger.validate(db, tx)) ? Budget.counted(db, tx) : (Number.isInteger(fallbackAmt) && fallbackAmt > 0 ? fallbackAmt : 0);
     const sub = subId ? db.subs[subId] : null;
     const cat = sub ? db.categories[sub.categoryId] : null;
     const subSpent = sub ? (Budget.actuals(others, ym)[sub.id] || 0) : 0;
-    const projMonthlySpent = expLoanSpent + (cat && (cat.type === 'expense' || cat.type === 'loan') ? txVal : 0);
+    const projMonthlySpent = expLoanSpent + (cat && ['expense', 'loan', 'insurance'].includes(cat.type) ? txVal : 0);
     const monthlyLeft = monthlyBudget > 0 ? (monthlyBudget - projMonthlySpent) : 0;
     const alreadySpentPct = monthlyBudget > 0 ? (projMonthlySpent / monthlyBudget * 100) : 0;
     const txMonthlyPct = monthlyBudget > 0 ? (txVal / monthlyBudget * 100) : 0;
@@ -750,7 +882,7 @@ const Budget = {
     // Live balances for HDFC Emergency Fund & Card Dues
     const bal = Ledger.balances(others);
     const liveAccs = Object.values(db.accounts).filter(a => !a.archived);
-    const hdfcFund = U.sum(liveAccs.filter(a => a.name.toLowerCase().includes('hdfc')), a => bal[a.id] || 0);
+    const hdfcFund = U.sum(liveAccs.filter(a => a.isEmergencyFund || a.name.toLowerCase().includes('hdfc')), a => bal[a.id] || 0);
     const needByMonth = {};
     for (const t of Object.values(others.txns)) {
       const ts = db.subs[t.subId], tc = ts && db.categories[ts.categoryId];
@@ -833,28 +965,417 @@ const Recurring = {
   }
 };
 
+const Console = {
+  sectorMeta(code) {
+    const f = SECTOR_TYPES.find(x => x[0] === code) || SECTOR_TYPES[0];
+    return { code: f[0], label: f[1], color: f[2] };
+  },
+  loanTypeLabel(code) {
+    return (LOAN_TYPES.find(x => x[0] === code) || LOAN_TYPES[0])[1];
+  },
+  insuranceTypeLabel(code) {
+    return (INSURANCE_TYPES.find(x => x[0] === code) || INSURANCE_TYPES[0])[1];
+  },
+  freqLabel(code) {
+    return (PREMIUM_FREQS.find(x => x[0] === code) || PREMIUM_FREQS[3])[1];
+  },
+  nextPremiumDueDate(dueIso, freq) {
+    if (!dueIso) return U.now();
+    if (freq === 'MONTHLY') return U.addStep(dueIso, 'monthly', 1);
+    if (freq === 'QUARTERLY') return U.addStep(dueIso, 'quarterly', 1);
+    if (freq === 'HALF_YEARLY') return U.addStep(dueIso, 'monthly', 6);
+    if (freq === 'ANNUALLY') return U.addStep(dueIso, 'yearly', 1);
+    return dueIso;
+  },
+  annualizedPremium(policy) {
+    if (!policy || policy.isActive === false) return 0;
+    const p = Math.max(0, policy.premiumAmount || 0);
+    if (policy.premiumFrequency === 'MONTHLY') return p * 12;
+    if (policy.premiumFrequency === 'QUARTERLY') return p * 4;
+    if (policy.premiumFrequency === 'HALF_YEARLY') return p * 2;
+    if (policy.premiumFrequency === 'ANNUALLY') return p;
+    return 0;
+  },
+  nextEmiDueDate(startIso, tenureMonths, isClosed, nowIso = U.now()) {
+    if (isClosed || !startIso) return null;
+    const todayStr = nowIso.slice(0, 10);
+    const safeTenure = Math.max(1, Math.min(600, parseInt(tenureMonths, 10) || 12));
+    for (let m = 0; m < safeTenure; m++) {
+      const cand = m === 0 ? startIso : U.addStep(startIso, 'monthly', m);
+      if (cand.slice(0, 10) >= todayStr) return cand;
+    }
+    const baseDay = parseInt(startIso.slice(8, 10), 10) || 1;
+    const timePart = startIso.slice(11, 16) || '09:00';
+    const nowD = new Date(nowIso);
+    const maxDayCur = new Date(nowD.getFullYear(), nowD.getMonth() + 1, 0).getDate();
+    let candD = new Date(nowD.getFullYear(), nowD.getMonth(), Math.min(baseDay, maxDayCur));
+    const nowDay = new Date(nowD.getFullYear(), nowD.getMonth(), nowD.getDate());
+    if (candD < nowDay) {
+      const maxDayNext = new Date(nowD.getFullYear(), nowD.getMonth() + 2, 0).getDate();
+      candD = new Date(nowD.getFullYear(), nowD.getMonth() + 1, Math.min(baseDay, maxDayNext));
+    }
+    return `${candD.getFullYear()}-${U.pad(candD.getMonth() + 1)}-${U.pad(candD.getDate())}T${timePart}`;
+  },
+  applyAssetDelta(asset, nature, amount, revert = false) {
+    const safe = Math.max(0, amount || 0);
+    let delta = 0;
+    if (!nature || nature === 'BUY' || nature === 'CONTRIBUTION') delta = safe;
+    else if (nature === 'SELL' || nature === 'REDEMPTION') delta = -safe;
+    const applied = revert ? -delta : delta;
+    return { ...asset, currentValue: Math.max(0, (asset.currentValue || 0) + applied) };
+  },
+  applyLoanDelta(loan, nature, amount, revert = false) {
+    const safe = Math.max(0, amount || 0);
+    const reduces = !nature || nature === 'EMI_PRINCIPAL';
+    if (!reduces) return loan;
+    const delta = revert ? safe : -safe;
+    const nextOut = Math.max(0, (loan.currentOutstanding || 0) + delta);
+    return { ...loan, currentOutstanding: nextOut, isClosed: nextOut <= 0 };
+  },
+  applyInsurancePayment(policy, txAt) {
+    const nextDue = Console.nextPremiumDueDate(policy.dueDate || txAt, policy.premiumFrequency);
+    const lastPaid = (!policy.lastPaidDate || txAt > policy.lastPaidDate) ? txAt : policy.lastPaidDate;
+    return { ...policy, lastPaidDate: lastPaid, dueDate: nextDue };
+  },
+  deltaOpsForSave(db, prevTx, nextTx) {
+    const assets = {}, loans = {}, policies = {};
+    const getA = id => assets[id] || (db.assets && db.assets[id] ? { ...db.assets[id] } : null);
+    const getL = id => loans[id] || (db.loans && db.loans[id] ? { ...db.loans[id] } : null);
+    const getP = id => policies[id] || (db.policies && db.policies[id] ? { ...db.policies[id] } : null);
+    if (prevTx) {
+      if (prevTx.linkedAssetId && getA(prevTx.linkedAssetId)) {
+        assets[prevTx.linkedAssetId] = Console.applyAssetDelta(getA(prevTx.linkedAssetId), prevTx.txNature, prevTx.amount, true);
+      }
+      if (prevTx.linkedLoanId && getL(prevTx.linkedLoanId)) {
+        loans[prevTx.linkedLoanId] = Console.applyLoanDelta(getL(prevTx.linkedLoanId), prevTx.txNature, prevTx.amount, true);
+      }
+    }
+    if (nextTx) {
+      if (nextTx.linkedAssetId && getA(nextTx.linkedAssetId)) {
+        assets[nextTx.linkedAssetId] = Console.applyAssetDelta(getA(nextTx.linkedAssetId), nextTx.txNature, nextTx.amount, false);
+      }
+      if (nextTx.linkedLoanId && getL(nextTx.linkedLoanId)) {
+        loans[nextTx.linkedLoanId] = Console.applyLoanDelta(getL(nextTx.linkedLoanId), nextTx.txNature, nextTx.amount, false);
+      }
+      if (nextTx.linkedInsuranceId && getP(nextTx.linkedInsuranceId)) {
+        if (!prevTx || prevTx.linkedInsuranceId !== nextTx.linkedInsuranceId) {
+          policies[nextTx.linkedInsuranceId] = Console.applyInsurancePayment(getP(nextTx.linkedInsuranceId), nextTx.at);
+        }
+      }
+    }
+    return [
+      ...Object.values(assets).map(v => ({ op: 'put', c: 'assets', v })),
+      ...Object.values(loans).map(v => ({ op: 'put', c: 'loans', v })),
+      ...Object.values(policies).map(v => ({ op: 'put', c: 'policies', v }))
+    ];
+  },
+  dayDiff(fromIso, toIso) {
+    const a = new Date(fromIso.slice(0, 10) + 'T00:00:00');
+    const b = new Date(toIso.slice(0, 10) + 'T00:00:00');
+    return Math.round((b - a) / 86400000);
+  },
+  summarize(db, nowIso = U.now()) {
+    const txns = Object.values(db.txns || {});
+    const rawAssets = Object.values(db.assets || {});
+    const activeAssets = rawAssets.filter(a => a.isActive !== false);
+    const totalActiveAssetVal = U.sum(activeAssets, a => Math.max(0, a.currentValue || 0));
+
+    const assets = rawAssets.map(asset => {
+      const linked = txns.filter(t => t.linkedAssetId === asset.id);
+      const contribTx = U.sum(linked.filter(t => !t.txNature || t.txNature === 'BUY' || t.txNature === 'CONTRIBUTION'), t => t.amount);
+      const redeemTx = U.sum(linked.filter(t => t.txNature === 'SELL' || t.txNature === 'REDEMPTION'), t => t.amount);
+      const yieldTx = U.sum(linked.filter(t => t.txNature === 'DIVIDEND' || t.txNature === 'INTEREST'), t => t.amount);
+      const contributed = Math.max(0, asset.initialPrincipal || 0) + contribTx;
+      const netInvested = Math.max(0, contributed - redeemTx);
+      const curVal = Math.max(0, asset.currentValue || 0);
+      const absGain = (curVal + redeemTx + yieldTx) - contributed;
+      const roiPct = contributed > 0 ? (absGain * 100) / contributed : 0;
+      const allocPct = (asset.isActive !== false && totalActiveAssetVal > 0) ? (curVal * 100) / totalActiveAssetVal : 0;
+      return { asset, contributed, redeemed: redeemTx, yieldAmt: yieldTx, netInvested, absGain, roiPct, allocPct, linkedTxCount: linked.length };
+    });
+
+    const sectorAllocations = SECTOR_TYPES.map(([code, label, color]) => {
+      const secAssets = assets.filter(x => x.asset.sectorType === code && x.asset.isActive !== false);
+      if (!secAssets.length) return null;
+      const val = U.sum(secAssets, x => Math.max(0, x.asset.currentValue || 0));
+      const contrib = U.sum(secAssets, x => x.contributed);
+      const gain = U.sum(secAssets, x => x.absGain);
+      return {
+        sector: code, label, color, totalValue: val, totalContributed: contrib, totalGain: gain,
+        roiPct: contrib > 0 ? (gain * 100) / contrib : 0,
+        allocPct: totalActiveAssetVal > 0 ? (val * 100) / totalActiveAssetVal : 0,
+        assets: secAssets
+      };
+    }).filter(Boolean).sort((a, b) => b.totalValue - a.totalValue);
+
+    const activeAssetItems = assets.filter(x => x.asset.isActive !== false);
+    const totalContributedAll = U.sum(activeAssetItems, x => x.contributed);
+    const totalGainAll = U.sum(activeAssetItems, x => x.absGain);
+    const overallRoi = totalContributedAll > 0 ? (totalGainAll * 100) / totalContributedAll : 0;
+
+    const loans = Object.values(db.loans || {}).map(loan => {
+      const linked = txns.filter(t => t.linkedLoanId === loan.id);
+      const principalTx = U.sum(linked.filter(t => !t.txNature || t.txNature === 'EMI_PRINCIPAL'), t => t.amount);
+      const interestTx = U.sum(linked.filter(t => t.txNature === 'EMI_INTEREST'), t => t.amount);
+      const sanctioned = Math.max(0, loan.totalSanctioned || 0);
+      const outstanding = loan.isClosed ? 0 : Math.max(0, loan.currentOutstanding || 0);
+      const paidSoFar = Math.max(0, sanctioned - outstanding);
+      const payoffPct = loan.isClosed ? 100 : (sanctioned > 0 ? Math.min(100, (paidSoFar * 100) / sanctioned) : 0);
+      const nextDue = Console.nextEmiDueDate(loan.startDate, loan.tenureMonths, loan.isClosed, nowIso);
+      const daysUntilNextEmi = nextDue ? Console.dayDiff(nowIso, nextDue) : null;
+      return { loan, principalTx, interestTx, paidSoFar, payoffPct, nextDue, daysUntilNextEmi, linkedTxCount: linked.length };
+    });
+
+    const openLoans = loans.filter(x => !x.loan.isClosed);
+    const totalSanctioned = U.sum(loans, x => Math.max(0, x.loan.totalSanctioned || 0));
+    const totalOutstanding = U.sum(openLoans, x => Math.max(0, x.loan.currentOutstanding || 0));
+    const totalLoanPaid = Math.max(0, totalSanctioned - totalOutstanding);
+    const overallLoanPayoff = (loans.length && !openLoans.length) ? 100 : (totalSanctioned > 0 ? Math.min(100, (totalLoanPaid * 100) / totalSanctioned) : 0);
+
+    const policies = Object.values(db.policies || {}).map(policy => {
+      const linked = txns.filter(t => t.linkedInsuranceId === policy.id);
+      const premiumsPaid = U.sum(linked, t => t.amount);
+      const daysUntilDue = policy.dueDate ? Console.dayDiff(nowIso, policy.dueDate) : 0;
+      const isActive = policy.isActive !== false;
+      return {
+        policy, premiumsPaid, daysUntilDue,
+        isOverdue: isActive && daysUntilDue < 0,
+        isDueSoon: isActive && daysUntilDue >= 0 && daysUntilDue <= 15,
+        linkedTxCount: linked.length
+      };
+    });
+
+    const activePols = Object.values(db.policies || {}).filter(p => p.isActive !== false);
+    const lifeCover = U.sum(activePols.filter(p => p.insuranceType === 'TERM_LIFE' || p.insuranceType === 'LIFE_ENDOWMENT'), p => Math.max(0, p.sumAssured || 0));
+    const healthCover = U.sum(activePols.filter(p => p.insuranceType === 'HEALTH' || p.insuranceType === 'CRITICAL_ILLNESS'), p => Math.max(0, p.sumAssured || 0));
+    const otherCover = U.sum(activePols.filter(p => p.insuranceType === 'MOTOR' || p.insuranceType === 'PROPERTY'), p => Math.max(0, p.sumAssured || 0));
+    const totalSumAssured = U.sum(activePols, p => Math.max(0, p.sumAssured || 0));
+    const annualizedPrem = U.sum(activePols, p => Console.annualizedPremium(p));
+
+    return {
+      totalInvestmentValue: totalActiveAssetVal, totalInvestmentContributed: totalContributedAll, totalInvestmentGain: totalGainAll,
+      overallInvestmentRoiPct: overallRoi, sectorAllocations, assets,
+      totalLoanSanctioned: totalSanctioned, totalLoanOutstanding: totalOutstanding, totalLoanPaid, overallLoanPayoffPct: overallLoanPayoff, loans,
+      totalSumAssured, lifeCover, healthCover, otherCover, annualizedPremium: annualizedPrem, policies
+    };
+  },
+  bankSummary(db) {
+    const me = Ledger.selfId(db);
+    const bal = Ledger.balances(db);
+    const txns = Object.values(db.txns || {});
+    const myAccs = Object.values(db.accounts || {}).filter(a => a.ownerId === me && !a.archived);
+    const rows = myAccs.map(a => {
+      const b = Math.round(Number(bal[a.id]) || 0);
+      const count = txns.filter(t => t.fromId === a.id || t.toId === a.id).length;
+      return {
+        account: a,
+        balancePaise: b,
+        positivePaise: Math.max(0, b),
+        duePaise: b < 0 ? -b : 0,
+        sharePct: 0,
+        txCount: count
+      };
+    });
+    const totalPositive = U.sum(rows, r => r.positivePaise);
+    const totalDue = U.sum(rows, r => r.duePaise);
+    const emergencyTotal = U.sum(rows.filter(r => r.account.isEmergencyFund || r.account.name.toLowerCase().includes('hdfc')), r => r.positivePaise);
+    const liquidRows = rows.filter(r => !Ledger.isInvestmentAccount(r.account));
+    const totalLiquid = U.sum(liquidRows, r => r.positivePaise);
+    const withPct = rows.map(r => {
+      let pct = 0;
+      if (r.balancePaise > 0 && totalPositive > 0) pct = (r.balancePaise * 100) / totalPositive;
+      else if (r.balancePaise < 0 && totalDue > 0) pct = (r.duePaise * 100) / totalDue;
+      return { ...r, sharePct: pct };
+    }).sort((a, b) => b.balancePaise - a.balancePaise);
+    return {
+      accounts: withPct,
+      totalPositivePaise: totalPositive,
+      totalLiquidPaise: totalLiquid,
+      totalDuePaise: totalDue,
+      netBankPaise: totalPositive - totalDue,
+      emergencyFundPaise: emergencyTotal
+    };
+  }
+};
+
 const Portfolio = {
   holdings(db, asOf) {
     const txns = Ledger.upTo(db, asOf);
     return Object.values(db.subs).filter(s => db.categories[s.categoryId].type === 'investment').map(s => {
-      const flows = txns.filter(t => t.subId === s.id).map(t => ({ at: t.at, v: t.fromId ? t.amount : -t.amount }));
+      const flows = txns.filter(t => {
+        if (t.subId !== s.id || t.linkedAssetId) return false;
+        const fromInv = t.fromId && Ledger.isInvestmentAccount(db.accounts[t.fromId]);
+        const toInv = t.toId && Ledger.isInvestmentAccount(db.accounts[t.toId]);
+        return !fromInv && !toInv;
+      }).map(t => ({ at: t.at, v: Ledger.isInvestmentWithdrawal(db, t) ? -t.amount : t.amount }));
       const invested = s.opening + U.sum(flows, f => f.v);
       const val = Object.values(db.valuations).filter(v => v.subId === s.id && (!asOf || v.at <= asOf)).sort((a, b) => a.at.localeCompare(b.at)).pop();
       const value = val ? val.value + U.sum(flows.filter(f => f.at > val.at), f => f.v) : invested;
       return { sub: s, name: s.name, invested, value: Math.max(0, value), valuedAt: val ? val.at : null };
     }).filter(h => h.invested || h.value);
   },
+  computeInvestmentReturn(invested, withdrawn) {
+    if (!(withdrawn > 0) || !(invested > 0)) return { pnl: 0, pct: null, isProfit: false, isLoss: false };
+    const pnl = withdrawn - invested;
+    const pct = (pnl * 100) / invested;
+    return { pnl, pct, isProfit: pnl > 0, isLoss: pnl < 0 };
+  },
+  accountHoldings(db, asOf) {
+    const me = Ledger.selfId(db), txns = Ledger.upTo(db, asOf), bal = Ledger.balances(db, asOf);
+    const invIds = new Set();
+    Object.values(db.accounts).filter(a => a.ownerId === me && Ledger.isInvestmentAccount(a)).forEach(a => invIds.add(a.id));
+    for (const t of txns) {
+      if (Ledger.typeOf(db, t.subId) !== 'investment') continue;
+      const w = Ledger.isInvestmentWithdrawal(db, t);
+      if (!w && t.toId && db.accounts[t.toId]?.ownerId === me) invIds.add(t.toId);
+      if (w && t.fromId && db.accounts[t.fromId]?.ownerId === me) invIds.add(t.fromId);
+    }
+    const out = [];
+    for (const accId of invIds) {
+      const a = db.accounts[accId]; if (!a) continue;
+      let invested = Math.max(0, a.opening || 0), withdrawn = 0;
+      for (const t of txns) {
+        const type = Ledger.typeOf(db, t.subId);
+        const fromA = t.fromId ? db.accounts[t.fromId] : null;
+        const toA = t.toId ? db.accounts[t.toId] : null;
+        if (type === 'investment') {
+          const w = Ledger.isInvestmentWithdrawal(db, t);
+          if (!w && t.toId === a.id) invested += t.amount;
+          else if (w && t.fromId === a.id) withdrawn += t.amount;
+        } else if (type === 'transfer' && Ledger.isInvestmentAccount(a)) {
+          if (t.toId === a.id && !Ledger.isInvestmentAccount(fromA)) invested += t.amount;
+          else if (t.fromId === a.id && !Ledger.isInvestmentAccount(toA)) withdrawn += t.amount;
+        }
+      }
+      if (a.archived && !invested && !withdrawn) continue;
+      if (!Ledger.isInvestmentAccount(a) && !invested && !withdrawn) continue;
+      const ret = Portfolio.computeInvestmentReturn(invested, withdrawn);
+      out.push({ account: a, invested, withdrawn, balance: Math.max(0, bal[a.id] || 0), ...ret, holdingsPct: 0 });
+    }
+    const totalWeight = U.sum(out, h => (h.balance > 0 ? h.balance : Math.max(0, h.invested - h.withdrawn)));
+    return out.map(h => {
+      const w = h.balance > 0 ? h.balance : Math.max(0, h.invested - h.withdrawn);
+      return { ...h, holdingsPct: totalWeight > 0 ? (w * 100) / totalWeight : 0 };
+    });
+  },
+  isLoanEntity(db, entity, asOf) {
+    if (!entity || entity.self) return false;
+    if (entity.isLoanEntity) return true;
+    if (Object.values(db.accounts).some(a => a.ownerId === entity.id && Ledger.normalizeKind(a.kind) === 'loan')) return true;
+    return Ledger.upTo(db, asOf).some(t => t.loanPersonId === entity.id || (Ledger.typeOf(db, t.subId) === 'loan' && t.personId === entity.id));
+  },
+  entityInvestmentSummaries(db, asOf) {
+    const txns = Ledger.upTo(db, asOf), bal = Ledger.balances(db, asOf);
+    const nonLoans = Object.values(db.people).filter(p => !p.self && !Portfolio.isLoanEntity(db, p, asOf));
+    const draft = nonLoans.map(entity => {
+      const owned = Object.values(db.accounts).filter(a => a.ownerId === entity.id && !a.archived);
+      const ownedIds = new Set(owned.map(a => a.id));
+      const accRows = owned.map(a => {
+        let putIn = Math.max(0, a.opening || 0), gotBack = 0;
+        for (const t of txns) {
+          if (t.toId === a.id) putIn += t.amount;
+          if (t.fromId === a.id) gotBack += t.amount;
+          if (!t.fromId && !t.toId && t.personId === entity.id && Ledger.typeOf(db, t.subId) === 'income') gotBack += t.amount;
+        }
+        const balance = Math.max(0, bal[a.id] || 0);
+        const ret = Portfolio.computeInvestmentReturn(putIn, gotBack);
+        return { account: a, invested: putIn, withdrawn: gotBack, balance, ...ret, holdingsPct: 0 };
+      });
+      let putInTotal = U.sum(accRows, r => r.invested), gotBackTotal = U.sum(accRows, r => r.withdrawn);
+      for (const t of txns) {
+        const touchesOwned = (t.fromId && ownedIds.has(t.fromId)) || (t.toId && ownedIds.has(t.toId));
+        if (!touchesOwned && t.personId === entity.id) {
+          const type = Ledger.typeOf(db, t.subId);
+          if (type === 'income') gotBackTotal += t.amount;
+          else if (type === 'investment') { if (Ledger.isInvestmentWithdrawal(db, t)) gotBackTotal += t.amount; else putInTotal += t.amount; }
+          else if (type === 'expense') putInTotal += t.amount;
+        }
+      }
+      const netBalance = U.sum(accRows, r => r.balance);
+      const profit = Math.max(0, gotBackTotal - putInTotal);
+      const returnPct = (putInTotal > 0 && gotBackTotal > 0) ? ((gotBackTotal - putInTotal) * 100 / putInTotal) : null;
+      return { entity, putIn: putInTotal, gotBack: gotBackTotal, netBalance, profit, returnPct, holdingsPct: 0, accounts: accRows };
+    });
+    const selfBasis = U.sum(Portfolio.accountHoldings(db, asOf), h => (h.balance > 0 ? h.balance : Math.max(0, h.invested - h.withdrawn)));
+    const entityBasis = U.sum(draft, s => (s.netBalance > 0 ? s.netBalance : Math.max(0, s.putIn - s.gotBack)));
+    const totalBasis = selfBasis + entityBasis;
+    return draft.map(s => {
+      const ew = s.netBalance > 0 ? s.netBalance : Math.max(0, s.putIn - s.gotBack);
+      return {
+        ...s,
+        holdingsPct: totalBasis > 0 ? (ew * 100 / totalBasis) : 0,
+        accounts: s.accounts.map(a => {
+          const w = a.balance > 0 ? a.balance : Math.max(0, a.invested - a.withdrawn);
+          return { ...a, holdingsPct: totalBasis > 0 ? (w * 100 / totalBasis) : 0 };
+        })
+      };
+    });
+  },
+  entityLoanSummaries(db, asOf) {
+    const me = Ledger.selfId(db), txns = Ledger.upTo(db, asOf), bal = Ledger.balances(db, asOf), dues = Ledger.dues(db, asOf);
+    const loanEntities = Object.values(db.people).filter(p => !p.self && Portfolio.isLoanEntity(db, p, asOf));
+    return loanEntities.map(entity => {
+      const due = dues.find(d => (d.debtor === entity.id && d.creditor === me) || (d.creditor === entity.id && d.debtor === me));
+      const netOutstanding = !due ? 0 : (due.debtor === entity.id ? due.amount : -due.amount);
+      let count = 0, lastAt = null;
+      let totalGave = Math.max(0, entity.opening || 0), totalGot = Math.max(0, -(entity.opening || 0));
+      for (const t of txns) {
+        const eff = Ledger.effect(db, t);
+        const touches = t.loanPersonId === entity.id || eff.debts.some(([d, c]) => d === entity.id || c === entity.id);
+        if (touches) {
+          count++;
+          if (!lastAt || t.at > lastAt) lastAt = t.at;
+        }
+        for (const [d, c, amt] of eff.debts) {
+          if (d === entity.id && c === me) totalGave += amt;
+          else if (c === entity.id && d === me) totalGot += amt;
+        }
+      }
+      const isLender = netOutstanding >= 0 && totalGave >= totalGot;
+      const basis = isLender ? totalGave : totalGot;
+      const settledAmt = isLender ? totalGot : totalGave;
+      const progress = basis > 0 ? Math.min(100, Math.max(0, settledAmt * 100 / basis)) : (count > 0 && netOutstanding === 0 ? 100 : 0);
+      const interestOrExtra = basis > 0 && settledAmt > basis ? settledAmt - basis : 0;
+      const loanAccounts = Object.values(db.accounts).filter(a => !a.archived && a.ownerId === entity.id && Ledger.normalizeKind(a.kind) === 'loan');
+      const loanAccountBalance = U.sum(loanAccounts, a => bal[a.id] || 0);
+      return {
+        entity, principalLent: totalGave, principalBorrowed: totalGot,
+        netOutstanding, interestOrExtra, repaymentProgressPct: progress,
+        isSettled: netOutstanding === 0 && (count > 0 || loanAccounts.length > 0),
+        txCount: count, lastAt, loanAccounts, loanAccountBalance
+      };
+    });
+  },
   netWorth(db, asOf) {
-    const me = Ledger.selfId(db), bal = Ledger.balances(db, asOf);
+    const me = Ledger.selfId(db), bal = Ledger.balances(db, asOf), txnsUpTo = Ledger.upTo(db, asOf);
     const mine = Object.values(db.accounts).filter(a => a.ownerId === me);
-    const cash = U.sum(mine.filter(a => bal[a.id] > 0), a => bal[a.id]);
-    const cardAndOverdraft = -U.sum(mine.filter(a => bal[a.id] < 0), a => bal[a.id]);
-    const holdings = Portfolio.holdings(db, asOf), investments = U.sum(holdings, h => h.value);
+    const cashAccs = mine.filter(a => !Ledger.isInvestmentAccount(a));
+    const invAccs = mine.filter(a => Ledger.isInvestmentAccount(a));
+    const cash = U.sum(cashAccs.filter(a => bal[a.id] > 0), a => bal[a.id]);
+    const cardAndOverdraft = -U.sum(cashAccs.filter(a => bal[a.id] < 0), a => bal[a.id]);
+    const holdings = Portfolio.holdings(db, asOf);
+    const accountHoldings = Portfolio.accountHoldings(db, asOf);
+    const invAccSum = U.sum(invAccs, a => Math.max(0, bal[a.id] || 0));
+    const consoleInv = !asOf
+      ? U.sum(Object.values(db.assets || {}).filter(a => a.isActive !== false), a => Math.max(0, a.currentValue || 0))
+      : U.sum(Object.values(db.assets || {}).filter(a => a.isActive !== false && (!a.setupDate || a.setupDate <= asOf)), a => {
+          let cur = { ...a, currentValue: Math.max(0, a.initialPrincipal || 0) };
+          txnsUpTo.filter(t => t.linkedAssetId === a.id).forEach(t => { cur = Console.applyAssetDelta(cur, t.txNature, t.amount, false); });
+          return Math.max(0, cur.currentValue || 0);
+        });
+    const consoleLoanDebt = !asOf
+      ? U.sum(Object.values(db.loans || {}).filter(l => !l.isClosed), l => Math.max(0, l.currentOutstanding || 0))
+      : U.sum(Object.values(db.loans || {}).filter(l => !l.startDate || l.startDate <= asOf), l => {
+          let cur = { ...l, currentOutstanding: Math.max(0, l.totalSanctioned || 0), isClosed: false };
+          txnsUpTo.filter(t => t.linkedLoanId === l.id).forEach(t => { cur = Console.applyLoanDelta(cur, t.txNature, t.amount, false); });
+          return Math.max(0, cur.currentOutstanding || 0);
+        });
+    const investments = U.sum(holdings, h => h.value) + invAccSum + consoleInv;
     const dues = Ledger.dues(db, asOf);
     const receivable = U.sum(dues.filter(d => d.creditor === me), d => d.amount);
     const payable = U.sum(dues.filter(d => d.debtor === me), d => d.amount);
-    const assets = cash + investments + receivable, liabilities = cardAndOverdraft + payable;
-    return { cash, investments, receivable, payable, cardAndOverdraft, assets, liabilities, net: assets - liabilities, holdings, dues };
+    const assets = cash + investments + receivable, liabilities = cardAndOverdraft + payable + consoleLoanDebt;
+    return { cash, investments, consoleInv, consoleLoanDebt, receivable, payable, cardAndOverdraft, assets, liabilities, net: assets - liabilities, holdings, accountHoldings, dues };
   }
 };
 
@@ -911,13 +1432,76 @@ const Charts = {
     return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img"><text x="2" y="12">max ₹${Charts.short(max)}</text><line x1="0" x2="${W}" y1="${base}" y2="${base}"/>${body}</svg>
       <ul class="keys">${series.map(s => `<li><i style="background:${s.color}"></i>${U.esc(s.name)}</li>`).join('')}</ul>`;
   },
+  palette: ['#00E676', '#3B82F6', '#FACC15', '#FF453A', '#00E5FF', '#A78BFA', '#F59E0B', '#EC4899'],
+  richDonut(items, title) {
+    const clean = (items || []).filter(x => x.value > 0);
+    const total = U.sum(clean, x => x.value);
+    if (!total) return '<p class="empty">No positive values to visualize yet.</p>';
+    const r = 46, cx = 64, cy = 64, circ = 2 * Math.PI * r;
+    let offset = 0;
+    const arcs = clean.map((item, idx) => {
+      const len = (item.value / total) * circ;
+      const color = item.color || Charts.palette[idx % Charts.palette.length];
+      const svg = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${color}" stroke-width="16" stroke-dasharray="${len.toFixed(2)} ${circ.toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 ${cx} ${cy})"/>`;
+      offset += len;
+      return svg;
+    }).join('');
+    const legend = clean.map((item, idx) => {
+      const color = item.color || Charts.palette[idx % Charts.palette.length];
+      const pct = (item.value * 100 / total).toFixed(1) + '%';
+      return `<div class="donut-leg-row"><span class="donut-leg-name"><i style="background:${color}"></i>${U.esc(item.name)}</span><span class="donut-leg-val"><b>${U.money(item.value)}</b><small>${pct}</small></span></div>`;
+    }).join('');
+    return `<div class="donut-wrap"><svg width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="${U.esc(title || 'Chart')}"><circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#1C1C26" stroke-width="16"/>${arcs}<text x="${cx}" y="${cy + 4}" text-anchor="middle" fill="#F5F5FA" font-size="10.5" font-weight="700">${U.esc(title || '')}</text></svg><div class="donut-leg">${legend}</div></div>`;
+  },
+  shareBars(items) {
+    if (!items || !items.length) return '<p class="empty">Nothing recorded yet. Add entries from Entry or configure items in Setup.</p>';
+    return items.map((item, idx) => {
+      const color = item.color || Charts.palette[idx % Charts.palette.length];
+      const pctVal = Number.isFinite(item.pct) ? Math.max(0, Math.min(100, item.pct)) : 0;
+      const pctLabel = Number.isFinite(item.pct) ? U.fmtSharePct(item.pct, 1) : '0.0%';
+      const badge = item.badgeText ? `<span class="badge ${U.esc(item.badgeCls || '')}">${U.esc(item.badgeText)}</span>` : '';
+      return `<div class="pct-card">
+        <div class="pct-top">
+          <div class="pct-name-wrap">
+            <span class="pct-dot" style="background:${color}"></span>
+            <div style="min-width:0">
+              <div class="pct-title">${U.esc(item.name)}${badge}</div>
+              ${item.subText ? `<div class="pct-sub">${U.esc(item.subText)}</div>` : ''}
+            </div>
+          </div>
+          <div class="pct-right">
+            <b style="color:${item.valColor || 'var(--ink)'}">${U.money(item.valuePaise)}</b>
+            <span class="pct-chip" style="color:${color}">${pctLabel}</span>
+          </div>
+        </div>
+        <div class="pct-track"><div class="pct-fill" style="width:${pctVal.toFixed(1)}%;background:${color}"></div></div>
+        ${(item.footLeft || item.footRight) ? `<div class="pct-foot"><span>${U.esc(item.footLeft || '')}</span><span>${U.esc(item.footRight || '')}</span></div>` : ''}
+      </div>`;
+    }).join('');
+  },
   line(labels, values) {
-    const max = Math.max(0, ...values), min = Math.min(0, ...values), span = max - min || 1;
-    const W = 340, x = i => 28 + i * (W - 56) / Math.max(1, labels.length - 1), y = v => 20 + (max - v) / span * 95;
-    return `<svg class="chart" viewBox="0 0 ${W} 150" role="img"><line x1="0" x2="${W}" y1="${y(0)}" y2="${y(0)}"/>
-      <polyline fill="none" style="stroke:var(--accent)" stroke-width="2" points="${values.map((v, i) => `${x(i)},${y(v)}`).join(' ')}"/>
-      ${values.map((v, i) => `<circle cx="${x(i)}" cy="${y(v)}" r="4" style="fill:var(--accent)"/><text x="${x(i)}" y="142" text-anchor="middle">${U.esc(labels[i])}</text>`).join('')}
-      <text x="${x(values.length - 1)}" y="${y(values[values.length - 1]) - 9}" text-anchor="end">₹${Charts.short(values[values.length - 1])}</text></svg>`;
+    if (!labels || !labels.length) return '<p class="empty">No historical data yet.</p>';
+    const w = Math.max(340, labels.length * 88), h = 210, padL = 26, padR = 26, padT = 30, padB = 34;
+    const minV = Math.min(0, ...values), maxV = Math.max(100, ...values), span = (maxV - minV) || 1;
+    const stepX = labels.length > 1 ? (w - padL - padR) / (labels.length - 1) : 0;
+    const pts = values.map((v, i) => ({
+      x: labels.length > 1 ? padL + i * stepX : w / 2,
+      y: h - padB - ((v - minV) / span) * (h - padT - padB),
+      v, lbl: labels[i]
+    }));
+    const grid = [0, 0.5, 1].map(f => {
+      const y = h - padB - f * (h - padT - padB);
+      return `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${w - padR}" y2="${y.toFixed(1)}" stroke="#1E1E2A" stroke-dasharray="3 4"/>`;
+    }).join('');
+    const path = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+    const areaPath = pts.length > 1 ? `${path} L${pts[pts.length - 1].x.toFixed(1)},${h - padB} L${pts[0].x.toFixed(1)},${h - padB} Z` : '';
+    const dots = pts.map(p => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4.5" fill="#00E676" stroke="#000000" stroke-width="2"/>
+      <text x="${p.x.toFixed(1)}" y="${(p.y - 11).toFixed(1)}" text-anchor="middle" fill="#F5F5FA" font-size="9.5" font-weight="700">${U.esc(U.money(p.v))}</text>
+      <text x="${p.x.toFixed(1)}" y="${h - 10}" text-anchor="middle" fill="#8C8C9E" font-size="10.5" font-weight="600">${U.esc(p.lbl)}</text>`).join('');
+    return `<div class="nw-scroll"><svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="Yearly Net Worth Trend">
+      <defs><linearGradient id="nwGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#00E676" stop-opacity="0.22"/><stop offset="100%" stop-color="#00E676" stop-opacity="0"/></linearGradient></defs>
+      ${grid}${areaPath ? `<path d="${areaPath}" fill="url(#nwGrad)"/>` : ''}
+      <path d="${path}" fill="none" stroke="#00E676" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>${dots}</svg></div>`;
   },
   pie(items, title) {
     const list = items.filter(i => i.value > 0).sort((a, b) => b.value - a.value);
@@ -998,12 +1582,20 @@ const Charts = {
     return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Want vs Need percent">${grid}${body}</svg>
       <ul class="keys"><li><i style="background:var(--good)"></i>Need %</li><li><i style="background:var(--warn)"></i>Want %</li></ul>`;
   },
-  topOverviewWidget(ym, rpt) {
-    const t = rpt.totals, base = rpt.plannedBudget > 0 ? rpt.plannedBudget : t.income.actual;
+  topOverviewWidget(ym, rpt, prevRpt) {
+    const t = rpt.totals, incActual = prevRpt ? prevRpt.totals.income.actual : t.income.actual;
+    const prevYm = U.addMonths(ym, -1);
+    const prevLabel = new Date(prevYm + '-01T00:00').toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
+    const base = rpt.plannedBudget > 0 ? rpt.plannedBudget : incActual;
     const baseWord = rpt.plannedBudget > 0 ? 'Budget' : 'Income';
     const pctTxt = v => (base > 0 ? U.fmtPct(v / base * 100) : '0%') + ' of ' + baseWord;
     const wnByType = Object.fromEntries(rpt.wantNeedByType.map(r => [r.type, r]));
-    const totNeed = U.sum(rpt.wantNeedByType, r => r.need), totWant = U.sum(rpt.wantNeedByType, r => r.want);
+    if (prevRpt) {
+      const prevInc = prevRpt.wantNeedByType.find(r => r.type === 'income');
+      if (prevInc) wnByType.income = prevInc;
+    }
+    const wnRows = Object.values(wnByType);
+    const totNeed = U.sum(wnRows, r => r.need), totWant = U.sum(wnRows, r => r.want);
     const totNW = totNeed + totWant;
     const oNeedPct = totNW > 0 ? Math.round(totNeed / totNW * 100) : 0;
     const oWantPct = totNW > 0 ? Math.max(0, 100 - oNeedPct) : 0;
@@ -1018,17 +1610,26 @@ const Charts = {
         <div class="wn-lbl">${lbl}</div>
       </div>`;
     }).join('');
-    return `<div class="monthnav">
-        <button type="button" data-act="mPrev" aria-label="Previous month">‹</button>
-        <b>${U.esc(U.monthName(ym, false))}</b>
-        <button type="button" data-act="mNext" aria-label="Next month">›</button>
+    const [ymYear, ymMon] = ym.split('-');
+    const fullMonthName = new Date(ym + '-01T00:00').toLocaleDateString('en-IN', { month: 'long' });
+    return `<div class="dash-nav-row">
+        <div class="dash-pill-nav">
+          <button type="button" data-act="mPrev" aria-label="Previous month">‹</button>
+          <b>${U.esc(fullMonthName)}</b>
+          <button type="button" data-act="mNext" aria-label="Next month">›</button>
+        </div>
+        <div class="dash-pill-nav">
+          <button type="button" data-act="yPrev" aria-label="Previous year">‹</button>
+          <b>${U.esc(ymYear)}</b>
+          <button type="button" data-act="yNext" aria-label="Next year">›</button>
+        </div>
       </div>
       <section>
         <div class="ov-kpis">
-          <div class="ov-kpi"><b class="c-income">₹${Charts.short(t.income.actual)}</b><span>Income</span></div>
-          <div class="ov-kpi"><small>${pctTxt(t.expense.actual)}</small><b class="c-expense">₹${Charts.short(t.expense.actual)}</b><span>Expense</span></div>
-          <div class="ov-kpi"><small>${pctTxt(t.investment.actual)}</small><b class="c-investment">₹${Charts.short(t.investment.actual)}</b><span>Investment</span></div>
-          <div class="ov-kpi"><small>${pctTxt(t.loan.actual)}</small><b class="c-loan">₹${Charts.short(t.loan.actual)}</b><span>Loan</span></div>
+          <div class="ov-kpi"><div class="ov-kpi-sub">from ${U.esc(prevLabel)}</div><b class="c-income">${U.money(incActual)}</b><div class="ov-kpi-lbl">Income</div></div>
+          <div class="ov-kpi"><div class="ov-kpi-sub">${pctTxt(t.expense.actual)}</div><b class="c-expense">${U.money(t.expense.actual)}</b><div class="ov-kpi-lbl">Expense</div></div>
+          <div class="ov-kpi"><div class="ov-kpi-sub">${pctTxt(t.investment.actual)}</div><b class="c-investment">${U.money(t.investment.actual)}</b><div class="ov-kpi-lbl">Investment</div></div>
+          <div class="ov-kpi"><div class="ov-kpi-sub">${pctTxt(t.loan.actual)}</div><b class="c-loan">${U.money(t.loan.actual)}</b><div class="ov-kpi-lbl">Loan</div></div>
         </div>
         <div class="wn-hdr">
           <strong style="font-size:14px">Want Vs Need</strong>
@@ -1077,36 +1678,51 @@ const Entry = {
   draft: null,
   fresh() {
     const db = Store.data, me = Ledger.selfId(db), live = Object.values(db.accounts).filter(a => !a.archived);
-    const slice = live.find(a => a.name.toLowerCase().includes('slice') || a.id.includes('slice'));
     const last = db.settings.main.lastAccountId;
-    const acc = slice ? slice.id : (live.some(a => a.id === last) ? last : (live.find(a => a.ownerId === me) || {}).id || '');
-    return { id: null, at: U.now(), account: acc, account2: '', categoryId: '', subId: '', direction: '', loanPersonId: '',
+    const acc = live.some(a => a.id === last) ? last : (live.find(a => a.ownerId === me) || live[0] || {}).id || '';
+    return { id: null, at: U.now(), editingAt: false, account: acc, account2: '', categoryId: '', subId: '', direction: '', loanPersonId: '',
+      linkedAssetId: '', linkedLoanId: '', linkedInsuranceId: '', txNature: '',
       important: false, amount: '', note: '', personId: me, split: false, shares: [], repeatFreq: '', dirty: false };
   },
   edit(t) {
-    const type = Ledger.typeOf(Store.data, t.subId);
-    const incoming = type === 'income' || (type === 'investment' && !t.fromId) || (type === 'loan' && t.direction === 'get');
+    const db = Store.data, type = Ledger.typeOf(db, t.subId);
+    const invWithdraw = type === 'investment' && Ledger.isInvestmentWithdrawal(db, t);
+    const incoming = type === 'income' || (type === 'loan' && t.direction === 'get');
     Entry.draft = {
-      id: t.id, at: t.at, account: (incoming ? t.toId : t.fromId) || 'ext', account2: type === 'transfer' ? t.toId : '',
-      categoryId: Store.data.subs[t.subId].categoryId, subId: t.subId,
-      direction: type === 'investment' ? (t.fromId ? 'give' : 'get') : t.direction || '', loanPersonId: t.loanPersonId || '',
+      id: t.id, at: t.at, editingAt: false,
+      account: (type === 'transfer' || type === 'investment') ? (t.fromId || '') : ((incoming ? t.toId : t.fromId) || 'ext'),
+      account2: (type === 'transfer' || type === 'investment') ? (t.toId || '') : '',
+      categoryId: db.subs[t.subId].categoryId, subId: t.subId,
+      direction: type === 'investment' ? (invWithdraw ? 'get' : 'give') : (t.direction || ''),
+      loanPersonId: t.loanPersonId || '',
+      linkedAssetId: t.linkedAssetId || '', linkedLoanId: t.linkedLoanId || '',
+      linkedInsuranceId: t.linkedInsuranceId || '', txNature: t.txNature || '',
       important: t.important, amount: U.rupees(t.amount), note: t.note, personId: t.personId, split: !!t.split,
       shares: t.split ? t.split.shares.map(s => ({ personId: s.personId, amount: U.rupees(s.amount), manual: true })) : [], repeatFreq: '', dirty: true
     };
     App.go('add');
   },
   type() { const c = Store.get('categories', Entry.draft.categoryId); return c ? c.type : 'expense'; },
-  incoming() { const d = Entry.draft, type = Entry.type(); return type === 'income' || ((type === 'investment' || type === 'loan') && d.direction === 'get'); },
+  incoming() { const d = Entry.draft, type = Entry.type(); return type === 'income' || (type === 'loan' && d.direction === 'get'); },
   toTxn() {
     const d = Entry.draft, type = Entry.type(), acc = d.account && d.account !== 'ext' ? d.account : null, sub = Store.get('subs', d.subId);
     const amount = U.paise(d.amount), incoming = Entry.incoming();
+    const isTwoAcc = type === 'transfer' || type === 'investment';
+    let txNature = null;
+    if (type === 'investment' && d.linkedAssetId) txNature = d.txNature || (d.direction === 'get' ? 'REDEMPTION' : 'BUY');
+    else if ((type === 'loan' || (sub && sub.paysLoan)) && d.linkedLoanId) txNature = d.txNature || 'EMI_PRINCIPAL';
+    else if (type === 'insurance' && d.linkedInsuranceId) txNature = d.txNature || 'PREMIUM_PAYMENT';
     return {
       id: d.id || U.uid(), at: d.at, amount, subId: d.subId,
-      fromId: type === 'transfer' || !incoming ? acc : null,
-      toId: type === 'transfer' ? d.account2 || null : incoming ? acc : null,
+      fromId: isTwoAcc || !incoming ? acc : null,
+      toId: isTwoAcc ? (d.account2 && d.account2 !== 'ext' ? d.account2 : null) : (incoming ? acc : null),
       personId: d.personId, important: d.important, note: d.note.trim(),
-      direction: type === 'loan' ? d.direction || 'give' : null,
+      direction: (type === 'loan' || type === 'investment') ? (d.direction || 'give') : null,
       loanPersonId: type === 'loan' || (sub && sub.paysLoan) ? d.loanPersonId || null : null,
+      linkedAssetId: type === 'investment' ? (d.linkedAssetId || null) : null,
+      linkedLoanId: (type === 'loan' || (sub && sub.paysLoan)) ? (d.linkedLoanId || null) : null,
+      linkedInsuranceId: type === 'insurance' ? (d.linkedInsuranceId || null) : null,
+      txNature,
       split: type === 'expense' && d.split ? { shares: d.shares.map(s => ({ personId: s.personId, amount: U.paise(s.amount || '0') })) } : null
     };
   },
@@ -1153,11 +1769,34 @@ const Entry = {
         </div>
       </div>${meterHtml}${warn}</div>`;
   },
+  investmentPreviewHtml() {
+    const d = Entry.draft;
+    if (!d || Entry.type() !== 'investment') return '';
+    const isWithdraw = (d.direction || 'give') === 'get';
+    const invAccId = isWithdraw ? d.account : d.account2;
+    if (!invAccId) return '';
+    const db = Store.data;
+    const cleanDb = d.id ? { ...db, txns: Object.fromEntries(Object.entries(db.txns).filter(([k]) => k !== d.id)) } : db;
+    const h = Portfolio.accountHoldings(cleanDb).find(x => x.account.id === invAccId);
+    if (!h) return '';
+    const amt = U.paise(d.amount);
+    if (isWithdraw && Number.isInteger(amt) && amt > 0 && h.invested > 0) {
+      const projOut = h.withdrawn + amt;
+      const ret = Portfolio.computeInvestmentReturn(h.invested, projOut);
+      if (ret.pct != null) {
+        const cls = ret.isProfit ? 'good' : ret.isLoss ? 'bad' : 'info';
+        const label = ret.isProfit ? `Interest generated: +${ret.pct.toFixed(2)}% (+${U.money(ret.pnl)})`
+          : ret.isLoss ? `Loss of money: ${ret.pct.toFixed(2)}% (-${U.money(-ret.pnl)})` : 'Break-even: 0.00%';
+        return `<div class="banner ${cls}"><b>${U.esc(h.account.name)} · ${label}</b><br>Taking out ${U.money(projOut)} vs ${U.money(h.invested)} invested</div>`;
+      }
+    }
+    return `<div class="banner info"><b>${U.esc(h.account.name)}</b><br>Put in ${U.money(h.invested)} · Current balance ${U.money(h.balance)}</div>`;
+  },
   render() {
     const d = Entry.draft || (Entry.draft = Entry.fresh()), db = Store.data, me = Ledger.selfId(db), type = Entry.type(), sub = db.subs[d.subId];
     const accounts = Object.values(db.accounts).filter(a => !a.archived || a.id === d.account || a.id === d.account2)
-      .map(a => ({ id: a.id, icon: a.icon, name: a.ownerId === me ? a.name : `${a.name} (${db.people[a.ownerId].name})` }));
-    const people = Object.values(db.people), cats = Object.values(db.categories).sort((a, b) => a.order - b.order);
+      .map(a => ({ id: a.id, icon: a.icon, name: a.ownerId === me ? a.name : `${a.name} (${db.people[a.ownerId]?.name || 'Entity'})` }));
+    const entities = Object.values(db.people), cats = Object.values(db.categories).sort((a, b) => a.order - b.order);
     const catGroups = Object.entries(App.TYPES).map(([k, label]) => `<optgroup label="${label}">${U.options(cats.filter(c => c.type === k), d.categoryId)}</optgroup>`).join('');
     const subsOf = id => Object.values(db.subs).filter(s => s.categoryId === id).sort((a, b) => a.order - b.order);
     const subOptions = d.categoryId ? U.options(subsOf(d.categoryId), d.subId)
@@ -1165,48 +1804,82 @@ const Entry = {
     const field = (label, html) => `<label class="field"><span>${label}</span>${html}</label>`;
     const seg = (name, value, opts) => `<div class="seg" role="group">${opts.map(([v, l]) =>
       `<button type="button" data-act="seg" data-name="${name}" data-v="${v}" class="${v === value ? 'on' : ''}">${l}</button>`).join('')}</div>`;
-    const accountSelect = (key, label, extra) => field(label,
-      `<select data-f="${key}"><option value="">Choose account</option>${U.options(accounts, d[key])}${extra ? `<option value="ext"${d[key] === 'ext' ? ' selected' : ''}>${extra}</option>` : ''}</select>`);
+    const accountSelect = (key, label, extra, blank = 'Choose') => field(label,
+      `<select data-f="${key}"><option value="">${U.esc(blank)}</option>${U.options(accounts, d[key])}${extra ? `<option value="ext"${d[key] === 'ext' ? ' selected' : ''}>${extra}</option>` : ''}</select>`);
 
-    let account = '';
-    if (type === 'transfer') account = `<div class="two">${accountSelect('account', 'From account')}${accountSelect('account2', 'To account')}</div>`;
-    else {
-      if (type === 'investment' || type === 'loan') {
+    let dirBanner = '', accRow = '', extraLoan = '', consoleLinkHtml = '', invBanner = '';
+    const selfBtn = `<div class="self-col"><span>Self</span><button type="button" class="self-btn ${type === 'transfer' ? 'on' : ''}" data-act="toggleSelf" aria-pressed="${type === 'transfer'}"><i class="self-dot"></i>${type === 'transfer' ? 'On' : 'Off'}</button></div>`;
+    const disabledTo = field('To', `<select disabled><option>Choose</option></select>`);
+    const disabledFrom = field('From', `<select disabled><option>External</option></select>`);
+
+    if (type === 'transfer') {
+      accRow = `<div class="self-from-to">${selfBtn}${accountSelect('account', 'From')}${accountSelect('account2', 'To')}</div>`;
+    } else if (type === 'investment') {
+      d.direction = d.direction || 'give';
+      const isWithdraw = d.direction === 'get';
+      dirBanner = seg('direction', d.direction, [['give', 'Invest money<small>From → To Inv / Asset</small>'], ['get', 'Take money out<small>Inv / Asset → Bank</small>']]);
+      const fromBlank = (d.linkedAssetId && isWithdraw) ? 'From Setup Asset' : 'Choose';
+      const toBlank = (d.linkedAssetId && !isWithdraw) ? 'Direct to Setup Asset' : 'Choose';
+      accRow = `<div class="self-from-to">${selfBtn}${accountSelect('account', isWithdraw ? 'From (Inv)' : 'From', '', fromBlank)}${accountSelect('account2', isWithdraw ? 'To (Bank)' : 'To (Inv)', '', toBlank)}</div>`;
+      const assetOpts = Object.values(db.assets || {}).map(a => ({ id: a.id, icon: '📈', name: `${a.name} (${U.money(a.currentValue || 0)})` }));
+      const natOpts = isWithdraw ? [['SELL', 'Sell'], ['REDEMPTION', 'Redemption'], ['DIVIDEND', 'Dividend'], ['INTEREST', 'Interest']] : [['BUY', 'Buy'], ['CONTRIBUTION', 'Contribution / SIP']];
+      if (d.linkedAssetId && !natOpts.some(([k]) => k === d.txNature)) d.txNature = natOpts[0][0];
+      consoleLinkHtml = `<div class="two">
+        ${field('Setup Investment Asset (optional)', `<select data-f="linkedAssetId"><option value="">None (account only)</option>${U.options(assetOpts, d.linkedAssetId)}</select>`)}
+        ${d.linkedAssetId ? field('Asset action', `<select data-f="txNature">${natOpts.map(([k, l]) => `<option value="${k}"${k === d.txNature ? ' selected' : ''}>${l}</option>`).join('')}</select>`) : '<div></div>'}
+      </div>`;
+      invBanner = `<div id="invPreview">${Entry.investmentPreviewHtml()}</div>`;
+    } else {
+      if (type === 'loan') {
         d.direction = d.direction || 'give';
-        account += seg('direction', d.direction, type === 'investment'
-          ? [['give', 'Invest money'], ['get', 'Take money out']]
-          : [['give', 'I gave<small>lend / pay back</small>'], ['get', 'I got<small>borrow / get back</small>']]);
+        dirBanner = seg('direction', d.direction, [['give', 'I gave<small>lend / pay back</small>'], ['get', 'I got<small>borrow / get back</small>']]);
       }
-      account += accountSelect('account', Entry.incoming() ? 'Received in' : 'Paid from',
-        type === 'expense' ? 'Not my account (the person below paid)' : type === 'loan' ? 'No account involved' : '');
-      if (type === 'loan' || (sub && sub.paysLoan)) account += field(type === 'loan' ? 'Loan with' : 'Which loan does this pay down?',
-        `<select data-f="loanPersonId">${U.options(people, d.loanPersonId, 'Choose person or lender')}<option value="__new">+ New person / lender</option></select>`);
+      const inc = Entry.incoming();
+      const extraText = type === 'expense' ? 'Not my account (entity paid)' : type === 'loan' ? 'No account involved' : '';
+      const activeSel = accountSelect('account', inc ? 'To' : 'From', extraText);
+      accRow = inc
+        ? `<div class="self-from-to">${selfBtn}${disabledFrom}${activeSel}</div>`
+        : `<div class="self-from-to">${selfBtn}${activeSel}${disabledTo}</div>`;
+      if (type === 'loan' || (sub && sub.paysLoan)) {
+        extraLoan = field(type === 'loan' ? 'Loan with (Entity)' : 'Which loan entity?',
+          `<select data-f="loanPersonId">${U.options(entities, d.loanPersonId, 'Choose entity or lender')}</select>`);
+        const loanOpts = Object.values(db.loans || {}).map(l => ({ id: l.id, icon: '💳', name: `${l.name} (${U.money(l.currentOutstanding || 0)})` }));
+        if (d.linkedLoanId && !d.txNature) d.txNature = 'EMI_PRINCIPAL';
+        consoleLinkHtml = `<div class="two">
+          ${field('Setup Loan Account (optional)', `<select data-f="linkedLoanId"><option value="">None</option>${U.options(loanOpts, d.linkedLoanId)}</select>`)}
+          ${d.linkedLoanId ? field('Payment split', `<select data-f="txNature"><option value="EMI_PRINCIPAL"${d.txNature === 'EMI_PRINCIPAL' ? ' selected' : ''}>EMI Principal</option><option value="EMI_INTEREST"${d.txNature === 'EMI_INTEREST' ? ' selected' : ''}>EMI Interest</option></select>`) : '<div></div>'}
+        </div>`;
+      } else if (type === 'insurance') {
+        const polOpts = Object.values(db.policies || {}).map(p => ({ id: p.id, icon: '🛡️', name: `${p.policyName} (Due ${U.esc(p.dueDate?.slice(0, 10) || '—')})` }));
+        if (d.linkedInsuranceId) d.txNature = 'PREMIUM_PAYMENT';
+        consoleLinkHtml = field('Linked Insurance Policy (optional)',
+          `<select data-f="linkedInsuranceId"><option value="">None</option>${U.options(polOpts, d.linkedInsuranceId)}</select>`);
+      }
     }
 
     const split = type !== 'expense' ? '' : `
-      <label class="check"><input type="checkbox" data-f="split" ${d.split ? 'checked' : ''}> Split this expense</label>
+      <button type="button" class="circle-row" data-act="toggleSplit" aria-pressed="${!!d.split}">
+        <i class="circle-dot ${d.split ? 'on' : ''}"></i><span>Split Expenses</span>
+      </button>
       ${d.split ? `<div class="splitbox">
-        ${field('How many people (including you)', `<input type="number" min="2" max="30" inputmode="numeric" data-f="count" value="${d.shares.length}">`)}
+        ${field('How many entities (including you)', `<input type="number" min="2" max="30" inputmode="numeric" data-f="count" value="${d.shares.length}">`)}
         ${d.shares.map((s, i) => `<div class="share">
-          <select data-share="${i}" data-k="personId">${U.options(people, s.personId, 'Person ' + (i + 1))}<option value="__new">+ New person</option></select>
+          <select data-share="${i}" data-k="personId">${U.options(entities, s.personId, 'Entity ' + (i + 1))}</select>
           <input inputmode="decimal" data-share="${i}" data-k="amount" value="${U.esc(s.amount)}"></div>`).join('')}
         <button type="button" class="link" data-act="equal">Split equally</button></div>` : ''}`;
 
     const repeatBlock = (!d.id && type !== 'loan' && !d.split) ? `
-      <label class="check"><input type="checkbox" data-f="repeatToggle" ${d.repeatFreq ? 'checked' : ''}> Repeat automatically</label>
-      ${d.repeatFreq ? seg('repeatFreq', d.repeatFreq, [['daily', 'Daily'], ['weekly', 'Weekly'], ['monthly', 'Monthly'], ['quarterly', 'Quarterly'], ['yearly', 'Yearly']]) : ''}` : '';
+      <button type="button" class="circle-row" data-act="toggleRepeat" aria-pressed="${!!d.repeatFreq}">
+        <i class="circle-dot ${d.repeatFreq ? 'on' : ''}"></i><span>Repeat Automatically</span>
+      </button>
+      ${d.repeatFreq ? seg('repeatFreq', d.repeatFreq, [['daily', 'Daily'], ['monthly', 'Monthly'], ['quarterly', 'Quarterly'], ['yearly', 'Yearly']]) : ''}` : '';
 
     return `<div id="hudWrap">${Entry.hudHtml()}</div>
       <form id="entry" autocomplete="off">
       ${d.id ? '<div class="banner info">Editing a saved entry</div>' : ''}
-      ${field('Date', `<input type="datetime-local" data-f="at" value="${U.esc(d.at)}">`)}
-      <div class="toggle-row">
-        <label class="check"><input type="checkbox" data-f="transfer" ${type === 'transfer' ? 'checked' : ''}> Self</label>
-        <button type="button" class="star-pill ${d.important ? 'on' : ''}" data-act="toggleStar" aria-pressed="${!!d.important}">
-          <span>${d.important ? '★' : '☆'}</span><span>Starred</span>
-        </button>
-      </div>
-      ${account}
+      <button type="button" class="entry-date-pill" data-act="toggleAt">${U.esc(U.datePillLabel(d.at))}</button>
+      ${d.editingAt ? field('Change Date & Time', `<input type="datetime-local" data-f="at" value="${U.esc(d.at)}">`) : ''}
+      ${dirBanner}${accRow}${extraLoan}${consoleLinkHtml}${invBanner}
       <div class="two">
         ${field('Category', `<select data-f="categoryId"><option value="">Any</option>${catGroups}</select>`)}
         ${field('Sub category', `<select data-f="subId"><option value="">Choose</option>${subOptions}</select>`)}
@@ -1214,18 +1887,20 @@ const Entry = {
       ${field('Amount', `<div class="amount"><b>₹</b><input inputmode="decimal" data-f="amount" value="${U.esc(d.amount)}" placeholder="0"></div>`)}
       ${field('Description', `<input type="text" maxlength="200" data-f="note" value="${U.esc(d.note)}" placeholder="What was it for? 🙂">`)}
       <div class="emojis strip">${App.emojiButtons([sub && sub.icon, ...App.EMOJIS])}</div>
-      ${field('Person doing this transaction', `<select data-f="personId">${U.options(people, d.personId)}<option value="__new">+ New person</option></select>`)}
+      ${field('Transaction By', `<select data-f="personId">${U.options(entities, d.personId)}</select>`)}
       ${split}${repeatBlock}
       <div id="effect">${Entry.effectText()}</div>
-      <div class="actions">
-        ${d.id ? '<button type="button" class="btn danger" data-act="remove">Delete</button><button type="button" class="btn" data-act="cancel">Cancel</button>' : ''}
-        <button type="submit" class="btn primary">${d.id ? 'Update' : 'Save entry'}</button>
-      </div></form>`;
+      <div class="entry-save-bar">
+        <button type="button" class="star-icon-btn ${d.important ? 'on' : ''}" data-act="toggleStar" aria-label="Star entry" aria-pressed="${!!d.important}">${d.important ? '★' : '☆'}</button>
+        <button type="submit" class="btn-save-green">${d.id ? 'Update Entry' : 'Save Entry'}</button>
+      </div>
+      ${d.id ? `<div class="actions" style="margin-top:10px"><button type="button" class="btn danger" data-act="remove">Delete</button><button type="button" class="btn" data-act="cancel">Cancel</button></div>` : ''}
+      </form>`;
   },
   effectText() {
     const db = Store.data, t = Entry.toTxn();
     if (Ledger.validate(db, t)) return '';
-    const e = Ledger.effect(db, t), me = Ledger.selfId(db), name = id => (id === me ? 'You' : db.people[id].name);
+    const e = Ledger.effect(db, t), me = Ledger.selfId(db), name = id => (id === me ? 'You' : (db.people[id]?.name || 'Entity'));
     const lines = e.debts.map(([a, b, amt]) => `${name(a)} → owes → ${name(b)}: ${U.money(amt)}`);
     return lines.length ? `<div class="banner info"><b>Who owes whom changes</b><br>${lines.map(U.esc).join('<br>')}</div>` : '';
   },
@@ -1247,26 +1922,22 @@ const Entry = {
     const d = Entry.draft; d.dirty = true;
     if (el.dataset.share != null) {
       const s = d.shares[+el.dataset.share], k = el.dataset.k;
-      if (k === 'personId' && el.value === '__new') return committed && App.newPerson(id => { s.personId = id; App.render(); }, () => App.render());
       s[k] = el.value;
       if (k === 'amount') { s.manual = true; Entry.equal(); document.querySelectorAll('[data-k="amount"]').forEach(i => { if (i !== el) i.value = d.shares[+i.dataset.share].amount; }); }
       return Entry.live();
     }
     const f = el.dataset.f; if (!f) return;
     if (f === 'amount') { d.amount = el.value; if (d.split) { Entry.equal(); document.querySelectorAll('[data-k="amount"]').forEach(i => (i.value = d.shares[+i.dataset.share].amount)); } return Entry.live(); }
-    if (f === 'note' || f === 'at') { d[f] = el.value; return Entry.live(); }
+    if (f === 'note') { d.note = el.value; return Entry.live(); }
+    if (f === 'at') {
+      d.at = el.value;
+      const pill = document.querySelector('.entry-date-pill');
+      if (pill) pill.textContent = U.datePillLabel(d.at);
+      return Entry.live();
+    }
     if (!committed) return;
-    if (f === 'important') { d.important = el.checked; return; }
-    if (f === 'repeatToggle') { d.repeatFreq = el.checked ? 'monthly' : ''; return App.render(); }
-    if ((f === 'personId' || f === 'loanPersonId') && el.value === '__new') return App.newPerson(id => { d[f] = id; App.render(); }, () => App.render());
-    if (f === 'split') { d.split = el.checked; if (d.split && !d.shares.length) Entry.resize(2); if (d.split) d.repeatFreq = ''; }
-    else if (f === 'count') Entry.resize(parseInt(el.value, 10));
-    else if (f === 'transfer') {
-      const c = el.checked ? Object.values(Store.data.categories).find(x => x.type === 'transfer') : null;
-      if (el.checked && !c) { el.checked = false; return App.toast('Add a Self Transfer category in Setup first.'); }
-      d.categoryId = c ? c.id : ''; const s = c && Object.values(Store.data.subs).find(x => x.categoryId === c.id);
-      d.subId = s ? s.id : ''; d.direction = ''; if (d.account === 'ext') d.account = '';
-    } else if (f === 'categoryId') { d.categoryId = el.value; d.subId = ''; d.direction = ''; d.loanPersonId = ''; }
+    if (f === 'count') Entry.resize(parseInt(el.value, 10));
+    else if (f === 'categoryId') { d.categoryId = el.value; d.subId = ''; d.direction = ''; d.loanPersonId = ''; d.linkedAssetId = ''; d.linkedLoanId = ''; d.linkedInsuranceId = ''; d.txNature = ''; if (d.account === 'ext') d.account = ''; }
     else if (f === 'subId') { d.subId = el.value; const s = Store.get('subs', el.value); if (s) { if (s.categoryId !== d.categoryId) d.direction = ''; d.categoryId = s.categoryId; } }
     else d[f] = el.value;
     App.render();
@@ -1274,14 +1945,20 @@ const Entry = {
   live() {
     const hud = document.getElementById('hudWrap'); if (hud) hud.innerHTML = Entry.hudHtml();
     const eff = document.getElementById('effect'); if (eff) eff.innerHTML = Entry.effectText();
+    const invP = document.getElementById('invPreview'); if (invP) invP.innerHTML = Entry.investmentPreviewHtml();
   },
   save() {
-    const t = Entry.toTxn(), d = Entry.draft;
-    const error = !d.account && Entry.type() !== 'transfer' ? 'Choose an account.' : Ledger.validate(Store.data, t);
+    const t = Entry.toTxn(), d = Entry.draft, type = Entry.type();
+    const error = !d.account && type !== 'transfer' && type !== 'investment' ? 'Choose an account.' : Ledger.validate(Store.data, t);
     if (error) return App.toast(error);
     const write = () => {
+      const db = Store.data, prevTx = d.id ? db.txns[d.id] : null;
       const settings = { ...Store.get('settings', 'main'), lastAccountId: t.fromId || t.toId || Store.get('settings', 'main').lastAccountId };
-      const ops = [{ op: 'put', c: 'txns', v: t }, { op: 'put', c: 'settings', v: settings }];
+      const ops = [
+        { op: 'put', c: 'txns', v: t },
+        { op: 'put', c: 'settings', v: settings },
+        ...Console.deltaOpsForSave(db, prevTx, t)
+      ];
       if (!d.id && d.repeatFreq) {
         const sub = Store.get('subs', t.subId);
         ops.push({ op: 'put', c: 'recurring', v: {
@@ -1307,22 +1984,58 @@ const Entry = {
   },
   click(act, el) {
     const d = Entry.draft;
+    if (act === 'toggleAt') { d.editingAt = !d.editingAt; App.render(); return; }
+    if (act === 'toggleSelf') {
+      const nextTransfer = Entry.type() !== 'transfer';
+      if (nextTransfer) {
+        const c = Object.values(Store.data.categories).find(x => x.type === 'transfer');
+        if (!c) return App.toast('Add a Transaction / Self Transfer category in Setup first.');
+        d.categoryId = c.id;
+        const s = Object.values(Store.data.subs).find(x => x.categoryId === c.id);
+        d.subId = s ? s.id : '';
+        d.direction = '';
+        if (d.account === 'ext') d.account = '';
+      } else {
+        const expCat = Object.values(Store.data.categories).find(x => x.type === 'expense');
+        d.categoryId = expCat ? expCat.id : '';
+        d.subId = '';
+        d.direction = '';
+      }
+      d.dirty = true; App.render(); return;
+    }
+    if (act === 'toggleSplit') {
+      d.split = !d.split;
+      if (d.split && !d.shares.length) Entry.resize(2);
+      if (d.split) d.repeatFreq = '';
+      d.dirty = true; App.render(); return;
+    }
+    if (act === 'toggleRepeat') {
+      d.repeatFreq = d.repeatFreq ? '' : 'monthly';
+      d.dirty = true; App.render(); return;
+    }
     if (act === 'seg') {
       if (el.dataset.name === 'repeatFreq') d.repeatFreq = el.dataset.v;
-      else d.direction = el.dataset.v;
+      else {
+        if (Entry.type() === 'investment' && el.dataset.v !== d.direction) {
+          const prev = d.account; d.account = d.account2; d.account2 = prev;
+        }
+        d.direction = el.dataset.v;
+      }
       d.dirty = true; App.render();
     } else if (act === 'toggleStar') { d.important = !d.important; d.dirty = true; App.render(); }
     else if (act === 'equal') { Entry.equal(true); App.render(); }
     else if (act === 'cancel') { Entry.draft = null; App.go('entries'); }
-    else if (act === 'remove') App.confirm('Delete this entry?', 'Balances and dues will update.', 'Delete', () => {
-      if (App.try(() => Store.del('txns', d.id))) { Entry.draft = null; App.go('entries'); }
+    else if (act === 'remove') App.confirm('Delete this entry?', 'Balances, dues, and linked console balances will update.', 'Delete', () => {
+      const db = Store.data, prevTx = db.txns[d.id];
+      const ops = [{ op: 'del', c: 'txns', id: d.id }, ...Console.deltaOpsForSave(db, prevTx, null)];
+      if (App.try(() => Store.commit(ops))) { Entry.draft = null; App.go('entries'); }
     });
   }
 };
 App.views.add = Entry;
 
 const History_ = {
-  q: '', fromDate: '', toDate: '', important: false, accountId: '', limit: 100,
+  q: '', fromDate: '', toDate: '', important: false, accountId: '', categoryId: '', subId: '', limit: 100,
   rows() {
     const db = Store.data, q = History_.q.toLowerCase();
     const from = History_.fromDate ? (History_.fromDate.length === 10 ? History_.fromDate + 'T00:00' : History_.fromDate) : '';
@@ -1332,8 +2045,10 @@ const History_ = {
       if (to && t.at > to) return false;
       if (History_.important && !t.important) return false;
       if (History_.accountId && t.fromId !== History_.accountId && t.toId !== History_.accountId) return false;
-      if (!q) return true;
       const s = db.subs[t.subId];
+      if (History_.categoryId && s?.categoryId !== History_.categoryId) return false;
+      if (History_.subId && t.subId !== History_.subId) return false;
+      if (!q) return true;
       return [t.note, s.name, db.categories[s.categoryId].name, db.people[t.personId].name].join(' ').toLowerCase().includes(q);
     }).sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
   },
@@ -1344,16 +2059,30 @@ const History_ = {
       const s = db.subs[t.subId], c = db.categories[s.categoryId];
       const acc = [t.fromId, t.toId].map(id => id && U.label(db.accounts[id]));
       const way = acc[0] && acc[1] ? `${acc[0]} → ${acc[1]}` : acc[0] ? `from ${acc[0]}` : acc[1] ? `to ${acc[1]}` : 'no account';
-      const sign = c.type === 'transfer' || (!t.fromId && !t.toId) ? '' : t.toId ? '+' : '−';
+      const sign = c.type === 'transfer' ? ''
+        : c.type === 'investment' ? (Ledger.isInvestmentWithdrawal(db, t) ? '+' : (t.fromId && t.toId ? '' : '−'))
+        : (!t.fromId && !t.toId ? '' : t.toId ? '+' : '−');
+      const assetObj = t.linkedAssetId && db.assets[t.linkedAssetId];
+      const loanObj = t.linkedLoanId && db.loans[t.linkedLoanId];
+      const polObj = t.linkedInsuranceId && db.policies[t.linkedInsuranceId];
+      const natLbl = t.txNature ? (TX_NATURES[t.txNature] || t.txNature) : '';
+      const linkBadge = assetObj ? `<span class="badge-chip">📈 ${U.esc(assetObj.name)}${natLbl ? ' · ' + U.esc(natLbl) : ''}</span>`
+        : loanObj ? `<span class="badge-chip">💳 ${U.esc(loanObj.name)}${natLbl ? ' · ' + U.esc(natLbl) : ''}</span>`
+        : polObj ? `<span class="badge-chip">🛡️ ${U.esc(polObj.policyName)}</span>` : '';
       return `<button class="row" data-act="open" data-id="${U.esc(t.id)}">
         <i class="avatar" aria-hidden="true">${U.esc(s.icon || c.icon || '•')}</i>
         <span><b>${t.important ? '★ ' : ''}${U.esc(t.note || s.name)}</b><small>${U.esc(c.name)} › ${U.esc(s.name)} · ${U.esc(way)}</small>
-        <small>${U.esc(U.dateLabel(t.at))} · ${U.esc(db.people[t.personId].name)}${t.split ? ` · split ${t.split.shares.length}` : ''}${t.recurringId ? ' · ↻ Auto' : ''}</small></span>
+        <small>${U.esc(U.dateLabel(t.at))} · ${U.esc(db.people[t.personId].name)}${t.split ? ` · split ${t.split.shares.length}` : ''}${t.recurringId ? ' · ↻ Auto' : ''}${linkBadge}</small></span>
         <span class="num ${Ledger.typeColorClass(c.type)}">${sign}${U.money(t.amount)}</span></button>`;
     }).join('') + (rows.length > History_.limit ? '<button class="btn" data-act="more">Show more</button>' : '');
   },
   render() {
-    const accounts = Object.values(Store.data.accounts);
+    const db = Store.data, accounts = Object.values(db.accounts);
+    const cats = Object.values(db.categories).sort((a, b) => a.order - b.order);
+    const subs = Object.values(db.subs)
+      .filter(s => !History_.categoryId || s.categoryId === History_.categoryId)
+      .sort((a, b) => ((db.categories[a.categoryId]?.order ?? 999) - (db.categories[b.categoryId]?.order ?? 999)) || (a.order - b.order))
+      .map(s => ({ id: s.id, icon: s.icon, name: History_.categoryId ? s.name : `${db.categories[s.categoryId]?.name || ''} › ${s.name}` }));
     return `<div class="filters">
       <input type="search" data-h="q" placeholder="Search" value="${U.esc(History_.q)}">
       <div class="date-pair">
@@ -1361,12 +2090,21 @@ const History_ = {
         <label class="field"><span>To date & time</span><input type="datetime-local" data-h="toDate" value="${U.esc(History_.toDate)}"></label>
       </div>
       <select data-h="accountId" aria-label="Account">${U.options(accounts, History_.accountId, 'All accounts')}</select>
-      <label class="check"><input type="checkbox" data-h="important" ${History_.important ? 'checked' : ''}> ★ Starred only</label></div>
+      <label class="check"><input type="checkbox" data-h="important" ${History_.important ? 'checked' : ''}> ★ Starred only</label>
+      <select data-h="categoryId" aria-label="Category">${U.options(cats, History_.categoryId, 'All categories')}</select>
+      <select data-h="subId" aria-label="Sub category">${U.options(subs, History_.subId, 'All sub categories')}</select>
+      </div>
       <div id="list">${History_.list()}</div>`;
   },
   input(el) {
     const k = el.dataset.h; if (!k) return;
     History_[k] = el.type === 'checkbox' ? el.checked : el.value;
+    if (k === 'categoryId') {
+      const s = History_.subId ? Store.get('subs', History_.subId) : null;
+      if (s && History_.categoryId && s.categoryId !== History_.categoryId) History_.subId = '';
+      App.render();
+      return;
+    }
     document.getElementById('list').innerHTML = History_.list();
   },
   click(act, el) {
@@ -1377,7 +2115,7 @@ const History_ = {
 App.views.entries = History_;
 
 const Dashboard = {
-  month: '', incomeVisual: null, expenseVisual: null, matrixYear: new Date().getFullYear(), open: new Set(['dash-m', 'dash-y']),
+  month: '', incomeVisual: null, expenseVisual: null, catMode: null, matrixYear: new Date().getFullYear(), open: new Set(),
   ensureMonth() {
     if (!Dashboard.month) Dashboard.month = U.month(U.now());
     return Dashboard.month;
@@ -1386,15 +2124,18 @@ const Dashboard = {
     const db = Store.data, ym = Dashboard.ensureMonth();
     const fromAt = `${ym}-01T00:00`, toAt = `${ym}-${U.pad(U.daysInMonth(ym))}T23:59`;
     const s = db.settings.main, rpt = Budget.rangeReport(db, fromAt, toAt, s);
+    const prevYm = U.addMonths(ym, -1), prevRpt = Budget.previousMonthReport(db, ym, s);
+    const prevLabel = new Date(prevYm + '-01T00:00').toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
+    const curLabel = new Date(ym + '-01T00:00').toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
     const t = rpt.totals, warns = Budget.warnings(rpt.catRows), bva = Budget.budgetVsActualSummary(rpt.catRows);
     const budgetBase = rpt.plannedBudget;
 
-    const incActual = t.income.actual, incExpected = t.income.budget;
+    const incActual = prevRpt.totals.income.actual, incExpected = prevRpt.totals.income.budget;
     const incDiff = incActual - incExpected;
     const incPct = incExpected > 0 ? (incActual / incExpected * 100) : 0;
     const incGapPct = incExpected > 0 ? (Math.abs(incDiff) / incExpected * 100) : 0;
     const incSummary = incExpected <= 0
-      ? `<div class="banner info">Received <b>${U.money(incActual)}</b> · Set expected income in Setup to track target %</div>`
+      ? `<div class="banner info">Received <b>${U.money(incActual)}</b> in ${U.esc(prevLabel)} · Set expected income in Setup to track target %</div>`
       : incDiff >= 0
       ? `<div class="banner good">Reached ${U.money(incExpected)} target · <b>${U.fmtPct(incPct)}</b> (+${U.money(incDiff)} / ${U.fmtPct(incGapPct)} above expected)</div>`
       : `<div class="banner warn">Short of ${U.money(incExpected)} target by <b>${U.money(-incDiff)}</b> (${U.fmtPct(incPct)} met · ${U.fmtPct(incGapPct)} left)</div>`;
@@ -1411,146 +2152,401 @@ const Dashboard = {
       ? `<div class="banner good">Within ${U.money(expTarget)} expected budget · <b>${U.fmtPct(expPct)}</b> used (${U.money(expDiff)} / ${U.fmtPct(expGapPct)} remaining)</div>`
       : `<div class="banner bad">Exceeded ${U.money(expTarget)} expected budget by <b>${U.money(-expDiff)}</b> (${U.fmtPct(expPct)} used · ${U.fmtPct(expGapPct)} over)</div>`;
 
-    const visOpts = [['pie', 'Pie chart'], ['bar', 'Bar graph'], ['line', 'Line graph'], ['table', 'Table']];
-    const visPills = (act, cur) => `<div class="range-pills" style="margin:6px 0 0">${visOpts.map(([k, l]) =>
-      `<button type="button" data-act="${act}" data-v="${k}" class="${cur === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
-
     let incBody = '';
-    if (Dashboard.incomeVisual === 'pie') incBody = Charts.pieWithLegend(rpt.incomeTable.map(x => ({ name: U.label(x.cat), value: x.received })), 'Income breakdown');
-    else if (Dashboard.incomeVisual === 'bar') incBody = Charts.catBars(rpt.incomeTable.map(x => ({ label: x.cat.name, actual: x.received, target: x.expected })), 'Received', 'Expected', 'var(--income)');
-    else if (Dashboard.incomeVisual === 'line') incBody = Charts.catTrendLine(Budget.breakdownSeries(db, fromAt, toAt, 'income', incExpected), 'Received', 'Expected', 'var(--income)');
+    if (Dashboard.incomeVisual === 'pie') incBody = Charts.pieWithLegend(prevRpt.incomeTable.map(x => ({ name: U.label(x.cat), value: x.received })), 'Income breakdown');
     else if (Dashboard.incomeVisual === 'table') {
-      incBody = rpt.incomeTable.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Category</th><th>Received</th><th>% Recv</th><th>Expected</th><th>% Exp</th></tr></thead><tbody>
-        ${rpt.incomeTable.map(r => `<tr><td>${U.esc(U.label(r.cat))}</td><td class="c-income">${U.money(r.received)}</td><td>${U.fmtPct(r.recvPct)}</td><td>${r.expected ? U.money(r.expected) : '—'}</td><td>${r.expected ? U.fmtPct(r.expPct) : '—'}</td></tr>`).join('')}
-        </tbody></table></div>` : '<p class="empty">No income or expected income set.</p>';
+      incBody = prevRpt.incomeTable.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Category</th><th>Received</th><th>% Recv</th><th>Expected</th><th>% Exp</th></tr></thead><tbody>
+        ${prevRpt.incomeTable.map(r => `<tr><td>${U.esc(U.label(r.cat))}</td><td class="c-income">${U.money(r.received)}</td><td>${U.fmtPct(r.recvPct)}</td><td>${r.expected ? U.money(r.expected) : '—'}</td><td>${r.expected ? U.fmtPct(r.expPct) : '—'}</td></tr>`).join('')}
+        </tbody></table></div>` : `<p class="empty">No income or expected income set for ${U.esc(prevLabel)}.</p>`;
     }
 
     let expBody = '';
     if (Dashboard.expenseVisual === 'pie') expBody = Charts.pieWithLegend(rpt.expenseTable.map(x => ({ name: U.label(x.cat), value: x.spent })), 'Expense breakdown');
-    else if (Dashboard.expenseVisual === 'bar') expBody = Charts.catBars(rpt.expenseTable.map(x => ({ label: x.cat.name, actual: x.spent, target: x.allocated })), 'Spent', 'Budget', 'var(--expense)');
-    else if (Dashboard.expenseVisual === 'line') expBody = Charts.catTrendLine(Budget.breakdownSeries(db, fromAt, toAt, 'expense', expTarget), 'Spent', 'Budget', 'var(--expense)');
     else if (Dashboard.expenseVisual === 'table') {
       expBody = rpt.expenseTable.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Category</th><th>Spent</th><th>% Spent</th><th>Budget</th><th>% Bud</th></tr></thead><tbody>
         ${rpt.expenseTable.map(r => `<tr><td>${U.esc(U.label(r.cat))}</td><td class="c-expense">${U.money(r.spent)}</td><td>${U.fmtPct(r.spentPct)}</td><td>${r.allocated ? U.money(r.allocated) : '—'}</td><td>${r.allocated ? U.fmtPct(r.allocPct) : '—'}</td></tr>`).join('')}
         </tbody></table></div>` : '<p class="empty">No expenses or category budgets set.</p>';
     }
 
-    const mMat = Budget.monthlyMatrix(db, Dashboard.matrixYear), yrSaved = U.sum(mMat.savedByMonth, v => v);
-    const mShort = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const mHtml = `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Category</th><th>Total</th>${mShort.map(m => `<th>${m}</th>`).join('')}</tr></thead><tbody>
-      <tr class="saved-row"><td class="c-income">Total saved</td><td class="${yrSaved >= 0 ? 'c-income' : 'c-expense'}">${U.money(yrSaved)}</td>${mMat.savedByMonth.map(v => `<td class="${v >= 0 ? 'c-income' : 'c-expense'}">${Charts.short(v)}</td>`).join('')}</tr>
-      ${mMat.rows.map(r => `<tr><td>${U.esc(U.label(r.cat))}</td><td><b>${r.total ? Charts.short(r.total) : '—'}</b></td>${r.months.map(v => `<td>${v ? Charts.short(v) : '—'}</td>`).join('')}</tr>`).join('')}
-      </tbody></table></div>`;
+    let catBody = '';
+    if (Dashboard.catMode === 'monthly') {
+      const mMat = Budget.monthlyMatrix(db, Dashboard.matrixYear), yrSaved = U.sum(mMat.savedByMonth, v => v);
+      const mShort = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      catBody = `<div class="line" style="margin-top:8px"><small style="color:var(--muted)">Monthly-wise · ${Dashboard.matrixYear}</small><span class="range-pills"><button type="button" data-act="yrPrev">‹</button><button type="button" data-act="yrNext">›</button></span></div>
+        <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Category</th><th>Total</th>${mShort.map(m => `<th>${m}</th>`).join('')}</tr></thead><tbody>
+        <tr class="saved-row"><td class="c-income">Total saved</td><td class="${yrSaved >= 0 ? 'c-income' : 'c-expense'}">${U.money(yrSaved)}</td>${mMat.savedByMonth.map(v => `<td class="${v >= 0 ? 'c-income' : 'c-expense'}">${U.money(v)}</td>`).join('')}</tr>
+        ${mMat.rows.map(r => `<tr><td>${U.esc(U.label(r.cat))}</td><td><b>${r.total ? U.money(r.total) : '—'}</b></td>${r.months.map(v => `<td>${v ? U.money(v) : '—'}</td>`).join('')}</tr>`).join('')}
+        </tbody></table></div>`;
+    } else if (Dashboard.catMode === 'yearly') {
+      const yMat = Budget.yearlyMatrix(db), grandSaved = U.sum(yMat.savedByYear, v => v);
+      catBody = `<div class="tbl-wrap" style="margin-top:8px"><table class="tbl"><thead><tr><th>Category</th><th>Total</th>${yMat.years.map(y => `<th>${y}</th>`).join('')}</tr></thead><tbody>
+        <tr class="saved-row"><td class="c-income">Total saved</td><td class="${grandSaved >= 0 ? 'c-income' : 'c-expense'}">${U.money(grandSaved)}</td>${yMat.savedByYear.map(v => `<td class="${v >= 0 ? 'c-income' : 'c-expense'}">${U.money(v)}</td>`).join('')}</tr>
+        ${yMat.rows.map(r => `<tr><td>${U.esc(U.label(r.cat))}</td><td><b>${r.total ? U.money(r.total) : '—'}</b></td>${r.byYear.map(v => `<td>${v ? U.money(v) : '—'}</td>`).join('')}</tr>`).join('')}
+        </tbody></table></div>`;
+    }
 
-    const yMat = Budget.yearlyMatrix(db), grandSaved = U.sum(yMat.savedByYear, v => v);
-    const yHtml = `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Category</th><th>Total</th>${yMat.years.map(y => `<th>${y}</th>`).join('')}</tr></thead><tbody>
-      <tr class="saved-row"><td class="c-income">Total saved</td><td class="${grandSaved >= 0 ? 'c-income' : 'c-expense'}">${U.money(grandSaved)}</td>${yMat.savedByYear.map(v => `<td class="${v >= 0 ? 'c-income' : 'c-expense'}">${U.money(v)}</td>`).join('')}</tr>
-      ${yMat.rows.map(r => `<tr><td>${U.esc(U.label(r.cat))}</td><td><b>${r.total ? U.money(r.total) : '—'}</b></td>${r.byYear.map(v => `<td>${v ? U.money(v) : '—'}</td>`).join('')}</tr>`).join('')}
-      </tbody></table></div>`;
-
-    return `${Charts.topOverviewWidget(ym, rpt)}
+    return `${Charts.topOverviewWidget(ym, rpt, prevRpt)}
       ${Charts.budgetVsActual(bva)}
       ${warns.length ? `<div class="banner bad"><b>⚠ Overspent</b><br>${warns.map(w => `${U.esc(w.name)}: over by ${U.money(w.over)}`).join('<br>')}</div>` : ''}
-      <section><h3>Income breakdown</h3>${incSummary}${visPills('incVis', Dashboard.incomeVisual)}${incBody ? `<div style="margin-top:10px">${incBody}</div>` : ''}</section>
-      <section><h3>Expense breakdown</h3>${expSummary}${visPills('expVis', Dashboard.expenseVisual)}${expBody ? `<div style="margin-top:10px">${expBody}</div>` : ''}</section>
-      <details class="panel" data-panel="dash-m" ${Dashboard.open.has('dash-m') ? 'open' : ''}>
-        <summary><div class="line" style="align-items:center"><b>All monthly-wise categories (${Dashboard.matrixYear})</b><span class="range-pills"><button type="button" data-act="yrPrev">‹</button><button type="button" data-act="yrNext">›</button></span></div></summary>
-        ${mHtml}
-      </details>
-      <details class="panel" data-panel="dash-y" ${Dashboard.open.has('dash-y') ? 'open' : ''}>
-        <summary><b>All year-wise categories</b></summary>
-        ${yHtml}
-      </details>
-      <section><h3>Suggestions</h3>${Advice.list(db, ym).map(a => `<div class="banner ${a.level}"><b>${U.esc(a.title)}</b><br>${U.esc(a.text)}</div>`).join('') || '<p class="empty">Nothing to flag.</p>'}</section>`;
+      <section>
+        <div class="dash-sec-hdr"><b class="c-income">Income (${U.esc(prevLabel)})</b><div class="pill-toggles">
+          <button type="button" class="pill-toggle ${Dashboard.incomeVisual === 'pie' ? 'on' : ''}" data-act="incVis" data-v="pie">Chart</button>
+          <button type="button" class="pill-toggle ${Dashboard.incomeVisual === 'table' ? 'on' : ''}" data-act="incVis" data-v="table">Table</button>
+        </div></div>
+        <div style="margin-top:8px">${incSummary}</div>
+        ${incBody ? `<div style="margin-top:10px">${incBody}</div>` : ''}
+      </section>
+      <section>
+        <div class="dash-sec-hdr"><b class="c-expense">Expense (${U.esc(curLabel)})</b><div class="pill-toggles">
+          <button type="button" class="pill-toggle ${Dashboard.expenseVisual === 'pie' ? 'on' : ''}" data-act="expVis" data-v="pie">Chart</button>
+          <button type="button" class="pill-toggle ${Dashboard.expenseVisual === 'table' ? 'on' : ''}" data-act="expVis" data-v="table">Table</button>
+        </div></div>
+        <div style="margin-top:8px">${expSummary}</div>
+        ${expBody ? `<div style="margin-top:10px">${expBody}</div>` : ''}
+      </section>
+      <section>
+        <div class="dash-sec-hdr"><b style="color:#22d3ee">Categories (${Dashboard.matrixYear})</b><div class="pill-toggles">
+          <button type="button" class="pill-toggle ${Dashboard.catMode === 'monthly' ? 'on' : ''}" data-act="catMode" data-v="monthly">Monthly</button>
+          <button type="button" class="pill-toggle ${Dashboard.catMode === 'yearly' ? 'on' : ''}" data-act="catMode" data-v="yearly">Yearly</button>
+        </div></div>
+        ${catBody}
+      </section>
+      <section>
+        <div class="dash-sec-hdr"><b style="color:#22d3ee">Suggestions</b><button type="button" class="pill-toggle" data-act="setTargets">Set Target</button></div>
+        <div style="margin-top:8px">${Advice.list(db, ym).map(a => `<div class="banner ${a.level}"><b>${U.esc(a.title)}</b><br>${U.esc(a.text)}</div>`).join('') || '<p class="empty">Nothing to flag.</p>'}</div>
+      </section>`;
   },
   click(act, el) {
-    if (act === 'mPrev') Dashboard.month = U.addMonths(Dashboard.ensureMonth(), -1);
-    if (act === 'mNext') Dashboard.month = U.addMonths(Dashboard.ensureMonth(), 1);
+    if (act === 'mPrev') { Dashboard.month = U.addMonths(Dashboard.ensureMonth(), -1); Dashboard.matrixYear = parseInt(Dashboard.month.slice(0, 4), 10); }
+    if (act === 'mNext') { Dashboard.month = U.addMonths(Dashboard.ensureMonth(), 1); Dashboard.matrixYear = parseInt(Dashboard.month.slice(0, 4), 10); }
+    if (act === 'yPrev') { Dashboard.month = U.addMonths(Dashboard.ensureMonth(), -12); Dashboard.matrixYear = parseInt(Dashboard.month.slice(0, 4), 10); }
+    if (act === 'yNext') { Dashboard.month = U.addMonths(Dashboard.ensureMonth(), 12); Dashboard.matrixYear = parseInt(Dashboard.month.slice(0, 4), 10); }
     if (act === 'incVis') Dashboard.incomeVisual = Dashboard.incomeVisual === el.dataset.v ? null : el.dataset.v;
     if (act === 'expVis') Dashboard.expenseVisual = Dashboard.expenseVisual === el.dataset.v ? null : el.dataset.v;
+    if (act === 'catMode') Dashboard.catMode = Dashboard.catMode === el.dataset.v ? null : el.dataset.v;
     if (act === 'yrPrev') Dashboard.matrixYear--;
     if (act === 'yrNext') Dashboard.matrixYear++;
+    if (act === 'setTargets') { Setup.click('targets', el); return; }
     App.render();
   }
 };
 App.views.dashboard = Dashboard;
 
-const Money = {
-  tab: 'worth',
+const Wealth = {
+  tab: 'investments',
   render() {
-    const tabs = [['accounts', 'Accounts'], ['people', 'People'], ['worth', 'Net worth']];
-    return `<div class="seg">${tabs.map(([k, l]) => `<button data-act="tab" data-v="${k}" class="${Money.tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>${Money[Money.tab]()}`;
+    const t = Wealth.tab;
+    const tabs = `<div class="wealth-tabs" role="tablist" aria-label="Wealth Sections">
+      <button type="button" role="tab" class="tab-btn ${t === 'investments' ? 'on' : ''}" data-act="tab" data-v="investments">Investments</button>
+      <button type="button" role="tab" class="tab-btn ${t === 'loans' ? 'on' : ''}" data-act="tab" data-v="loans">Loans</button>
+      <button type="button" role="tab" class="tab-btn ${t === 'insurance' ? 'on' : ''}" data-act="tab" data-v="insurance">Insurance</button>
+      <button type="button" role="tab" class="tab-btn ${t === 'banks' ? 'on' : ''}" data-act="tab" data-v="banks">Banks</button>
+      <button type="button" role="tab" class="tab-btn ${t === 'networth' ? 'on' : ''}" data-act="tab" data-v="networth">Net Worth</button>
+    </div>
+    <div class="wealth-note">Read-only overview · Record entries in Entry · Configure items in Setup</div>`;
+    if (t === 'loans') return tabs + Wealth.loans();
+    if (t === 'insurance') return tabs + Wealth.insurance();
+    if (t === 'banks') return tabs + Wealth.banks();
+    if (t === 'networth') return tabs + Wealth.netWorth();
+    return tabs + Wealth.investments();
   },
-  accounts() {
-    const db = Store.data, bal = Ledger.balances(db), me = Ledger.selfId(db);
-    const kinds = { bank: 'Bank', cash: 'Cash', wallet: 'Wallet', card: 'Credit card', demat: 'Demat', crypto: 'Crypto' };
-    return Object.values(db.people).map(p => {
-      const list = Object.values(db.accounts).filter(a => a.ownerId === p.id && (!a.archived || bal[a.id]));
-      if (!list.length) return '';
-      return `<section><h3>${p.id === me ? 'My accounts' : U.esc(U.label(p)) + "'s accounts"} <span class="num">${U.money(U.sum(list, a => bal[a.id]))}</span></h3>
-        ${list.map(a => `<button class="row" data-act="account" data-id="${U.esc(a.id)}"><span><b>${U.esc(U.label(a))}</b><small>${kinds[a.kind]}</small></span><span class="num ${bal[a.id] < 0 ? 'bad' : ''}">${U.money(bal[a.id])}</span></button>`).join('')}</section>`;
-    }).join('');
+  investments() {
+    const db = Store.data, sum = Console.summarize(db), nw = Portfolio.netWorth(db);
+    const dematHoldings = Portfolio.accountHoldings(db);
+    const entInv = Portfolio.entityInvestmentSummaries(db);
+    const gainCls = sum.totalInvestmentGain >= 0 ? 'c-income' : 'c-expense';
+    const hero = `<div class="hero inv">
+      <span>Total Investments</span>
+      <b class="c-investment">${U.money(nw.investments)}</b>
+      <div class="split-pills">
+        <div class="split-pill"><span>Contributed</span><b>${U.money(sum.totalInvestmentContributed)}</b></div>
+        <div class="split-pill"><span>Total Gain / Loss</span><b class="${gainCls}">${U.money(sum.totalInvestmentGain)}</b></div>
+        <div class="split-pill"><span>Overall ROI</span><b class="${gainCls}">${U.fmtSharePct(sum.overallInvestmentRoiPct, 1, true)}</b></div>
+      </div>
+    </div>`;
+    const sectorCard = `<section>
+      <div class="card-hdr"><b>Sector Allocation</b><span class="empty">${sum.sectorAllocations.length} sectors</span></div>
+      ${sum.sectorAllocations.length
+        ? `<div class="sec-bar">${sum.sectorAllocations.map(s => `<div style="width:${Math.max(2, s.allocPct).toFixed(2)}%;background:${s.color}" title="${U.esc(s.label)}"></div>`).join('')}</div>
+           <div class="sec-leg" style="margin-bottom:12px">${sum.sectorAllocations.map(s => `<span><i style="background:${s.color}"></i>${U.esc(s.label)} ${U.fmtSharePct(s.allocPct, 1)}</span>`).join('')}</div>
+           ${Charts.richDonut(sum.sectorAllocations.map(s => ({ name: s.label, value: s.totalValue, color: s.color })), 'Sectors')}`
+        : '<p class="empty">No active investment sectors yet.</p>'}
+    </section>`;
+    const assetBars = sum.assets.map(x => {
+      const a = x.asset, meta = Console.sectorMeta(a.sectorType);
+      return {
+        name: a.name,
+        valuePaise: a.currentValue || 0,
+        pct: x.allocPct,
+        color: meta.color,
+        subText: `${a.subType || meta.label}${a.institution ? ' · ' + a.institution : ''}${a.identifier ? ' · ' + a.identifier : ''}`,
+        badgeText: a.isActive === false ? 'Inactive' : '',
+        footLeft: `Invested: ${U.money(x.contributed)} · Entries: ${x.linkedTxCount || 0}`,
+        footRight: `P/L: ${U.money(x.absGain)} (${U.fmtSharePct(x.roiPct, 1, true)})`
+      };
+    });
+    const dematBars = dematHoldings.map((h, i) => ({
+      name: U.label(h.account),
+      valuePaise: h.balance,
+      pct: h.holdingsPct,
+      color: Charts.palette[(i + 4) % Charts.palette.length],
+      subText: `${Ledger.kindLabel(h.account.kind)} account`,
+      footLeft: `Invested: ${U.money(h.invested)} · Withdrawn: ${U.money(h.withdrawn)}`,
+      footRight: h.pct != null ? `Return: ${U.fmtSharePct(h.pct, 1, true)}` : ''
+    }));
+    const entityBars = entInv.map((s, i) => {
+      const displayVal = s.netBalance > 0 ? s.netBalance : Math.max(0, s.putIn - s.gotBack);
+      return {
+        name: U.label(s.entity),
+        valuePaise: displayVal,
+        pct: s.holdingsPct,
+        color: Charts.palette[(i + 2) % Charts.palette.length],
+        subText: `Put in: ${U.money(s.putIn)} · Got back: ${U.money(s.gotBack)}`,
+        badgeText: s.profit > 0 ? 'Profit' : '',
+        badgeCls: s.profit > 0 ? 'good' : '',
+        footLeft: `Account balance: ${U.money(s.netBalance)}`,
+        footRight: `Profit: ${U.money(s.profit)}`
+      };
+    });
+    return `${hero}${sectorCard}
+      <section><div class="card-hdr"><b>Investment Assets</b><span class="empty">${assetBars.length} items</span></div>${Charts.shareBars(assetBars)}</section>
+      ${dematBars.length ? `<section><div class="card-hdr"><b>Investment Account Holdings</b><span class="empty">${dematBars.length} accounts</span></div>${Charts.shareBars(dematBars)}</section>` : ''}
+      ${entityBars.length ? `<section><div class="card-hdr"><b>Entity Investment Breakdown</b><span class="empty">${entityBars.length} entities</span></div>${Charts.shareBars(entityBars)}</section>` : ''}`;
   },
-  people() {
-    const db = Store.data, me = Ledger.selfId(db), dues = Ledger.dues(db);
-    const cards = Object.values(db.people).filter(p => p.id !== me).map(p => {
-      const d = dues.find(x => (x.debtor === p.id && x.creditor === me) || (x.creditor === p.id && x.debtor === me));
-      return `<div class="row"><span><b>${U.esc(U.label(p))}</b><small>${!d ? 'Settled' : d.debtor === p.id ? 'owes you' : 'you owe'}</small></span>
-        <span class="num ${d && d.debtor === me ? 'c-expense' : d ? 'c-income' : ''}">${d ? U.money(d.amount) : '₹0'}</span>
-        ${d ? `<button class="btn small" data-act="settle" data-a="${U.esc(d.debtor)}" data-b="${U.esc(d.creditor)}">Settle</button>` : ''}</div>`;
-    }).join('');
-    return `<section><h3>Between you and others</h3>${cards || '<p class="empty">Add people in Setup.</p>'}</section>`;
+  loans() {
+    const db = Store.data, sum = Console.summarize(db), entLoans = Portfolio.entityLoanSummaries(db);
+    const totalOut = sum.totalLoanOutstanding;
+    const hero = `<div class="hero loan">
+      <span>Total Loan Outstanding</span>
+      <b class="c-expense">${U.money(totalOut)}</b>
+      <div class="split-pills">
+        <div class="split-pill"><span>Total Sanctioned</span><b>${U.money(sum.totalLoanSanctioned)}</b></div>
+        <div class="split-pill"><span>Principal Paid</span><b class="c-income">${U.money(sum.totalLoanPaid)}</b></div>
+        <div class="split-pill"><span>Overall Payoff</span><b class="c-loan">${U.fmtSharePct(sum.overallLoanPayoffPct, 1)}</b></div>
+      </div>
+      <span class="meter" style="margin-top:12px"><i style="width:${Math.min(100, sum.overallLoanPayoffPct).toFixed(1)}%"></i></span>
+    </div>`;
+    const donutItems = sum.loans.filter(x => !x.loan.isClosed && (x.loan.currentOutstanding || 0) > 0)
+      .map((x, i) => ({ name: x.loan.name, value: x.loan.currentOutstanding, color: Charts.palette[(i + 3) % Charts.palette.length] }));
+    const loanBars = sum.loans.map((x, i) => {
+      const l = x.loan, out = l.isClosed ? 0 : Math.max(0, l.currentOutstanding || 0);
+      const sharePct = totalOut > 0 ? (out * 100) / totalOut : 0;
+      const badgeText = l.isClosed ? 'Closed' : (x.daysUntilNextEmi != null ? `EMI in ${x.daysUntilNextEmi}d` : 'Open');
+      const badgeCls = l.isClosed ? 'good' : (x.daysUntilNextEmi != null && x.daysUntilNextEmi <= 5 ? 'soon' : 'info');
+      return {
+        name: l.name,
+        valuePaise: out,
+        pct: sharePct,
+        color: l.isClosed ? '#00E676' : Charts.palette[(i + 3) % Charts.palette.length],
+        valColor: l.isClosed ? 'var(--good)' : 'var(--bad)',
+        subText: `${l.lenderName || Console.loanTypeLabel(l.loanType)} · ${l.interestRatePct || 0}% · EMI ${U.money(l.emiAmount || 0)}`,
+        badgeText, badgeCls,
+        footLeft: `Paid: ${U.fmtSharePct(x.payoffPct, 1)} (${U.money(x.paidSoFar)} of ${U.money(l.totalSanctioned || 0)})`,
+        footRight: `Interest logged: ${U.money(x.interestTx || 0)}`
+      };
+    });
+    const totalEntAbs = U.sum(entLoans, s => Math.abs(s.netOutstanding));
+    const entBars = entLoans.map(s => {
+      const share = totalEntAbs > 0 ? (Math.abs(s.netOutstanding) * 100) / totalEntAbs : 0;
+      const isRecv = s.netOutstanding >= 0;
+      return {
+        name: U.label(s.entity),
+        valuePaise: s.netOutstanding,
+        pct: share,
+        color: isRecv ? '#00E676' : '#FF453A',
+        valColor: isRecv ? 'var(--good)' : 'var(--bad)',
+        subText: `Lent: ${U.money(s.principalLent)} · Borrowed: ${U.money(s.principalBorrowed)}`,
+        badgeText: s.netOutstanding === 0 ? 'Settled' : (isRecv ? 'Owes You' : 'You Owe'),
+        badgeCls: s.netOutstanding === 0 ? 'good' : (isRecv ? 'good' : 'overdue'),
+        footLeft: `Repayment: ${U.fmtSharePct(s.repaymentProgressPct, 1)} · Entries: ${s.txCount}`,
+        footRight: s.interestOrExtra > 0 ? `Extra: ${U.money(s.interestOrExtra)}` : ''
+      };
+    });
+    return `${hero}
+      <section><div class="card-hdr"><b>Debt Share Mix</b><span class="empty">Active loans</span></div>${Charts.richDonut(donutItems, 'Debt')}</section>
+      <section><div class="card-hdr"><b>Loan Accounts Breakdown</b><span class="empty">${loanBars.length} loans</span></div>${Charts.shareBars(loanBars)}</section>
+      ${entBars.length ? `<section><div class="card-hdr"><b>Loan Entities Breakdown</b><span class="empty">${entBars.length} entities</span></div>${Charts.shareBars(entBars)}</section>` : ''}`;
   },
-  worth() {
-    const db = Store.data, nw = Portfolio.netWorth(db), thisMonth = U.month(U.now());
-    const months = [5, 4, 3, 2, 1, 0].map(i => U.addMonths(thisMonth, -i));
-    const trend = months.map((m, i) => (i === 5 ? nw.net : Portfolio.netWorth(db, m + '-31T23:59').net));
-    const line = (l, v) => `<div class="kv"><span>${l}</span><b>${U.money(v)}</b></div>`;
-    return `<div class="hero"><span>Net worth</span><b>${U.money(nw.net)}</b></div>
-      <section><h3>Assets <span class="num c-income">${U.money(nw.assets)}</span></h3>${line('Cash & bank', nw.cash)}${line('Investments', nw.investments)}${line('Owed to you', nw.receivable)}</section>
-      <section><h3>Liabilities <span class="num c-expense">${U.money(nw.liabilities)}</span></h3>${line('Cards / overdraft', nw.cardAndOverdraft)}${line('Loans you owe', nw.payable)}</section>
-      <section><h3>Net worth trend</h3>${Charts.line(months.map(m => U.monthName(m, true)), trend)}</section>
-      <section><h3>Investments</h3>${nw.holdings.map(h => `<div class="row"><span><b>${U.esc(U.label(h.sub))}</b><small>Invested ${U.money(h.invested)}</small></span><span class="num c-investment">${U.money(h.value)}</span><button class="btn small" data-act="value" data-id="${U.esc(h.sub.id)}">Update</button></div>`).join('') || '<p class="empty">No investments yet.</p>'}</section>`;
+  insurance() {
+    const db = Store.data, sum = Console.summarize(db), totalCover = sum.totalSumAssured;
+    const hero = `<div class="hero ins">
+      <span>Total Insurance Cover</span>
+      <b class="c-insurance">${U.money(totalCover)}</b>
+      <div class="split-pills">
+        <div class="split-pill"><span>Life Cover</span><b>${U.money(sum.lifeCover)}</b></div>
+        <div class="split-pill"><span>Health Cover</span><b>${U.money(sum.healthCover)}</b></div>
+        <div class="split-pill"><span>Annual Premium</span><b class="c-investment">${U.money(sum.annualizedPremium)}</b></div>
+      </div>
+    </div>`;
+    const mixItems = [
+      { name: 'Life Cover', value: sum.lifeCover, color: '#00E5FF' },
+      { name: 'Health Cover', value: sum.healthCover, color: '#00E676' },
+      { name: 'Motor & Property', value: sum.otherCover, color: '#A78BFA' }
+    ];
+    const policyBars = sum.policies.map((x, i) => {
+      const p = x.policy, share = (p.isActive !== false && totalCover > 0) ? (Math.max(0, p.sumAssured || 0) * 100) / totalCover : 0;
+      const badgeText = x.isOverdue ? `Overdue ${Math.abs(x.daysUntilDue)}d` : x.isDueSoon ? `Due in ${x.daysUntilDue}d` : p.isActive === false ? 'Inactive' : `Due in ${x.daysUntilDue}d`;
+      const badgeCls = x.isOverdue ? 'overdue' : x.isDueSoon ? 'soon' : (p.isActive === false ? '' : 'good');
+      return {
+        name: p.policyName,
+        valuePaise: p.sumAssured || 0,
+        pct: share,
+        color: Charts.palette[(i + 4) % Charts.palette.length],
+        valColor: 'var(--insurance)',
+        subText: `${p.providerName || Console.insuranceTypeLabel(p.insuranceType)} · ${Console.freqLabel(p.premiumFrequency)}${p.policyNumber ? ' · #' + p.policyNumber : ''}`,
+        badgeText, badgeCls,
+        footLeft: `Premium: ${U.money(p.premiumAmount || 0)} · Paid: ${U.money(x.premiumsPaid || 0)}`,
+        footRight: `Next Due: ${(p.dueDate || '—').slice(0, 10)}`
+      };
+    });
+    return `${hero}
+      <section><div class="card-hdr"><b>Coverage Mix</b><span class="empty">Active sum assured</span></div>${Charts.richDonut(mixItems, 'Cover')}</section>
+      <section><div class="card-hdr"><b>Policies Breakdown</b><span class="empty">${policyBars.length} policies</span></div>${Charts.shareBars(policyBars)}</section>`;
+  },
+  banks() {
+    const db = Store.data, bank = Console.bankSummary(db);
+    const hero = `<div class="hero bank">
+      <span>Net Bank &amp; Account Balance</span>
+      <b style="color:${bank.netBankPaise >= 0 ? 'var(--good)' : 'var(--bad)'}">${U.money(bank.netBankPaise)}</b>
+      <div class="split-pills">
+        <div class="split-pill"><span>Liquid Balance</span><b class="c-income">${U.money(bank.totalLiquidPaise)}</b></div>
+        <div class="split-pill"><span>Card / Neg. Due</span><b class="c-expense">${U.money(bank.totalDuePaise)}</b></div>
+        <div class="split-pill"><span>Emergency Fund</span><b class="c-insurance">${U.money(bank.emergencyFundPaise)}</b></div>
+      </div>
+    </div>`;
+    const donutItems = bank.accounts.filter(r => r.positivePaise > 0)
+      .map((r, i) => ({ name: r.account.name, value: r.positivePaise, color: Charts.palette[i % Charts.palette.length] }));
+    const accBars = bank.accounts.map((r, i) => {
+      const a = r.account, isNeg = r.balancePaise < 0;
+      const isEm = a.isEmergencyFund || a.name.toLowerCase().includes('hdfc');
+      return {
+        name: U.label(a),
+        valuePaise: r.balancePaise,
+        pct: r.sharePct,
+        color: isNeg ? '#FF453A' : Charts.palette[i % Charts.palette.length],
+        valColor: isNeg ? 'var(--bad)' : 'var(--good)',
+        subText: `${Ledger.kindLabel(a.kind)} · Opening: ${U.money(a.opening || 0)}`,
+        badgeText: isEm ? 'Emergency' : (isNeg ? 'Due' : ''),
+        badgeCls: isEm ? 'good' : (isNeg ? 'overdue' : ''),
+        footLeft: isNeg ? 'Share of total dues' : 'Share of positive balance',
+        footRight: `${r.txCount} entries`
+      };
+    });
+    return `${hero}
+      <section><div class="card-hdr"><b>Account Allocation</b><span class="empty">Positive balances</span></div>${Charts.richDonut(donutItems, 'Banks')}</section>
+      <section><div class="card-hdr"><b>Accounts Breakdown</b><span class="empty">${accBars.length} accounts</span></div>${Charts.shareBars(accBars)}</section>`;
+  },
+  netWorth() {
+    const db = Store.data, nw = Portfolio.netWorth(db), sum = Console.summarize(db), me = Ledger.selfId(db);
+    const curY = new Date().getFullYear(), yrLabels = [], yrValues = [];
+    for (let y = 2022; y <= Math.max(2022, curY); y++) {
+      yrLabels.push(String(y));
+      yrValues.push(y === curY ? nw.net : Portfolio.netWorth(db, `${y}-12-31T23:59`).net);
+    }
+    const hero = `<div class="hero">
+      <span>Consolidated Net Worth</span>
+      <b style="color:${nw.net >= 0 ? 'var(--good)' : 'var(--bad)'}">${U.money(nw.net)}</b>
+      <div class="split-pills four">
+        <div class="split-pill"><span>Investments</span><b class="c-investment">${U.money(nw.investments)}</b></div>
+        <div class="split-pill"><span>Banks &amp; Cash</span><b class="c-income">${U.money(nw.cash)}</b></div>
+        <div class="split-pill"><span>Loans Debt</span><b class="c-expense">${U.money(nw.consoleLoanDebt)}</b></div>
+        <div class="split-pill"><span>Insurance Cover</span><b class="c-insurance">${U.money(sum.totalSumAssured)}</b></div>
+      </div>
+    </div>`;
+    const assetLiab = `<section><div class="two">
+      <div class="kpi-box"><span>Total Assets</span><b class="c-income">${U.money(nw.assets)}</b></div>
+      <div class="kpi-box"><span>Total Liabilities</span><b class="c-expense">${U.money(nw.liabilities)}</b></div>
+    </div></section>`;
+    const acctAndCatInv = Math.max(0, nw.investments - nw.consoleInv);
+    const assetBars = [
+      { name: 'Banks & Cash', valuePaise: nw.cash, pct: nw.assets > 0 ? (nw.cash * 100) / nw.assets : 0, color: '#00E676' },
+      { name: 'Investment Assets', valuePaise: nw.consoleInv, pct: nw.assets > 0 ? (nw.consoleInv * 100) / nw.assets : 0, color: '#FACC15' },
+      { name: 'Account & Category Investments', valuePaise: acctAndCatInv, pct: nw.assets > 0 ? (acctAndCatInv * 100) / nw.assets : 0, color: '#3B82F6' },
+      { name: 'Entity Receivables', valuePaise: nw.receivable, pct: nw.assets > 0 ? (nw.receivable * 100) / nw.assets : 0, color: '#00E5FF' }
+    ].filter(x => x.valuePaise > 0);
+    const liabBars = [
+      { name: 'Loan Accounts', valuePaise: nw.consoleLoanDebt, pct: nw.liabilities > 0 ? (nw.consoleLoanDebt * 100) / nw.liabilities : 0, color: '#FF453A', valColor: 'var(--bad)' },
+      { name: 'Cards & Overdraft', valuePaise: nw.cardAndOverdraft, pct: nw.liabilities > 0 ? (nw.cardAndOverdraft * 100) / nw.liabilities : 0, color: '#F59E0B', valColor: 'var(--bad)' },
+      { name: 'Entity Payables', valuePaise: nw.payable, pct: nw.liabilities > 0 ? (nw.payable * 100) / nw.liabilities : 0, color: '#A78BFA', valColor: 'var(--bad)' }
+    ].filter(x => x.valuePaise > 0);
+    const duesHtml = nw.dues.length ? nw.dues.map(d => {
+      const other = d.creditor === me ? db.people[d.debtor] : db.people[d.creditor];
+      const isRecv = d.creditor === me;
+      const msg = isRecv ? `${U.esc(other ? other.name : 'Entity')} owes you` : `You owe ${U.esc(other ? other.name : 'Entity')}`;
+      return `<div class="clean-row"><div><b>${msg}</b><small>${isRecv ? 'Receivable' : 'Payable'}</small></div><b class="${isRecv ? 'c-income' : 'c-expense'}">${U.money(d.amount)}</b></div>`;
+    }).join('') : '<p class="empty">No pending entity dues.</p>';
+    return `${hero}${assetLiab}
+      <section><div class="card-hdr"><b>Consolidated Assets Breakdown</b></div>${Charts.richDonut(assetBars.map(x => ({ name: x.name, value: x.valuePaise, color: x.color })), 'Assets')}<div style="margin-top:12px">${Charts.shareBars(assetBars)}</div></section>
+      <section><div class="card-hdr"><b>Consolidated Liabilities Breakdown</b></div>${liabBars.length ? Charts.shareBars(liabBars) : '<p class="empty">Zero liabilities — debt free!</p>'}</section>
+      <section><div class="card-hdr"><b>Yearly Net Worth Trend (From 2022)</b></div>${Charts.line(yrLabels, yrValues)}</section>
+      <section><div class="card-hdr"><b>Entity Dues Summary</b><span class="empty">Read-only</span></div>${duesHtml}</section>`;
   },
   click(act, el) {
-    const db = Store.data, me = Ledger.selfId(db);
-    if (act === 'tab') { Money.tab = el.dataset.v; App.render(); }
-    if (act === 'account') { History_.accountId = el.dataset.id; History_.fromDate = ''; History_.toDate = ''; History_.important = false; History_.q = ''; App.go('entries'); }
-    if (act === 'settle') {
-      const due = Ledger.dues(db).find(d => d.debtor === el.dataset.a && d.creditor === el.dataset.b);
-      const sub = Object.values(db.subs).find(s => db.categories[s.categoryId].type === 'loan');
-      const d = Entry.fresh();
-      Object.assign(d, { categoryId: sub.categoryId, subId: sub.id, amount: U.rupees(due.amount), note: 'Settlement', dirty: true });
-      if (el.dataset.b === me) Object.assign(d, { direction: 'get', loanPersonId: el.dataset.a });
-      else Object.assign(d, { direction: 'give', loanPersonId: el.dataset.b });
-      Entry.draft = d; App.go('add');
-    }
-    if (act === 'value') {
-      const invSubs = Object.values(db.subs).filter(s => db.categories[s.categoryId].type === 'investment');
-      App.form('Current market value', [
-        { key: 'subId', label: 'Investment', type: 'select', options: invSubs.map(s => [s.id, s.name]) },
-        { key: 'value', label: 'Value today (₹)', type: 'money' }
-      ], { subId: el.dataset.id || invSubs[0].id, value: '' }, v => {
-        if (!(v.value >= 0)) return 'Enter a value.';
-        Store.put('valuations', { id: U.uid(), subId: v.subId, value: v.value, at: U.now() });
-      });
-    }
+    if (act === 'tab') { Wealth.tab = el.dataset.v; App.render(); }
   }
 };
-App.views.money = Money;
+App.views.wealth = Wealth;
 
 const Calculators = {
   tab: 'normal',
   expr: '',
+  errorMsg: '',
   sip: { monthly: '5000', rate: '12', years: '10', stepup: '0' },
   loan: { principal: '500000', rate: '9.5', months: '60', extra: '0' },
   evalExpr(s) {
+    const raw = String(s ?? '').replace(/\s+/g, '').replace(/×/g, '*').replace(/÷/g, '/').replace(/\u2212/g, '-');
+    if (!raw || !/^[0-9+\-*/().%]+$/.test(raw)) return { ok: false, val: '' };
+    let pos = 0;
+    const peek = () => raw[pos];
+    const consume = () => raw[pos++];
+    function parseExpr() {
+      let val = parseTerm();
+      while (peek() === '+' || peek() === '-') {
+        const op = consume(), rhs = parseTerm();
+        val = op === '+' ? val + rhs : val - rhs;
+      }
+      return val;
+    }
+    function parseTerm() {
+      let val = parseUnary();
+      while (peek() === '*' || peek() === '/') {
+        const op = consume(), rhs = parseUnary();
+        if (op === '/') { if (rhs === 0) throw new Error('Division by zero'); val /= rhs; }
+        else val *= rhs;
+      }
+      return val;
+    }
+    function parseUnary() {
+      if (peek() === '+') { consume(); return parseUnary(); }
+      if (peek() === '-') { consume(); return -parseUnary(); }
+      return parsePostfix();
+    }
+    function parsePostfix() {
+      let val = parsePrimary();
+      while (peek() === '%') { consume(); val /= 100; }
+      return val;
+    }
+    function parsePrimary() {
+      if (peek() === '(') {
+        consume();
+        const val = parseExpr();
+        if (consume() !== ')') throw new Error('Mismatched parenthesis');
+        return val;
+      }
+      let numStr = '', dotCount = 0;
+      while (pos < raw.length && ((raw[pos] >= '0' && raw[pos] <= '9') || raw[pos] === '.')) {
+        if (raw[pos] === '.') dotCount++;
+        if (dotCount > 1) throw new Error('Invalid number');
+        numStr += consume();
+      }
+      if (!numStr || numStr === '.') throw new Error('Syntax error');
+      return Number(numStr);
+    }
     try {
-      const clean = s.replace(/×/g, '*').replace(/÷/g, '/').replace(/\u2212/g, '-').replace(/(\d+(?:\.\d+)?)%/g, '($1/100)');
-      if (!/^[0-9+\-*/.() ]+$/.test(clean) || !clean.trim()) return '';
-      const val = Function('"use strict";return (' + clean + ')')();
-      return Number.isFinite(val) ? String(Math.round(val * 10000) / 10000) : 'Error';
-    } catch { return 'Error'; }
+      const val = parseExpr();
+      if (pos !== raw.length || !Number.isFinite(val)) return { ok: false, val: '' };
+      return { ok: true, val: String(Math.round(val * 1000000) / 1000000) };
+    } catch { return { ok: false, val: '' }; }
   },
   resultHtml() {
     if (Calculators.tab === 'sip') {
@@ -1608,10 +2604,12 @@ const Calculators = {
     const seg = `<div class="seg">${[['normal', 'Normal'], ['sip', 'SIP'], ['loan', 'Loan Interest']].map(([k, l]) =>
       `<button data-act="ctab" data-v="${k}" class="${Calculators.tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
     if (Calculators.tab === 'normal') {
-      const res = Calculators.evalExpr(Calculators.expr);
-      const keys = ['C', '⌫', '%', '÷', '7', '8', '9', '×', '4', '5', '6', '-', '1', '2', '3', '+', '0', '.', '(', '='];
-      return `${seg}<section><div class="calc-screen"><small>${U.esc(Calculators.expr || '0')}</small><b>${U.esc(res || '0')}</b></div>
-        <div class="calc-pad">${keys.map(k => `<button type="button" class="${k === '=' ? 'eq' : ['C','⌫','%','÷','×','-','+'].includes(k) ? 'op' : ''}" data-act="key" data-k="${k}">${k}</button>`).join('')}</div></section>`;
+      const ev = Calculators.evalExpr(Calculators.expr);
+      const preview = ev.ok ? ev.val : '0';
+      const keys = ['C', '⌫', '%', '÷', '7', '8', '9', '×', '4', '5', '6', '-', '1', '2', '3', '+', '(', ')', '0', '.'];
+      return `${seg}<section><div class="calc-screen"><small>${U.esc(Calculators.expr || '0')}</small><b>${U.esc(Calculators.errorMsg || preview)}</b></div>
+        <div class="calc-pad">${keys.map(k => `<button type="button" class="${['C','⌫','%','÷','×','-','+','(',')'].includes(k) ? 'op' : ''}" data-act="key" data-k="${k}">${k}</button>`).join('')}</div>
+        <button type="button" class="calc-eq-full" data-act="key" data-k="=">=</button></section>`;
     }
     if (Calculators.tab === 'sip') {
       return `${seg}<section>
@@ -1640,10 +2638,15 @@ const Calculators = {
     if (act === 'ctab') { Calculators.tab = el.dataset.v; App.render(); }
     if (act === 'key') {
       const k = el.dataset.k;
-      if (k === 'C') Calculators.expr = '';
-      else if (k === '⌫') Calculators.expr = Calculators.expr.slice(0, -1);
-      else if (k === '=') { const r = Calculators.evalExpr(Calculators.expr); if (r && r !== 'Error') Calculators.expr = r; }
-      else Calculators.expr += k;
+      if (k === 'C') { Calculators.expr = ''; Calculators.errorMsg = ''; }
+      else if (k === '⌫') { Calculators.expr = Calculators.expr.slice(0, -1); Calculators.errorMsg = ''; }
+      else if (k === '=') {
+        if (Calculators.expr.trim()) {
+          const r = Calculators.evalExpr(Calculators.expr);
+          if (r.ok) { Calculators.expr = r.val; Calculators.errorMsg = ''; }
+          else Calculators.errorMsg = 'Error';
+        }
+      } else { Calculators.expr += k; Calculators.errorMsg = ''; }
       App.render();
     }
   }
@@ -1654,27 +2657,30 @@ const Csv = {
   exportAll(fromAt = '', toAt = '') {
     const db = Store.data;
     const cell = v => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
-    const head = ['Date', 'Amount', 'Person', 'From', 'To', 'Category', 'Sub category', 'Type', 'Description', 'Important', 'Split', 'Loan with', 'Loan direction'];
+    const head = ['Date', 'Amount', 'Entity', 'From', 'To', 'Category', 'Sub category', 'Type', 'Description', 'Important', 'Split', 'Loan with', 'Loan direction'];
     const rows = Object.values(db.txns)
       .filter(t => (!fromAt || t.at >= fromAt) && (!toAt || t.at <= toAt))
       .sort((a, b) => a.at.localeCompare(b.at)).map(t => {
         const s = db.subs[t.subId], c = db.categories[s.categoryId];
-        return [t.at.replace('T', ' '), t.amount / 100, db.people[t.personId].name, t.fromId && db.accounts[t.fromId].name,
-          t.toId && db.accounts[t.toId].name, c.name, s.name, c.type, t.note, t.important ? 'Yes' : 'No',
-          t.split ? t.split.shares.map(x => `${db.people[x.personId].name}: ${x.amount / 100}`).join('; ') : '',
-          t.loanPersonId && db.people[t.loanPersonId].name, c.type === 'loan' ? (t.direction === 'get' ? 'I got' : 'I gave') : ''];
+        const dirCol = c.type === 'loan' ? (t.direction === 'get' ? 'I got' : 'I gave')
+          : c.type === 'investment' ? (Ledger.isInvestmentWithdrawal(db, t) ? 'Take out' : 'Invest') : '';
+        return [t.at.replace('T', ' '), t.amount / 100, db.people[t.personId]?.name || 'Me', t.fromId && db.accounts[t.fromId]?.name,
+          t.toId && db.accounts[t.toId]?.name, c.name, s.name, c.type, t.note, t.important ? 'Yes' : 'No',
+          t.split ? t.split.shares.map(x => `${db.people[x.personId]?.name || 'Entity'}: ${x.amount / 100}`).join('; ') : '',
+          t.loanPersonId && db.people[t.loanPersonId]?.name, dirCol];
       });
     return '\uFEFF' + [head, ...rows].map(r => r.map(cell).join(',')).join('\r\n');
   },
   sampleExport() {
-    const db = Store.data, me = Ledger.selfId(db), meName = db.people[me].name;
+    const db = Store.data, me = Ledger.selfId(db), meName = db.people[me]?.name || 'Me';
     const liveAccs = Object.values(db.accounts).filter(a => !a.archived);
     const accPool = liveAccs.length ? liveAccs : Object.values(db.accounts);
-    const primaryAcc = (accPool.find(a => a.name.toLowerCase().includes('slice')) || accPool[0] || { name: 'Slice' }).name;
-    const secondaryAcc = (accPool.find(a => a.name.toLowerCase() !== primaryAcc.toLowerCase()) || { name: primaryAcc.toLowerCase() === 'cash' ? 'ICICI Bank' : 'Cash' }).name;
-    const loanPartner = (Object.values(db.people).find(p => !p.self) || { name: 'Sample Friend' }).name;
+    const primaryAcc = (accPool[0] || { name: 'Bank' }).name;
+    const invAcc = (accPool.find(a => Ledger.isInvestmentAccount(a)) || accPool.find(a => a.name !== primaryAcc) || { name: 'Demat' }).name;
+    const secondaryAcc = (accPool.find(a => a.name.toLowerCase() !== primaryAcc.toLowerCase()) || { name: primaryAcc.toLowerCase() === 'wallet' ? 'Bank' : 'Wallet' }).name;
+    const loanPartner = (Object.values(db.people).find(p => !p.self) || { name: 'Sample Entity' }).name;
     const now = new Date();
-    const head = ['Date', 'Amount', 'Person', 'From', 'To', 'Category', 'Sub category', 'Type', 'Description', 'Important', 'Split', 'Loan with', 'Loan direction'];
+    const head = ['Date', 'Amount', 'Entity', 'From', 'To', 'Category', 'Sub category', 'Type', 'Description', 'Important', 'Split', 'Loan with', 'Loan direction'];
     const subs = Object.values(db.subs).sort((a, b) => {
       const ca = db.categories[a.categoryId]?.order ?? 999, cb = db.categories[b.categoryId]?.order ?? 999;
       return ca - cb || a.order - b.order;
@@ -1687,7 +2693,7 @@ const Csv = {
       let from = '', to = '', loanWith = '', loanDir = '';
       if (c.type === 'transfer') { from = primaryAcc; to = secondaryAcc; }
       else if (c.type === 'income') { to = primaryAcc; }
-      else if (c.type === 'investment') { from = primaryAcc; }
+      else if (c.type === 'investment') { from = primaryAcc; to = invAcc; loanDir = 'Invest'; }
       else if (c.type === 'loan') {
         const isGot = (loanIdx++ % 2 === 1);
         loanWith = loanPartner;
@@ -1731,7 +2737,7 @@ const Csv = {
     const idx = names => hdr.findIndex(h => names.includes(h));
     const iDate = idx(['date', 'timestamp', 'datetime']), iAmt = idx(['amount', 'value']);
     if (iDate < 0 || iAmt < 0) return App.toast('CSV must include Date and Amount columns.');
-    const iPerson = idx(['person', 'paid by']), iFrom = idx(['from', 'from account', 'account']), iTo = idx(['to', 'to account']);
+    const iPerson = idx(['entity', 'person', 'paid by']), iFrom = idx(['from', 'from account', 'account']), iTo = idx(['to', 'to account']);
     const iCat = idx(['category']), iSub = idx(['sub category', 'subcategory']), iType = idx(['type']);
     const iDesc = idx(['description', 'note', 'notes']), iImp = idx(['important']);
     const iLoan = idx(['loan with']), iLoanDir = idx(['loan direction', 'direction']);
@@ -1745,13 +2751,15 @@ const Csv = {
     const accByName = Object.fromEntries(Object.values(db.accounts).map(a => [a.name.toLowerCase(), a]));
     const catByKey = Object.fromEntries(Object.values(db.categories).map(c => [`${c.name.toLowerCase()}|${c.type}`, c]));
     const subByKey = Object.fromEntries(Object.values(db.subs).map(s => [`${s.categoryId}|${s.name.toLowerCase()}`, s]));
-    const ensurePerson = name => {
+    const ensureEntity = name => {
       const k = name.toLowerCase(); if (personByName[k]) return personByName[k].id;
-      const p = { id: U.uid(), name, icon: '👤', self: false, opening: 0 }; personByName[k] = p; ops.push({ op: 'put', c: 'people', v: p }); return p.id;
+      const p = { id: U.uid(), name, icon: '👤', self: false, opening: 0, isLoanEntity: false }; personByName[k] = p; ops.push({ op: 'put', c: 'people', v: p }); return p.id;
     };
-    const ensureAcc = name => {
+    const ensureAcc = (name, kind = 'bank') => {
       const k = name.toLowerCase(); if (accByName[k]) return accByName[k].id;
-      const a = { id: U.uid(), name, icon: '🏦', kind: 'bank', ownerId: me, opening: 0 }; accByName[k] = a; ops.push({ op: 'put', c: 'accounts', v: a }); return a.id;
+      const normKind = Ledger.normalizeKind(kind);
+      const a = { id: U.uid(), name, icon: Ledger.isInvestmentAccount({ kind: normKind }) ? '📈' : '🏦', kind: normKind, ownerId: me, opening: 0 };
+      accByName[k] = a; ops.push({ op: 'put', c: 'accounts', v: a }); return a.id;
     };
     const ensureCat = (name, type) => {
       const k = `${name.toLowerCase()}|${type}`; if (catByKey[k]) return catByKey[k].id;
@@ -1765,25 +2773,38 @@ const Csv = {
     };
 
     let imported = 0;
-    const defaultAcc = Object.values(db.accounts)[0]?.id || ensureAcc('Cash');
+    const defaultAcc = Object.values(db.accounts)[0]?.id || ensureAcc('Bank');
     for (const r of rows.slice(1)) {
       const cleanCell = i => (i >= 0 ? (r[i] || '').trim().replace(/^'(?=[=+\-@\t\r])/, '') : '');
-      const rawDate = cleanCell(iDate), parsedDate = new Date(rawDate.replace(' ', 'T'));
+      const rawDate = cleanCell(iDate);
+      const dm = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?$/.exec(rawDate);
+      const parsedDate = dm
+        ? new Date(Number(dm[1]), Number(dm[2]) - 1, Number(dm[3]), Number(dm[4] || 0), Number(dm[5] || 0), Number(dm[6] || 0))
+        : new Date(rawDate.replace(' ', 'T'));
       const amt = Math.abs(U.paise(cleanCell(iAmt)));
       if (isNaN(parsedDate.getTime()) || !Number.isInteger(amt) || amt <= 0) continue;
       const typeRaw = cleanCell(iType).toLowerCase();
-      const type = typeRaw.includes('income') ? 'income' : typeRaw.includes('invest') ? 'investment' : typeRaw.includes('loan') ? 'loan' : typeRaw.includes('transfer') ? 'transfer' : 'expense';
-      const catId = ensureCat(cleanCell(iCat) || (type === 'income' ? 'Salary' : 'Food'), type);
+      const type = typeRaw.includes('income') ? 'income' : typeRaw.includes('insur') ? 'insurance' : typeRaw.includes('invest') ? 'investment' : typeRaw.includes('loan') ? 'loan' : typeRaw.includes('transfer') ? 'transfer' : 'expense';
+      const catId = ensureCat(cleanCell(iCat) || (type === 'income' ? 'Salary' : type === 'insurance' ? 'Insurance' : 'Expense'), type);
       const subId = ensureSub(catId, cleanCell(iSub) || 'General');
-      const fromName = cleanCell(iFrom), toName = cleanCell(iTo);
-      const fromId = type === 'income' ? null : (fromName ? ensureAcc(fromName) : (type === 'expense' ? defaultAcc : null));
-      const toId = type === 'expense' ? null : (toName ? ensureAcc(toName) : (type === 'income' ? defaultAcc : null));
-      const personId = cleanCell(iPerson) ? ensurePerson(cleanCell(iPerson)) : me;
+      const fromName = cleanCell(iFrom), toName = cleanCell(iTo), dirCell = cleanCell(iLoanDir).toLowerCase();
+      let fromId = null, toId = null, direction = null;
+      if (type === 'investment') {
+        const isTakeOut = dirCell.includes('take') || dirCell.includes('out') || dirCell.includes('got') || (!fromName && !!toName);
+        direction = isTakeOut ? 'get' : 'give';
+        fromId = fromName ? ensureAcc(fromName, isTakeOut ? 'demat' : 'bank') : null;
+        toId = toName ? ensureAcc(toName, isTakeOut ? 'bank' : 'demat') : null;
+      } else {
+        fromId = type === 'income' ? null : (fromName ? ensureAcc(fromName) : ((type === 'expense' || type === 'insurance') ? defaultAcc : null));
+        toId = (type === 'expense' || type === 'insurance') ? null : (toName ? ensureAcc(toName) : (type === 'income' ? defaultAcc : null));
+      }
+      const personId = cleanCell(iPerson) ? ensureEntity(cleanCell(iPerson)) : me;
       const loanName = cleanCell(iLoan);
-      const loanPersonId = type === 'loan' && loanName ? ensurePerson(loanName) : null;
-      const direction = type === 'loan' ? (cleanCell(iLoanDir).toLowerCase().includes('got') ? 'get' : 'give') : null;
+      const loanPersonId = type === 'loan' && loanName ? ensureEntity(loanName) : null;
+      if (type === 'loan') direction = dirCell.includes('got') ? 'get' : 'give';
       if (type === 'loan' && !loanPersonId) continue;
       if (type === 'transfer' && (!fromId || !toId || fromId === toId)) continue;
+      if (type === 'investment' && ((!fromId && !toId) || (fromId && toId && fromId === toId))) continue;
       ops.push({ op: 'put', c: 'txns', v: {
         id: U.uid(), at: U.toIsoLocal(parsedDate), amount: amt, subId, fromId, toId, personId,
         important: /^(yes|true|1)$/i.test(cleanCell(iImp)), note: cleanCell(iDesc), direction, loanPersonId, split: null
@@ -1804,12 +2825,15 @@ const Backup = {
   exportSetup() {
     const db = Store.data;
     const payload = {
-      version: 1, exportedAt: U.now(),
+      version: 2, exportedAt: U.now(),
       people: Object.values(db.people),
       accounts: Object.values(db.accounts),
       categories: Object.values(db.categories),
       subs: Object.values(db.subs),
       recurring: Object.values(db.recurring),
+      assets: Object.values(db.assets || {}),
+      loans: Object.values(db.loans || {}),
+      policies: Object.values(db.policies || {}),
       settings: db.settings.main
     };
     Backup.deliver(`vault-setup-${U.now().slice(0, 10)}.json`, 'application/json', JSON.stringify(payload, null, 2));
@@ -1824,7 +2848,10 @@ const Backup = {
       putList('categories', cfg.categories);
       putList('subs', cfg.subs);
       putList('recurring', cfg.recurring);
-      if (cfg.settings) ops.push({ op: 'put', c: 'settings', v: { ...Store.data.settings.main, ...cfg.settings, id: 'main' } });
+      putList('assets', cfg.assets);
+      putList('loans', cfg.loans);
+      putList('policies', cfg.policies);
+      if (cfg.settings) ops.push({ op: 'put', c: 'settings', v: { ...Store.data.settings.main, ...cfg.settings, id: 'main', theme: 'dark' } });
       if (!ops.length) return App.toast('No setup records found in file.');
       Store.commit(ops);
       App.toast('Setup configurations uploaded');
@@ -1836,48 +2863,7 @@ const Backup = {
 };
 
 const Setup = {
-  open: new Set(['s1', 's2', 's2b', 's3', 's5']),
-  bulk: null,
-  ensureBulk(db) {
-    const me = Ledger.selfId(db);
-    const liveAccs = Object.values(db.accounts).filter(a => !a.archived);
-    const slice = liveAccs.find(a => a.name.toLowerCase().includes('slice')) || liveAccs[0];
-    const allSubs = Setup.bulkSubOptions(db);
-    if (!Setup.bulk) {
-      const ym = U.month(U.now());
-      Setup.bulk = {
-        subId: allSubs[0]?.[0] || '',
-        direction: 'give',
-        accountId: slice ? slice.id : '',
-        toAccountId: liveAccs.find(a => a.id !== (slice && slice.id))?.id || '',
-        amount: '',
-        personId: me,
-        loanPersonId: '',
-        note: '',
-        important: false,
-        fromAt: `${ym}-01T00:00`,
-        toAt: `${ym}-${U.pad(U.daysInMonth(ym))}T23:59`,
-        freq: 'monthly'
-      };
-    }
-    return Setup.bulk;
-  },
-  bulkSubOptions(db) {
-    return Object.values(db.categories)
-      .sort((a, b) => a.order - b.order)
-      .flatMap(c => Object.values(db.subs).filter(s => s.categoryId === c.id).sort((a, b) => a.order - b.order)
-        .map(s => [s.id, `${s.icon || c.icon || '•'} ${c.name} › ${s.name} (${App.TYPES[c.type]})`]));
-  },
-  bulkOccurrences(fromAt, toAt, freq) {
-    if (!fromAt || !toAt || fromAt > toAt) return [];
-    const out = [];
-    for (let step = 0; step < 1000; step++) {
-      const next = step === 0 ? fromAt : U.addStep(fromAt, freq, step);
-      if (!next || next > toAt) break;
-      out.push(next);
-    }
-    return out;
-  },
+  open: new Set(),
   usedIds(db) {
     const accounts = new Set(), people = new Set(), subs = new Set();
     for (const a of Object.values(db.accounts)) people.add(a.ownerId);
@@ -1905,7 +2891,7 @@ const Setup = {
     const row = (kind, id, title, sub) => `<button class="row" type="button" data-act="edit" data-kind="${kind}" data-id="${U.esc(id)}"><span><b>${U.esc(title)}</b><small>${U.esc(sub)}</small></span></button>`;
 
     const allCats = Object.values(db.categories).sort((a, b) => a.order - b.order);
-    const budgetCats = allCats.filter(c => c.type === 'expense' || c.type === 'investment' || c.type === 'loan');
+    const budgetCats = allCats.filter(c => c.type === 'expense' || c.type === 'investment' || c.type === 'loan' || c.type === 'insurance');
     const incomeCats = allCats.filter(c => c.type === 'income');
 
     const totalAllocated = U.sum(budgetCats, c => {
@@ -1947,48 +2933,14 @@ const Setup = {
       </div>`;
     }).join('');
 
-    const b = Setup.ensureBulk(db);
-    const bSub = db.subs[b.subId], bCat = bSub && db.categories[bSub.categoryId], bType = bCat ? bCat.type : 'expense';
-    const bSubOpts = Setup.bulkSubOptions(db);
-    const bAccs = Object.values(db.accounts).filter(a => !a.archived);
-    const bPeople = Object.values(db.people);
-    const bOccs = Setup.bulkOccurrences(b.fromAt, b.toAt, b.freq);
-    const bAmt = U.paise(b.amount);
-    const bIncoming = bType === 'income' || ((bType === 'investment' || bType === 'loan') && b.direction === 'get');
-    const bulkHtml = `<p class="note">Log a single entry repeatedly across any past or future date & time range (independent of recurring rules).</p>
-      <label class="field"><span>Category & Sub-category</span><select data-bulk="subId">${bSubOpts.map(([id, lbl]) => `<option value="${U.esc(id)}"${id === b.subId ? ' selected' : ''}>${U.esc(lbl)}</option>`).join('')}</select></label>
-      ${(bType === 'investment' || bType === 'loan') ? `<div class="seg" role="group">${(bType === 'investment' ? [['give', 'Invest'], ['get', 'Take out']] : [['give', 'I gave'], ['get', 'I got']]).map(([v, l]) =>
-        `<button type="button" data-act="bulkDir" data-v="${v}" class="${b.direction === v ? 'on' : ''}">${l}</button>`).join('')}</div>` : ''}
-      ${bType === 'transfer'
-        ? `<div class="two">
-            <label class="field"><span>From account</span><select data-bulk="accountId">${U.options(bAccs, b.accountId)}</select></label>
-            <label class="field"><span>To account</span><select data-bulk="toAccountId">${U.options(bAccs, b.toAccountId)}</select></label>
-          </div>`
-        : `<label class="field"><span>${bIncoming ? 'Received in' : 'Paid from'}</span><select data-bulk="accountId">${U.options(bAccs, b.accountId)}${bType === 'expense' ? `<option value="ext"${b.accountId === 'ext' ? ' selected' : ''}>Not my account (person paid)</option>` : ''}</select></label>`}
-      ${(bType === 'loan' || (bSub && bSub.paysLoan)) ? `<label class="field"><span>Loan with</span><select data-bulk="loanPersonId">${U.options(bPeople, b.loanPersonId, 'Choose person / lender')}</select></label>` : ''}
-      <div class="two">
-        <label class="field"><span>Amount (₹)</span><input inputmode="decimal" data-bulk="amount" placeholder="0" value="${U.esc(b.amount)}"></label>
-        <label class="field"><span>Person</span><select data-bulk="personId">${U.options(bPeople, b.personId)}</select></label>
-      </div>
-      <label class="field"><span>Description / note</span><input type="text" data-bulk="note" placeholder="Optional note" value="${U.esc(b.note)}"></label>
-      <label class="check"><input type="checkbox" data-bulk="important" ${b.important ? 'checked' : ''}> ★ Star generated entries</label>
-      <div class="two">
-        <label class="field"><span>From date & time</span><input type="datetime-local" data-bulk="fromAt" value="${U.esc(b.fromAt)}"></label>
-        <label class="field"><span>To date & time</span><input type="datetime-local" data-bulk="toAt" value="${U.esc(b.toAt)}"></label>
-      </div>
-      <div class="subhdr" style="margin-top:4px">Frequency</div>
-      <div class="range-pills" style="margin-bottom:8px">${[['daily', 'Daily'], ['monthly', 'Monthly'], ['quarterly', 'Quarterly'], ['yearly', 'Yearly']].map(([k, l]) =>
-        `<button type="button" data-act="bulkFreq" data-v="${k}" class="${b.freq === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-      <div class="banner info" id="bulkPreview">${bOccs.length ? `Will auto-log <b>${bOccs.length}</b> ${bOccs.length === 1 ? 'entry' : 'entries'} (${U.esc(bOccs[0].replace('T', ' '))} → ${U.esc(bOccs[bOccs.length - 1].replace('T', ' '))})` : 'Select a valid From & To date-time range.'}</div>
-      <button type="button" class="btn primary" style="width:100%" data-act="applyBulk" ${(bOccs.length && Number.isInteger(bAmt) && bAmt > 0) ? '' : 'disabled'}>Auto-log ${bOccs.length} entries</button>`;
-
     const accounts = Object.values(db.accounts).map(a =>
-      row('account', a.id, U.label(a) + (a.archived ? ' (hidden)' : ''), `${db.people[a.ownerId]?.name || 'Me'} · ${a.kind} · opening ${U.money(a.opening)}`)).join('');
+      row('account', a.id, U.label(a) + (a.archived ? ' (hidden)' : ''), `${db.people[a.ownerId]?.name || 'Me'} · ${Ledger.kindLabel(a.kind)} · opening ${U.money(a.opening)}`)).join('');
     const people = Object.values(db.people).map(p => {
-      const sub = p.id === me ? 'This is you'
+      const dueStr = p.id === me ? 'This is you'
         : p.opening > 0 ? `owed you ${U.money(p.opening)} at start`
         : p.opening < 0 ? `you owed ${U.money(-p.opening)} at start`
         : 'No opening due';
+      const sub = (!p.self && p.isLoanEntity) ? `Loan entity · ${dueStr}` : dueStr;
       return row('person', p.id, U.label(p), sub);
     }).join('');
 
@@ -2007,7 +2959,24 @@ const Setup = {
         <summary><div><b>${U.esc(U.label(c))}</b><small>${App.TYPES[c.type]} · ${subs.length} sub${catBudget ? ' · ' + U.money(catBudget) + '/mo' : ''}</small></div></summary>${body}</details>`;
     }).join('');
 
-    return `${panel('s1', '1. Budget Allocations & Expected Income', `
+    const assetRows = Object.values(db.assets || {}).map(a =>
+      row('asset', a.id, a.name + (a.isActive === false ? ' (inactive)' : ''), `${Console.sectorMeta(a.sectorType).label} · Value ${U.money(a.currentValue || 0)} · Initial ${U.money(a.initialPrincipal || 0)}`)).join('');
+    const loanRows = Object.values(db.loans || {}).map(l =>
+      row('loan', l.id, l.name + (l.isClosed ? ' (closed)' : ''), `${Console.loanTypeLabel(l.loanType)} · Out ${U.money(l.currentOutstanding || 0)} · EMI ${U.money(l.emiAmount || 0)}`)).join('');
+    const polRows = Object.values(db.policies || {}).map(p =>
+      row('policy', p.id, p.policyName + (p.isActive === false ? ' (inactive)' : ''), `${Console.insuranceTypeLabel(p.insuranceType)} · Cover ${U.money(p.sumAssured || 0)} · Due ${(p.dueDate || '').slice(0, 10)}`)).join('');
+
+    return `${panel('s-console', 'Assets, Loans & Insurance', `
+        <div class="subhdr">Investment Assets (${Object.keys(db.assets || {}).length}) · tap to edit</div>
+        ${assetRows || '<p class="empty">No investment assets added yet.</p>'}
+        <button type="button" class="btn" data-act="add" data-kind="asset">+ Investment Asset</button>
+        <div class="subhdr">Loan Accounts (${Object.keys(db.loans || {}).length}) · tap to edit</div>
+        ${loanRows || '<p class="empty">No loan accounts added yet.</p>'}
+        <button type="button" class="btn" data-act="add" data-kind="loan">+ Loan Account</button>
+        <div class="subhdr">Insurance Policies (${Object.keys(db.policies || {}).length}) · tap to edit</div>
+        ${polRows || '<p class="empty">No insurance policies added yet.</p>'}
+        <button type="button" class="btn" data-act="add" data-kind="policy">+ Insurance Policy</button>`)}
+      ${panel('s1', 'Budget Allocations & Expected Income', `
         <div class="banner ${overAllocated ? 'warn' : 'info'}">
           Current month "Budget" sub-category: <b>${U.money(plannedBudget)}</b> · Allocated: <b>${U.money(totalAllocated)}</b>
           ${overAllocated ? `<br><span class="bad">⚠ Over-allocating by ${U.money(totalAllocated - Math.max(0, plannedBudget))}</span>` : ''}
@@ -2016,24 +2985,22 @@ const Setup = {
         <div>${allocRows}</div>
         <div class="subhdr" style="margin-top:14px"><span>Expected income by category</span><button type="button" class="btn small danger" data-act="clearExpInc">Clear</button></div>
         <div>${expIncRows}</div>`)}
-      ${panel('s2', `2. Recurring Setup (${recs.filter(r => r.active).length} active)`,
+      ${panel('s2', `Recurring Setup (${recs.filter(r => r.active).length} active)`,
         `<p class="note">Auto-log or remind to log on Daily, Monthly, Quarterly, or Yearly schedules until an optional end date & time.</p>` +
         (recList || '<p class="empty">No recurring rules yet.</p>') +
         `<div style="margin-top:6px"><button type="button" class="btn" data-act="add" data-kind="rec">+ Recurring rule</button><button type="button" class="btn" data-act="checkRec">Check due now</button></div>`)}
-      ${panel('s2b', 'Bulk Update · Log Repeated Entries', bulkHtml)}
-      ${panel('s3', '3. Accounts, People, Categories & Sub-Categories', `
+      ${panel('s3', 'Accounts, Entities, Categories & Sub-Categories', `
         <div class="subhdr">Accounts (${Object.keys(db.accounts).length}) · tap to edit</div>
-        ${accounts}<button type="button" class="btn" data-act="add" data-kind="account">+ Account</button>
-        <div class="subhdr">People (${Object.keys(db.people).length}) · tap to edit</div>
-        ${people}<button type="button" class="btn" data-act="add" data-kind="person">+ Person</button>
+        ${accounts || '<p class="empty">No accounts yet. Tap + Account to add your accounts.</p>'}<button type="button" class="btn" data-act="add" data-kind="account">+ Account</button>
+        <div class="subhdr">Entities (${Object.keys(db.people).length}) · tap to edit</div>
+        ${people}<button type="button" class="btn" data-act="add" data-kind="person">+ Entity</button>
         <div class="subhdr">Categories & Sub-Categories · tap to expand/edit, hold to reorder</div>
         ${cats}<button type="button" class="btn" data-act="add" data-kind="category">+ Category</button>`)}
-      ${panel('s4', '4. Appearance & Targets', `
-        <div class="seg">${[['dark', 'Super Black'], ['light', 'Light']].map(([v, l]) =>
-          `<button type="button" data-act="theme" data-v="${v}" class="${(s.theme || 'dark') === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+      ${panel('s4', 'Display & Targets', `
+        <p class="note">Appearance is locked to permanent <b>Super Black (#000000)</b>.</p>
         <p class="note">Save at least ${U.fmtPct(s.savingsTarget)} · wants under ${U.fmtPct(s.wantsLimit)} · emergency fund ${s.emergencyMonths} months.</p>
         <button type="button" class="btn" data-act="targets">Change targets</button>`)}
-      ${panel('s5', '5. Backup', `
+      ${panel('s5', 'Backup', `
         <div class="subhdr">Setup backup</div>
         <button type="button" class="btn" data-act="setupExport">Download Setup configurations</button>
         <button type="button" class="btn" data-act="setupImport">Upload Setup configurations</button>
@@ -2042,6 +3009,131 @@ const Setup = {
         <button type="button" class="btn" data-act="csvSample">Download sample CSV</button>
         <button type="button" class="btn" data-act="csvImport">Import CSV</button>
         <button type="button" class="btn danger" data-act="reset">Erase all data</button>`)}`;
+  },
+  openAssetForm(existing, onDone) {
+    const db = Store.data, accOpts = [['', 'None'], ...Object.values(db.accounts || {}).map(a => [a.id, U.label(a)])];
+    const used = existing && Object.values(db.txns || {}).some(t => t.linkedAssetId === existing.id);
+    App.form(existing ? 'Edit Investment Asset' : 'New Investment Asset', [
+      { key: 'name', label: 'Asset name', type: 'text' },
+      { key: 'sectorType', label: 'Sector / Asset class', type: 'select', options: SECTOR_TYPES.map(x => [x[0], x[1]]) },
+      { key: 'initialPrincipal', label: 'Initial principal (₹)', type: 'money' },
+      { key: 'currentValue', label: 'Current market value (₹)', type: 'money' },
+      { key: 'targetUnits', label: 'Units / Shares (optional)', type: 'text' },
+      { key: 'linkedAccountId', label: 'Linked broker / bank account', type: 'select', options: accOpts },
+      { key: 'setupDate', label: 'Setup date & time', type: 'datetime-local' },
+      { key: 'notes', label: 'Notes', type: 'text' },
+      { key: 'isActive', label: 'Asset active', type: 'checkbox' }
+    ], existing ? {
+      name: existing.name, sectorType: existing.sectorType || 'EQUITIES',
+      initialPrincipal: existing.initialPrincipal || 0, currentValue: existing.currentValue || 0,
+      targetUnits: existing.targetUnits != null ? String(existing.targetUnits) : '',
+      linkedAccountId: existing.linkedAccountId || '', setupDate: existing.setupDate || U.now(),
+      notes: existing.notes || '', isActive: existing.isActive !== false
+    } : { sectorType: 'EQUITIES', initialPrincipal: 0, currentValue: 0, linkedAccountId: '', setupDate: U.now(), isActive: true }, v => {
+      if (!v.name) return 'Enter an asset name.';
+      const id = existing ? existing.id : U.uid();
+      const units = v.targetUnits ? parseFloat(v.targetUnits) : null;
+      const curVal = (!existing && !v.currentValue && v.initialPrincipal > 0) ? v.initialPrincipal : (v.currentValue || 0);
+      Store.put('assets', {
+        id, name: v.name, sectorType: v.sectorType,
+        initialPrincipal: Math.max(0, v.initialPrincipal || 0),
+        currentValue: Math.max(0, curVal),
+        targetUnits: Number.isFinite(units) ? units : null,
+        linkedAccountId: v.linkedAccountId || null,
+        setupDate: v.setupDate || U.now(),
+        lastUpdated: U.now(), notes: v.notes || '', isActive: !!v.isActive
+      });
+      App.toast(`Saved ${v.name}`);
+      if (onDone) setTimeout(() => onDone(id), 0);
+    }, existing ? () => {
+      if (used) return 'This asset has linked entries. Uncheck "Asset active" instead.';
+      Store.del('assets', existing.id);
+      App.toast('Removed asset');
+    } : null);
+  },
+  openAssetValueForm(asset) {
+    App.form(`Update Valuation · ${asset.name}`, [
+      { key: 'currentValue', label: 'Current market value (₹)', type: 'money' },
+      { key: 'notes', label: 'Notes', type: 'text' }
+    ], { currentValue: asset.currentValue || 0, notes: asset.notes || '' }, v => {
+      if (v.currentValue < 0) return 'Enter a valid value.';
+      Store.put('assets', { ...asset, currentValue: Math.max(0, v.currentValue || 0), notes: v.notes || '', lastUpdated: U.now() });
+      App.toast('Updated valuation');
+    });
+  },
+  openLoanForm(existing, onDone) {
+    const db = Store.data, used = existing && Object.values(db.txns || {}).some(t => t.linkedLoanId === existing.id);
+    App.form(existing ? 'Edit Loan Account' : 'New Loan Account', [
+      { key: 'name', label: 'Loan name', type: 'text' },
+      { key: 'loanType', label: 'Loan type', type: 'select', options: LOAN_TYPES },
+      { key: 'lenderName', label: 'Lender / Bank', type: 'text' },
+      { key: 'totalSanctioned', label: 'Total sanctioned (₹)', type: 'money' },
+      { key: 'currentOutstanding', label: 'Current outstanding (₹)', type: 'money' },
+      { key: 'interestRatePct', label: 'Interest rate (% p.a.)', type: 'text' },
+      { key: 'emiAmount', label: 'Monthly EMI (₹)', type: 'money' },
+      { key: 'tenureMonths', label: 'Tenure (months)', type: 'number' },
+      { key: 'startDate', label: 'Start date & time', type: 'datetime-local' },
+      { key: 'isClosed', label: 'Loan closed / settled', type: 'checkbox' }
+    ], existing ? {
+      name: existing.name, loanType: existing.loanType || 'PERSONAL_LOAN', lenderName: existing.lenderName || '',
+      totalSanctioned: existing.totalSanctioned || 0, currentOutstanding: existing.currentOutstanding || 0,
+      interestRatePct: String(existing.interestRatePct ?? 0), emiAmount: existing.emiAmount || 0,
+      tenureMonths: existing.tenureMonths || 12, startDate: existing.startDate || U.now(), isClosed: !!existing.isClosed
+    } : { loanType: 'HOME_LOAN', totalSanctioned: 0, currentOutstanding: 0, interestRatePct: '9.0', emiAmount: 0, tenureMonths: 60, startDate: U.now(), isClosed: false }, v => {
+      if (!v.name) return 'Enter a loan name.';
+      const id = existing ? existing.id : U.uid();
+      const rate = Math.max(0, parseFloat(v.interestRatePct) || 0);
+      const tenure = Math.max(1, parseInt(v.tenureMonths, 10) || 12);
+      const out = (!existing && !v.currentOutstanding && v.totalSanctioned > 0) ? v.totalSanctioned : Math.max(0, v.currentOutstanding || 0);
+      Store.put('loans', {
+        id, name: v.name, loanType: v.loanType, lenderName: v.lenderName || '',
+        totalSanctioned: Math.max(0, v.totalSanctioned || 0), currentOutstanding: out,
+        interestRatePct: rate, emiAmount: Math.max(0, v.emiAmount || 0),
+        tenureMonths: tenure, startDate: v.startDate || U.now(), isClosed: !!v.isClosed || out <= 0
+      });
+      App.toast(`Saved ${v.name}`);
+      if (onDone) setTimeout(() => onDone(id), 0);
+    }, existing ? () => {
+      if (used) return 'This loan has linked entries. Mark "Loan closed" instead.';
+      Store.del('loans', existing.id);
+      App.toast('Removed loan');
+    } : null);
+  },
+  openPolicyForm(existing, onDone) {
+    const db = Store.data, used = existing && Object.values(db.txns || {}).some(t => t.linkedInsuranceId === existing.id);
+    App.form(existing ? 'Edit Insurance Policy' : 'New Insurance Policy', [
+      { key: 'policyName', label: 'Policy name', type: 'text' },
+      { key: 'insuranceType', label: 'Insurance type', type: 'select', options: INSURANCE_TYPES },
+      { key: 'providerName', label: 'Insurer / Provider', type: 'text' },
+      { key: 'policyNumber', label: 'Policy number (optional)', type: 'text' },
+      { key: 'sumAssured', label: 'Sum assured / Cover (₹)', type: 'money' },
+      { key: 'premiumAmount', label: 'Premium amount (₹)', type: 'money' },
+      { key: 'premiumFrequency', label: 'Premium frequency', type: 'select', options: PREMIUM_FREQS },
+      { key: 'dueDate', label: 'Next due date & time', type: 'datetime-local' },
+      { key: 'isActive', label: 'Policy active', type: 'checkbox' }
+    ], existing ? {
+      policyName: existing.policyName, insuranceType: existing.insuranceType || 'TERM_LIFE',
+      providerName: existing.providerName || '', policyNumber: existing.policyNumber || '',
+      sumAssured: existing.sumAssured || 0, premiumAmount: existing.premiumAmount || 0,
+      premiumFrequency: existing.premiumFrequency || 'ANNUALLY',
+      dueDate: existing.dueDate || U.now(), isActive: existing.isActive !== false
+    } : { insuranceType: 'TERM_LIFE', sumAssured: 0, premiumAmount: 0, premiumFrequency: 'ANNUALLY', dueDate: U.now(), isActive: true }, v => {
+      if (!v.policyName) return 'Enter a policy name.';
+      const id = existing ? existing.id : U.uid();
+      Store.put('policies', {
+        id, policyName: v.policyName, insuranceType: v.insuranceType,
+        providerName: v.providerName || '', policyNumber: v.policyNumber || '',
+        sumAssured: Math.max(0, v.sumAssured || 0), premiumAmount: Math.max(0, v.premiumAmount || 0),
+        premiumFrequency: v.premiumFrequency || 'ANNUALLY',
+        dueDate: v.dueDate || U.now(), lastPaidDate: existing?.lastPaidDate || null, isActive: !!v.isActive
+      });
+      App.toast(`Saved ${v.policyName}`);
+      if (onDone) setTimeout(() => onDone(id), 0);
+    }, existing ? () => {
+      if (used) return 'This policy has linked entries. Uncheck "Policy active" instead.';
+      Store.del('policies', existing.id);
+      App.toast('Removed policy');
+    } : null);
   },
   openRecForm(existing) {
     const db = Store.data, me = Ledger.selfId(db);
@@ -2056,12 +3148,12 @@ const Setup = {
       { key: 'title', label: 'Rule name', type: 'text' },
       { key: 'freq', label: 'Frequency', type: 'select', options: freqOpts },
       { key: 'subId', label: 'Sub category', type: 'select', options: subOpts },
-      { key: 'fromId', label: 'Account', type: 'select', options: accOpts },
-      { key: 'toId', label: 'Destination account (for Self transfer only)', type: 'select', options: [['', 'None'], ...accOpts] },
+      { key: 'fromId', label: 'From / primary account', type: 'select', options: accOpts },
+      { key: 'toId', label: 'To account (Self transfer / Investment)', type: 'select', options: [['', 'None'], ...accOpts] },
       { key: 'amount', label: 'Amount (₹)', type: 'money' },
       { key: 'nextDue', label: 'Next due date & time', type: 'datetime-local' },
       { key: 'endAt', label: 'End date & time (optional, leave blank for ongoing)', type: 'datetime-local' },
-      { key: 'personId', label: 'Person', type: 'select', options: pplOpts },
+      { key: 'personId', label: 'Entity', type: 'select', options: pplOpts },
       { key: 'note', label: 'Description / note', type: 'text' },
       { key: 'reminderOnly', label: 'Reminder only (notify to log instead of auto-logging)', type: 'checkbox' },
       { key: 'important', label: 'Star auto-logged entries', type: 'checkbox' },
@@ -2080,8 +3172,9 @@ const Setup = {
       const sub = db.subs[v.subId], cat = sub && db.categories[sub.categoryId];
       if (!sub || !cat) return 'Choose a sub category.';
       if (cat.type === 'transfer' && (!v.toId || v.toId === v.fromId)) return 'Self transfer needs a different destination account.';
+      if (cat.type === 'investment' && v.toId && v.toId === v.fromId) return 'Source and destination accounts must be different.';
       const fromId = cat.type === 'income' ? null : v.fromId;
-      const toId = cat.type === 'income' ? v.fromId : (cat.type === 'transfer' ? v.toId : null);
+      const toId = cat.type === 'income' ? v.fromId : ((cat.type === 'transfer' || cat.type === 'investment') ? (v.toId || null) : null);
       const id = existing ? existing.id : U.uid();
       Store.put('recurring', {
         id, title: v.title || sub.name, freq: v.freq, subId: v.subId, fromId, toId,
@@ -2095,24 +3188,25 @@ const Setup = {
   openAccountForm(existing) {
     const db = Store.data, me = Ledger.selfId(db), used = Setup.usedIds(db);
     const pplOpts = Object.values(db.people).map(p => [p.id, U.label(p)]);
-    const kinds = [['bank', 'Bank'], ['cash', 'Cash'], ['wallet', 'Wallet'], ['card', 'Credit card'], ['demat', 'Demat'], ['crypto', 'Crypto']];
     const inUse = existing && used.accounts.has(existing.id);
     App.form(existing ? 'Edit account' : 'New account', [
       { key: 'name', label: 'Name', type: 'text' },
       { key: 'icon', label: 'Icon (emoji)', type: 'text' },
-      { key: 'kind', label: 'Type', type: 'select', options: kinds },
+      { key: 'kind', label: 'Type', type: 'select', options: ACCOUNT_KINDS },
       { key: 'ownerId', label: 'Belongs to', type: 'select', options: pplOpts },
       { key: 'opening', label: 'Opening balance (₹, negative for card dues)', type: 'money' },
+      { key: 'isEmergencyFund', label: 'Count in Emergency Fund', type: 'checkbox' },
       { key: 'archived', label: 'Hide from entry form', type: 'checkbox' }
     ], existing ? {
-      name: existing.name, icon: existing.icon || '🏦', kind: existing.kind || 'bank',
-      ownerId: existing.ownerId || me, opening: existing.opening || 0, archived: !!existing.archived
-    } : { icon: '🏦', kind: 'bank', ownerId: me, opening: 0, archived: false }, v => {
+      name: existing.name, icon: existing.icon || '🏦', kind: Ledger.normalizeKind(existing.kind),
+      ownerId: existing.ownerId || me, opening: existing.opening || 0, isEmergencyFund: !!existing.isEmergencyFund, archived: !!existing.archived
+    } : { icon: '🏦', kind: 'bank', ownerId: me, opening: 0, isEmergencyFund: false, archived: false }, v => {
       if (!v.name) return 'Enter a name.';
       if (!Number.isFinite(v.opening)) return 'Enter a valid opening balance.';
       Store.put('accounts', {
         id: existing ? existing.id : U.uid(), name: v.name, icon: v.icon || '🏦',
-        kind: v.kind, ownerId: v.ownerId || me, opening: v.opening, archived: !!v.archived
+        kind: Ledger.normalizeKind(v.kind), ownerId: v.ownerId || me, opening: v.opening,
+        isEmergencyFund: !!v.isEmergencyFund, archived: !!v.archived
       });
       App.toast(`Saved ${v.name}`);
     }, existing ? () => {
@@ -2126,24 +3220,27 @@ const Setup = {
     const isSelf = existing && existing.self;
     const inUse = existing && used.people.has(existing.id);
     const fields = [
-      { key: 'name', label: 'Name (a person or a lender)', type: 'text' },
+      { key: 'name', label: 'Name (person, platform, or lender)', type: 'text' },
       { key: 'icon', label: 'Icon (emoji)', type: 'text' }
     ];
-    if (!isSelf) fields.push({ key: 'opening', label: 'Already due at start (₹, + they owe you, − you owe)', type: 'money' });
-    App.form(existing ? 'Edit person' : 'New person', fields, existing ? {
-      name: existing.name, icon: existing.icon || '👤', opening: existing.opening || 0
-    } : { icon: '👤', opening: 0 }, v => {
+    if (!isSelf) {
+      fields.push({ key: 'opening', label: 'Already due at start (₹, + they owe you, − you owe)', type: 'money' });
+      fields.push({ key: 'isLoanEntity', label: 'Loan entity (track Loan stats instead of Profit / Holdings)', type: 'checkbox' });
+    }
+    App.form(existing ? 'Edit entity' : 'New entity', fields, existing ? {
+      name: existing.name, icon: existing.icon || '👤', opening: existing.opening || 0, isLoanEntity: !!existing.isLoanEntity
+    } : { icon: '👤', opening: 0, isLoanEntity: false }, v => {
       if (!v.name) return 'Enter a name.';
       if (!isSelf && !Number.isFinite(v.opening)) return 'Enter a valid amount.';
       Store.put('people', {
         id: existing ? existing.id : U.uid(), name: v.name, icon: v.icon || '👤',
-        self: !!isSelf, opening: isSelf ? 0 : v.opening
+        self: !!isSelf, opening: isSelf ? 0 : v.opening, isLoanEntity: isSelf ? false : !!v.isLoanEntity
       });
       App.toast(`Saved ${v.name}`);
     }, (existing && !isSelf) ? () => {
-      if (inUse) return 'This person has accounts or entries and cannot be deleted.';
+      if (inUse) return 'This entity has accounts or entries and cannot be deleted.';
       Store.del('people', existing.id);
-      App.toast('Removed person');
+      App.toast('Removed entity');
     } : null);
   },
   openCategoryForm(existing) {
@@ -2212,24 +3309,6 @@ const Setup = {
   },
   input(el, committed) {
     const db = Store.data;
-    if (el.dataset.bulk) {
-      const b = Setup.ensureBulk(db), k = el.dataset.bulk;
-      b[k] = el.type === 'checkbox' ? el.checked : el.value;
-      if (k === 'subId' || k === 'fromAt' || k === 'toAt' || el.tagName === 'SELECT' || el.type === 'checkbox') {
-        App.render();
-      } else {
-        const prev = document.getElementById('bulkPreview');
-        const occs = Setup.bulkOccurrences(b.fromAt, b.toAt, b.freq);
-        if (prev) prev.innerHTML = occs.length ? `Will auto-log <b>${occs.length}</b> ${occs.length === 1 ? 'entry' : 'entries'} (${U.esc(occs[0].replace('T', ' '))} → ${U.esc(occs[occs.length - 1].replace('T', ' '))})` : 'Select a valid From & To date-time range.';
-        const btn = document.querySelector('[data-act="applyBulk"]');
-        const amt = U.paise(b.amount);
-        if (btn) {
-          btn.disabled = !(occs.length && Number.isInteger(amt) && amt > 0);
-          btn.textContent = `Auto-log ${occs.length} entries`;
-        }
-      }
-      return;
-    }
     if (!committed) return;
     if (el.dataset.allocCat) {
       const c = db.categories[el.dataset.allocCat]; if (!c) return;
@@ -2253,7 +3332,6 @@ const Setup = {
   },
   click(act, el) {
     const db = Store.data;
-    if (act === 'theme') { Store.put('settings', { ...db.settings.main, theme: el.dataset.v }); App.applyTheme(); App.render(); }
     if (act === 'checkRec') { Recurring.processDue(false); App.render(); }
     if (act === 'clearAlloc') {
       const catIds = new Set(Object.values(db.categories).filter(c => c.type !== 'income' && c.type !== 'transfer').map(c => c.id));
@@ -2272,35 +3350,6 @@ const Setup = {
       ];
       if (ops.length) Store.commit(ops);
       App.toast('Cleared expected income entries'); App.render();
-    }
-    if (act === 'bulkDir') { Setup.ensureBulk(db).direction = el.dataset.v; App.render(); }
-    if (act === 'bulkFreq') { Setup.ensureBulk(db).freq = el.dataset.v; App.render(); }
-    if (act === 'applyBulk') {
-      const b = Setup.ensureBulk(db);
-      const sub = db.subs[b.subId], cat = sub && db.categories[sub.categoryId];
-      const amt = U.paise(b.amount);
-      if (!sub || !cat) return App.toast('Choose a sub category.');
-      if (!Number.isInteger(amt) || amt <= 0) return App.toast('Enter an amount above zero.');
-      const occs = Setup.bulkOccurrences(b.fromAt, b.toAt, b.freq);
-      if (!occs.length) return App.toast('Choose a valid From & To date-time range.');
-      const ctype = cat.type;
-      const incoming = ctype === 'income' || ((ctype === 'investment' || ctype === 'loan') && b.direction === 'get');
-      const acc = b.accountId && b.accountId !== 'ext' ? b.accountId : null;
-      const fromId = ctype === 'transfer' || !incoming ? acc : null;
-      const toId = ctype === 'transfer' ? (b.toAccountId || null) : (incoming ? acc : null);
-      const baseTxn = {
-        at: occs[0], amount: amt, subId: sub.id, fromId, toId,
-        personId: b.personId || Ledger.selfId(db), important: !!b.important, note: (b.note || '').trim(),
-        direction: ctype === 'loan' ? (b.direction || 'give') : null,
-        loanPersonId: (ctype === 'loan' || sub.paysLoan) ? (b.loanPersonId || null) : null,
-        split: null
-      };
-      const err = Ledger.validate(db, { id: 'preview', ...baseTxn });
-      if (err) return App.toast(err);
-      const ops = occs.map(at => ({ op: 'put', c: 'txns', v: { ...baseTxn, id: U.uid(), at } }));
-      Store.commit(ops);
-      App.toast(`Auto-logged ${ops.length} ${ops.length === 1 ? 'entry' : 'entries'}`);
-      App.render();
     }
     if (act === 'runRec') {
       const r = db.recurring[el.dataset.id]; if (!r) return;
@@ -2326,6 +3375,9 @@ const Setup = {
       if (k === 'account') Setup.openAccountForm(null);
       if (k === 'person') Setup.openPersonForm(null);
       if (k === 'category') Setup.openCategoryForm(null);
+      if (k === 'asset') Setup.openAssetForm(null);
+      if (k === 'loan') Setup.openLoanForm(null);
+      if (k === 'policy') Setup.openPolicyForm(null);
     }
     if (act === 'addSub') {
       const cat = db.categories[el.dataset.cat];
@@ -2337,6 +3389,9 @@ const Setup = {
       if (k === 'account') Setup.openAccountForm(db.accounts[id]);
       if (k === 'person') Setup.openPersonForm(db.people[id]);
       if (k === 'category') Setup.openCategoryForm(db.categories[id]);
+      if (k === 'asset') Setup.openAssetForm(db.assets && db.assets[id]);
+      if (k === 'loan') Setup.openLoanForm(db.loans && db.loans[id]);
+      if (k === 'policy') Setup.openPolicyForm(db.policies && db.policies[id]);
       if (k === 'sub') {
         const sub = db.subs[id], cat = sub && db.categories[sub.categoryId];
         if (sub && cat) Setup.openSubForm(cat, sub);
@@ -2388,7 +3443,7 @@ const Setup = {
       });
       i.click();
     }
-    if (act === 'reset') App.confirm('Erase all entries?', 'Removes transactions & valuations only. Keeps accounts, people, categories & sub-categories.', 'Erase entries', () => {
+    if (act === 'reset') App.confirm('Erase all entries?', 'Removes transactions & valuations only. Keeps accounts, entities, categories & sub-categories.', 'Erase entries', () => {
       const ops = [
         ...Object.keys(db.txns).map(id => ({ op: 'del', c: 'txns', id })),
         ...Object.keys(db.valuations).map(id => ({ op: 'del', c: 'valuations', id }))
@@ -2403,16 +3458,16 @@ const Setup = {
 App.views.setup = Setup;
 
 Object.assign(App, {
-  TYPES: { expense: 'Expense', income: 'Income', investment: 'Investment', loan: 'Loan', transfer: 'Self transfer' },
+  TYPES: { expense: 'Expense', income: 'Income', investment: 'Investment', insurance: 'Insurance', loan: 'Loan', transfer: 'Self transfer' },
   tab: 'dashboard', prevTab: 'dashboard', dialog: null,
   EMOJIS: '🍔 🍽️ ☕ 🥤 🛒 🥦 🥛 🍪 🛍️ 👕 📱 💻 🏠 🔑 💡 🚰 📶 🔔 ⛽ 🚗 🛵 🚌 🚆 ✈️ 🌍 💊 🩺 🏥 💪 🏸 🎬 🎉 🎂 🎁 📚 🎓 💼 💵 💰 💳 🏦 📈 📊 🔄 🤝 👪 🙂 👤 🐶 🛠️ 🧳 📦 ✅ ⭐ ❗ 🔒'.split(' '),
   emojiButtons: list => [...new Set(list.filter(Boolean))].map(e => `<button type="button" data-emoji="${U.esc(e)}">${U.esc(e)}</button>`).join(''),
-  applyTheme() { document.documentElement.dataset.theme = ((Store.get('settings', 'main') || {}).theme === 'light') ? 'light' : 'dark'; },
+  applyTheme() { document.documentElement.dataset.theme = 'dark'; },
   $: id => document.getElementById(id),
   go(tab) { if (App.tab !== tab && App.tab !== 'add' && App.tab !== 'calculators') App.prevTab = App.tab; App.tab = tab; App.render(); window.scrollTo(0, 0); },
   render() {
     App.$('view').innerHTML = App.views[App.tab].render();
-    App.$('title').textContent = { add: Entry.draft?.id ? 'Edit entry' : 'New entry', entries: 'Entries', dashboard: 'Dashboard', money: 'Money', setup: 'Setup', calculators: 'Calculators' }[App.tab];
+    App.$('title').textContent = { add: Entry.draft?.id ? 'Edit entry' : 'New entry', entries: 'Entries', dashboard: 'Dashboard', wealth: 'Wealth', setup: 'Setup', calculators: 'Calculators' }[App.tab];
     document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === App.tab));
     App.$('fab').hidden = App.tab === 'add' || App.tab === 'calculators';
     App.$('backBtn').hidden = App.tab !== 'add' && App.tab !== 'calculators';
@@ -2457,9 +3512,12 @@ Object.assign(App, {
       <div class="actions">${onDelete ? '<button type="button" class="btn danger" data-dialog="del">Delete</button>' : ''}<button type="button" class="btn" data-dialog="cancel">Cancel</button><button type="submit" class="btn primary">Save</button></div></form>`);
   },
   newPerson(done, cancel) {
-    App.form('New person', [{ key: 'name', label: 'Name', type: 'text' }], {}, v => {
+    App.form('New entity', [
+      { key: 'name', label: 'Name', type: 'text' },
+      { key: 'isLoanEntity', label: 'Loan entity', type: 'checkbox' }
+    ], { isLoanEntity: false }, v => {
       if (!v.name) return 'Enter a name.';
-      const id = U.uid(); Store.put('people', { id, name: v.name, icon: '👤', self: false, opening: 0 });
+      const id = U.uid(); Store.put('people', { id, name: v.name, icon: '👤', self: false, opening: 0, isLoanEntity: !!v.isLoanEntity });
       setTimeout(() => done(id), 0);
     }, null, cancel);
   },

@@ -68,5 +68,6 @@ fun categoryTypeColor(type: com.example.data.local.CategoryType?): Color? = when
   com.example.data.local.CategoryType.EXPENSE -> ExpenseRed
   com.example.data.local.CategoryType.LOAN -> LoanBlue
   com.example.data.local.CategoryType.INVESTMENT -> InvestmentYellow
+  com.example.data.local.CategoryType.INSURANCE -> CyanMist
   com.example.data.local.CategoryType.TRANSFER, null -> null
 }

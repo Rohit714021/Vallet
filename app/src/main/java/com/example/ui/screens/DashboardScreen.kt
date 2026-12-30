@@ -8,8 +8,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -29,9 +27,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +50,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.local.CategoryType
 import com.example.data.prefs.CurrencyFormatter
 import com.example.domain.AdviceEngine
@@ -61,9 +58,6 @@ import com.example.domain.AdviceLevel
 import com.example.domain.BudgetEngine
 import com.example.ui.components.BannerTone
 import com.example.ui.components.BudgetVsActualColumnChart
-import com.example.ui.components.CategoryBarItem
-import com.example.ui.components.CategoryBreakdownBarChart
-import com.example.ui.components.CategoryBreakdownLineChart
 import com.example.ui.components.CategoryPieWithLegend
 import com.example.ui.components.DashboardTopOverviewWidget
 import com.example.ui.components.DonutSliceItem
@@ -73,29 +67,31 @@ import com.example.ui.components.toBannerTone
 import com.example.ui.theme.ChartSlicePalette
 import com.example.ui.theme.CoralCrimson
 import com.example.ui.theme.ElectricMint
-import com.example.ui.theme.ExpenseRed
-import com.example.ui.theme.IncomeGreen
 import com.example.ui.theme.WarmAmber
 import com.example.ui.theme.categoryTypeColor
 import com.example.ui.viewmodel.TrackerUiState
 import com.example.ui.viewmodel.TrackerViewModel
 import com.example.ui.viewmodel.defaultMonthEndMillis
 import com.example.ui.viewmodel.defaultMonthStartMillis
-import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.roundToLong
 
-private enum class BreakdownVisual(val label: String, val key: String) {
-  PIE("Pie chart", "pie"),
-  BAR("Bar graph", "bar"),
-  LINE("Line graph", "line"),
-  TABLE("Table", "table"),
+private enum class BreakdownVisual {
+  PIE,
+  TABLE,
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+private enum class CategoryMatrixMode {
+  MONTHLY,
+  YEARLY,
+}
+
+private val DashSectionGreen = Color(0xFF00E676)
+private val DashSectionRed = Color(0xFFFF3B30)
+private val DashSectionCyan = Color(0xFF00E5FF)
+
 @Composable
 fun DashboardScreen(
   state: TrackerUiState,
@@ -108,10 +104,25 @@ fun DashboardScreen(
   val activeMonth = state.dashboardMonth
   val fromMillis = remember(activeMonth, zone) { defaultMonthStartMillis(activeMonth, zone) }
   val toMillis = remember(activeMonth, zone) { defaultMonthEndMillis(activeMonth, zone) }
-  val monthTitleFmt = remember { DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()) }
+  val monthOnlyFmt = remember { DateTimeFormatter.ofPattern("MMMM", Locale.getDefault()) }
+  val monthShortFmt = remember { DateTimeFormatter.ofPattern("MMM yyyy", Locale.getDefault()) }
 
   val report = remember(snapshot, fromMillis, toMillis, state.settings) {
     BudgetEngine.rangeReport(snapshot, fromMillis, toMillis, state.settings, zone)
+  }
+  val prevReport = remember(snapshot, activeMonth, state.settings) {
+    BudgetEngine.previousMonthReport(snapshot, activeMonth, state.settings, zone)
+  }
+  val prevMonthLabel = remember(activeMonth) { activeMonth.minusMonths(1).format(monthShortFmt) }
+  val currentMonthShortLabel = remember(activeMonth) { activeMonth.format(monthShortFmt) }
+  val dashboardWantNeed = remember(report.wantNeedByType, prevReport.wantNeedByType) {
+    report.wantNeedByType.map { row ->
+      if (row.type == CategoryType.INCOME) {
+        prevReport.wantNeedByType.firstOrNull { it.type == CategoryType.INCOME } ?: row
+      } else {
+        row
+      }
+    }
   }
   val bvaSummary = remember(report.categoryRows) {
     BudgetEngine.budgetVsActualSummary(report.categoryRows)
@@ -125,43 +136,26 @@ fun DashboardScreen(
 
   var incomeVisual by remember { mutableStateOf<BreakdownVisual?>(null) }
   var expenseVisual by remember { mutableStateOf<BreakdownVisual?>(null) }
+  var matrixMode by remember { mutableStateOf<CategoryMatrixMode?>(null) }
+  var showTargetsDialog by remember { mutableStateOf(false) }
 
-  val incomeLinePoints = remember(snapshot, fromMillis, toMillis, report.expectedIncomeTotalPaise) {
-    BudgetEngine.breakdownTimeSeries(
-      snapshot = snapshot,
-      fromMillis = fromMillis,
-      toMillis = toMillis,
-      type = CategoryType.INCOME,
-      rangeTargetPaise = report.expectedIncomeTotalPaise,
-      zone = zone,
-    )
-  }
   val expenseAllocatedSum = remember(report.expenseTable) {
     report.expenseTable.sumOf { it.allocatedPaise }
   }
   val expenseTargetTotal = remember(expenseAllocatedSum, report.plannedBudgetPaise) {
     if (expenseAllocatedSum > 0L) expenseAllocatedSum else report.plannedBudgetPaise
   }
-  val expenseLinePoints = remember(snapshot, fromMillis, toMillis, expenseTargetTotal) {
-    BudgetEngine.breakdownTimeSeries(
-      snapshot = snapshot,
-      fromMillis = fromMillis,
-      toMillis = toMillis,
-      type = CategoryType.EXPENSE,
-      rangeTargetPaise = expenseTargetTotal,
-      zone = zone,
-    )
-  }
 
-  var matrixYear by remember { mutableIntStateOf(LocalDate.now(zone).year) }
+  var matrixYear by remember { mutableIntStateOf(activeMonth.year) }
+  LaunchedEffect(activeMonth.year) {
+    matrixYear = activeMonth.year
+  }
   val monthlyMatrix = remember(snapshot, matrixYear) {
     BudgetEngine.monthlyCategoryMatrix(snapshot, matrixYear, zone)
   }
   val yearlyMatrix = remember(snapshot) {
     BudgetEngine.yearlyCategoryMatrix(snapshot, zone)
   }
-  var monthlyExpanded by remember { mutableStateOf(true) }
-  var yearlyExpanded by remember { mutableStateOf(true) }
 
   Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
@@ -169,23 +163,27 @@ fun DashboardScreen(
       contentPadding = PaddingValues(14.dp, 12.dp, 14.dp, 96.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      // Top Widget 1: < Month Year > + 4-type KPIs + Want Vs Need grouped bar widget
+      // Top Overview Card: < Month > | < Year >, 4-col horizontal KPIs, Want Vs Need
       item {
         DashboardTopOverviewWidget(
-          monthLabel = activeMonth.format(monthTitleFmt),
+          monthLabel = activeMonth.format(monthOnlyFmt),
+          yearLabel = activeMonth.year.toString(),
           onPrevMonth = { vm.shiftDashboardMonth(-1) },
           onNextMonth = { vm.shiftDashboardMonth(1) },
-          incomeActualPaise = report.incomeActualPaise,
+          onPrevYear = { vm.shiftDashboardYear(-1) },
+          onNextYear = { vm.shiftDashboardYear(1) },
+          incomeActualPaise = prevReport.incomeActualPaise,
           expenseActualPaise = report.expenseActualPaise,
           investActualPaise = report.investActualPaise,
           loanActualPaise = report.loanActualPaise,
           plannedBudgetPaise = report.plannedBudgetPaise,
-          wantNeedByType = report.wantNeedByType,
+          wantNeedByType = dashboardWantNeed,
           currency = currency,
+          incomeSubtitle = "from $prevMonthLabel",
         )
       }
 
-      // Top Widget 2: Budget Vs Actual stacked column variance chart
+      // Budget Vs Actual Card
       item {
         BudgetVsActualColumnChart(
           summary = bvaSummary,
@@ -205,10 +203,10 @@ fun DashboardScreen(
         }
       }
 
-      // Income breakdown (Target reach + dynamic chart/table selector)
+      // Income (PrevMon YYYY) pill bar with [Chart] [Table] toggles
       item {
-        val actual = report.incomeActualPaise
-        val expected = report.expectedIncomeTotalPaise
+        val actual = prevReport.incomeActualPaise
+        val expected = prevReport.expectedIncomeTotalPaise
         val diff = actual - expected
         val pctVal = if (expected > 0L) (actual * 100.0) / expected else 0.0
         val gapPctVal = if (expected > 0L) (abs(diff) * 100.0) / expected else 0.0
@@ -222,7 +220,7 @@ fun DashboardScreen(
         }
         val targetSummary = when {
           expected <= 0L ->
-            "Received ${CurrencyFormatter.formatPaise(actual, currency)} · Set expected income in Setup to track target %"
+            "Received ${CurrencyFormatter.formatPaise(actual, currency)} in $prevMonthLabel · Set expected income in Setup to track target %"
           diff >= 0L ->
             "Reached ${CurrencyFormatter.formatPaise(expected, currency)} target · $pctStr (+${CurrencyFormatter.formatPaise(diff, currency)} / $gapPctPlusStr above expected)"
           else ->
@@ -236,52 +234,48 @@ fun DashboardScreen(
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Text(
-              text = "Income breakdown",
+              text = "Income ($prevMonthLabel)",
               style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+              color = DashSectionGreen,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f),
             )
-            if (expected > 0L) {
-              Text(
-                text = "$pctStr of target",
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = targetColor,
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              SectionPillButton(
+                label = "Chart",
+                selected = incomeVisual == BreakdownVisual.PIE,
+                onClick = {
+                  incomeVisual = if (incomeVisual == BreakdownVisual.PIE) null else BreakdownVisual.PIE
+                },
+                modifier = Modifier.testTag("income_visual_pie"),
+              )
+              SectionPillButton(
+                label = "Table",
+                selected = incomeVisual == BreakdownVisual.TABLE,
+                onClick = {
+                  incomeVisual = if (incomeVisual == BreakdownVisual.TABLE) null else BreakdownVisual.TABLE
+                },
+                modifier = Modifier.testTag("income_visual_table"),
               )
             }
-          }
-          Spacer(Modifier.height(6.dp))
-          Surface(
-            shape = RoundedCornerShape(8.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            border = BorderStroke(1.dp, targetColor.copy(alpha = 0.45f)),
-            modifier = Modifier.fillMaxWidth().testTag("income_target_summary"),
-          ) {
-            Text(
-              text = targetSummary,
-              style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-              color = if (expected > 0L) targetColor else MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            )
           }
 
-          Spacer(Modifier.height(8.dp))
-          FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-          ) {
-            BreakdownVisual.entries.forEach { option ->
-              FilterChip(
-                selected = incomeVisual == option,
-                onClick = { incomeVisual = if (incomeVisual == option) null else option },
-                label = { Text(option.label) },
-                modifier = Modifier.testTag("income_visual_${option.key}"),
-              )
-            }
+          if (expected > 0L || incomeVisual != null) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+              text = targetSummary,
+              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+              color = targetColor,
+              modifier = Modifier.fillMaxWidth().testTag("income_target_summary"),
+            )
           }
 
           if (incomeVisual != null) {
             Spacer(Modifier.height(10.dp))
             when (incomeVisual) {
               BreakdownVisual.PIE -> {
-                val pieItems = report.incomeTable.mapIndexed { idx, r ->
+                val pieItems = prevReport.incomeTable.mapIndexed { idx, r ->
                   DonutSliceItem(
                     name = "${r.category.icon} ${r.category.name}",
                     valuePaise = r.receivedPaise,
@@ -291,45 +285,13 @@ fun DashboardScreen(
                 CategoryPieWithLegend(
                   items = pieItems,
                   currency = currency,
-                  emptyLabel = "No income entries recorded for this month.",
-                )
-              }
-              BreakdownVisual.BAR -> {
-                if (report.incomeTable.isEmpty()) {
-                  Text(
-                    text = "No income entries or expected income configured for this month.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-                } else {
-                  CategoryBreakdownBarChart(
-                    items = report.incomeTable.mapIndexed { idx, r ->
-                      CategoryBarItem(
-                        label = r.category.name,
-                        actualPaise = r.receivedPaise,
-                        targetPaise = r.expectedPaise,
-                        color = ChartSlicePalette[idx % ChartSlicePalette.size],
-                      )
-                    },
-                    actualLabel = "Received",
-                    targetLabel = "Expected",
-                    currency = currency,
-                  )
-                }
-              }
-              BreakdownVisual.LINE -> {
-                CategoryBreakdownLineChart(
-                  points = incomeLinePoints,
-                  actualLabel = "Received",
-                  targetLabel = "Expected target",
-                  actualColor = IncomeGreen,
-                  currency = currency,
+                  emptyLabel = "No income entries recorded for $prevMonthLabel.",
                 )
               }
               BreakdownVisual.TABLE -> {
-                if (report.incomeTable.isEmpty()) {
+                if (prevReport.incomeTable.isEmpty()) {
                   Text(
-                    text = "No income entries or expected income configured for this month.",
+                    text = "No income entries or expected income configured for $prevMonthLabel.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
@@ -338,20 +300,20 @@ fun DashboardScreen(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                   ) {
                     Row(modifier = Modifier.padding(vertical = 4.dp)) {
-                      TableHeaderCell("Category", 104.dp)
-                      TableHeaderCell("Received", 76.dp, TextAlign.End)
+                      TableHeaderCell("Category", 108.dp)
+                      TableHeaderCell("Received", 96.dp, TextAlign.End)
                       TableHeaderCell("% Recv", 54.dp, TextAlign.End)
-                      TableHeaderCell("Expected", 76.dp, TextAlign.End)
+                      TableHeaderCell("Expected", 96.dp, TextAlign.End)
                       TableHeaderCell("% Exp", 54.dp, TextAlign.End)
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                    report.incomeTable.forEachIndexed { idx, r ->
+                    prevReport.incomeTable.forEachIndexed { idx, r ->
                       val color = ChartSlicePalette[idx % ChartSlicePalette.size]
                       Row(
                         modifier = Modifier.padding(vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                       ) {
-                        Row(modifier = Modifier.width(104.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(modifier = Modifier.width(108.dp), verticalAlignment = Alignment.CenterVertically) {
                           Box(modifier = Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(color))
                           Spacer(Modifier.width(4.dp))
                           Text(
@@ -361,9 +323,9 @@ fun DashboardScreen(
                             overflow = TextOverflow.Ellipsis,
                           )
                         }
-                        TableValueCell(CurrencyFormatter.formatCompactPaise(r.receivedPaise, currency), 76.dp, TextAlign.End)
+                        TableValueCell(CurrencyFormatter.formatPaise(r.receivedPaise, currency), 96.dp, TextAlign.End)
                         TableValueCell(CurrencyFormatter.formatPercent(r.receivedPct), 54.dp, TextAlign.End)
-                        TableValueCell(if (r.expectedPaise > 0L) CurrencyFormatter.formatCompactPaise(r.expectedPaise, currency) else "—", 76.dp, TextAlign.End)
+                        TableValueCell(if (r.expectedPaise > 0L) CurrencyFormatter.formatPaise(r.expectedPaise, currency) else "—", 96.dp, TextAlign.End)
                         TableValueCell(if (r.expectedPaise > 0L) CurrencyFormatter.formatPercent(r.expectedPct) else "—", 54.dp, TextAlign.End)
                       }
                       HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
@@ -377,7 +339,7 @@ fun DashboardScreen(
         }
       }
 
-      // Expense breakdown (Target reach + dynamic chart/table selector)
+      // Expense (Mon YYYY) pill bar with [Chart] [Table] toggles
       item {
         val actual = report.expenseActualPaise
         val target = expenseTargetTotal
@@ -408,45 +370,41 @@ fun DashboardScreen(
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Text(
-              text = "Expense breakdown",
+              text = "Expense ($currentMonthShortLabel)",
               style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+              color = DashSectionRed,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f),
             )
-            if (target > 0L) {
-              Text(
-                text = "$pctStr used",
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = targetColor,
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              SectionPillButton(
+                label = "Chart",
+                selected = expenseVisual == BreakdownVisual.PIE,
+                onClick = {
+                  expenseVisual = if (expenseVisual == BreakdownVisual.PIE) null else BreakdownVisual.PIE
+                },
+                modifier = Modifier.testTag("expense_visual_pie"),
+              )
+              SectionPillButton(
+                label = "Table",
+                selected = expenseVisual == BreakdownVisual.TABLE,
+                onClick = {
+                  expenseVisual = if (expenseVisual == BreakdownVisual.TABLE) null else BreakdownVisual.TABLE
+                },
+                modifier = Modifier.testTag("expense_visual_table"),
               )
             }
-          }
-          Spacer(Modifier.height(6.dp))
-          Surface(
-            shape = RoundedCornerShape(8.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            border = BorderStroke(1.dp, targetColor.copy(alpha = 0.45f)),
-            modifier = Modifier.fillMaxWidth().testTag("expense_target_summary"),
-          ) {
-            Text(
-              text = targetSummary,
-              style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-              color = if (target > 0L) targetColor else MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            )
           }
 
-          Spacer(Modifier.height(8.dp))
-          FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-          ) {
-            BreakdownVisual.entries.forEach { option ->
-              FilterChip(
-                selected = expenseVisual == option,
-                onClick = { expenseVisual = if (expenseVisual == option) null else option },
-                label = { Text(option.label) },
-                modifier = Modifier.testTag("expense_visual_${option.key}"),
-              )
-            }
+          if (target > 0L || expenseVisual != null) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+              text = targetSummary,
+              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+              color = targetColor,
+              modifier = Modifier.fillMaxWidth().testTag("expense_target_summary"),
+            )
           }
 
           if (expenseVisual != null) {
@@ -466,38 +424,6 @@ fun DashboardScreen(
                   emptyLabel = "No expense entries recorded for this month.",
                 )
               }
-              BreakdownVisual.BAR -> {
-                if (report.expenseTable.isEmpty()) {
-                  Text(
-                    text = "No expense entries or category budgets configured for this month.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-                } else {
-                  CategoryBreakdownBarChart(
-                    items = report.expenseTable.mapIndexed { idx, r ->
-                      CategoryBarItem(
-                        label = r.category.name,
-                        actualPaise = r.spentPaise,
-                        targetPaise = r.allocatedPaise,
-                        color = ChartSlicePalette[idx % ChartSlicePalette.size],
-                      )
-                    },
-                    actualLabel = "Spent",
-                    targetLabel = "Budget",
-                    currency = currency,
-                  )
-                }
-              }
-              BreakdownVisual.LINE -> {
-                CategoryBreakdownLineChart(
-                  points = expenseLinePoints,
-                  actualLabel = "Spent",
-                  targetLabel = "Budget target",
-                  actualColor = ExpenseRed,
-                  currency = currency,
-                )
-              }
               BreakdownVisual.TABLE -> {
                 if (report.expenseTable.isEmpty()) {
                   Text(
@@ -510,10 +436,10 @@ fun DashboardScreen(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                   ) {
                     Row(modifier = Modifier.padding(vertical = 4.dp)) {
-                      TableHeaderCell("Category", 104.dp)
-                      TableHeaderCell("Spent", 76.dp, TextAlign.End)
+                      TableHeaderCell("Category", 108.dp)
+                      TableHeaderCell("Spent", 96.dp, TextAlign.End)
                       TableHeaderCell("% Spent", 56.dp, TextAlign.End)
-                      TableHeaderCell("Budget", 76.dp, TextAlign.End)
+                      TableHeaderCell("Budget", 96.dp, TextAlign.End)
                       TableHeaderCell("% Bud", 54.dp, TextAlign.End)
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
@@ -524,7 +450,7 @@ fun DashboardScreen(
                         modifier = Modifier.padding(vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                       ) {
-                        Row(modifier = Modifier.width(104.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(modifier = Modifier.width(108.dp), verticalAlignment = Alignment.CenterVertically) {
                           Box(modifier = Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(color))
                           Spacer(Modifier.width(4.dp))
                           Text(
@@ -534,9 +460,9 @@ fun DashboardScreen(
                             overflow = TextOverflow.Ellipsis,
                           )
                         }
-                        TableValueCell(CurrencyFormatter.formatCompactPaise(r.spentPaise, currency), 76.dp, TextAlign.End)
+                        TableValueCell(CurrencyFormatter.formatPaise(r.spentPaise, currency), 96.dp, TextAlign.End)
                         TableValueCell(CurrencyFormatter.formatPercent(r.spentPct), 56.dp, TextAlign.End)
-                        TableValueCell(if (r.allocatedPaise > 0L) CurrencyFormatter.formatCompactPaise(r.allocatedPaise, currency) else "—", 76.dp, TextAlign.End)
+                        TableValueCell(if (r.allocatedPaise > 0L) CurrencyFormatter.formatPaise(r.allocatedPaise, currency) else "—", 96.dp, TextAlign.End)
                         TableValueCell(
                           text = if (r.allocatedPaise > 0L) CurrencyFormatter.formatPercent(r.allocatedPct) else "—",
                           width = 54.dp,
@@ -555,127 +481,142 @@ fun DashboardScreen(
         }
       }
 
-      // Collapsible All Monthly-wise Categories Matrix (Total = 2nd sticky col, Total saved = 2nd row)
+      // Categories (YYYY) pill bar with [Monthly] [Yearly] toggles (collapsed by default)
       item {
-        val monthNames = remember { listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec") }
-        val yrSaved = remember(monthlyMatrix) { monthlyMatrix.savedByMonthPaise.sum() }
         TrackerCard {
           Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .clickable { monthlyExpanded = !monthlyExpanded }
-              .testTag("toggle_monthly_matrix"),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Text(
-              text = "All monthly-wise categories ($matrixYear)",
+              text = "Categories ($matrixYear)",
               style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+              color = DashSectionCyan,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
               modifier = Modifier.weight(1f),
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              if (monthlyExpanded) {
-                IconButton(
-                  onClick = { matrixYear -= 1 },
-                  modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("monthly_matrix_prev_year"),
-                ) {
-                  Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous year")
-                }
-                Text(
-                  text = matrixYear.toString(),
-                  style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                )
-                IconButton(
-                  onClick = { matrixYear += 1 },
-                  modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("monthly_matrix_next_year"),
-                ) {
-                  Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next year")
-                }
-              }
-              Icon(
-                imageVector = if (monthlyExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                contentDescription = if (monthlyExpanded) "Collapse monthly table" else "Expand monthly table",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              SectionPillButton(
+                label = "Monthly",
+                selected = matrixMode == CategoryMatrixMode.MONTHLY,
+                onClick = {
+                  matrixMode = if (matrixMode == CategoryMatrixMode.MONTHLY) null else CategoryMatrixMode.MONTHLY
+                },
+                modifier = Modifier.testTag("toggle_monthly_matrix"),
+              )
+              SectionPillButton(
+                label = "Yearly",
+                selected = matrixMode == CategoryMatrixMode.YEARLY,
+                onClick = {
+                  matrixMode = if (matrixMode == CategoryMatrixMode.YEARLY) null else CategoryMatrixMode.YEARLY
+                },
+                modifier = Modifier.testTag("toggle_yearly_matrix"),
               )
             }
           }
 
-          AnimatedVisibility(visible = monthlyExpanded) {
-            Column(modifier = Modifier.padding(top = 6.dp)) {
-              StickyCategoryTotalMatrix(
-                columnHeaders = monthNames,
-                colWidth = 62.dp,
-                totalSavedSummaryPaise = yrSaved,
-                savedColumnsPaise = monthlyMatrix.savedByMonthPaise,
-                rows = monthlyMatrix.rows.map { row ->
-                  MatrixDisplayRow(
-                    label = "${row.category.icon} ${row.category.name}",
-                    color = categoryTypeColor(row.category.type) ?: MaterialTheme.colorScheme.onSurface,
-                    totalPaise = row.totalPaise,
-                    valuesPaise = row.monthlyPaise,
+          AnimatedVisibility(visible = matrixMode != null) {
+            Column(modifier = Modifier.padding(top = 10.dp)) {
+              when (matrixMode) {
+                CategoryMatrixMode.MONTHLY -> {
+                  val monthNames = remember { listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec") }
+                  val yrSaved = remember(monthlyMatrix) { monthlyMatrix.savedByMonthPaise.sum() }
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Text(
+                      text = "All monthly-wise ($matrixYear)",
+                      style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                      IconButton(
+                        onClick = { matrixYear -= 1 },
+                        modifier = Modifier.sizeIn(minWidth = 44.dp, minHeight = 44.dp).testTag("monthly_matrix_prev_year"),
+                      ) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous year")
+                      }
+                      Text(matrixYear.toString(), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                      IconButton(
+                        onClick = { matrixYear += 1 },
+                        modifier = Modifier.sizeIn(minWidth = 44.dp, minHeight = 44.dp).testTag("monthly_matrix_next_year"),
+                      ) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next year")
+                      }
+                    }
+                  }
+                  Spacer(Modifier.height(4.dp))
+                  StickyCategoryTotalMatrix(
+                    columnHeaders = monthNames,
+                    colWidth = 94.dp,
+                    totalSavedSummaryPaise = yrSaved,
+                    savedColumnsPaise = monthlyMatrix.savedByMonthPaise,
+                    rows = monthlyMatrix.rows.map { row ->
+                      MatrixDisplayRow(
+                        label = "${row.category.icon} ${row.category.name}",
+                        color = categoryTypeColor(row.category.type) ?: MaterialTheme.colorScheme.onSurface,
+                        totalPaise = row.totalPaise,
+                        valuesPaise = row.monthlyPaise,
+                      )
+                    },
+                    currency = currency,
+                    savedRowTestTag = "monthly_total_saved_row",
                   )
-                },
-                currency = currency,
-                savedRowTestTag = "monthly_total_saved_row",
-              )
+                }
+                CategoryMatrixMode.YEARLY -> {
+                  val grandSaved = remember(yearlyMatrix) { yearlyMatrix.savedByYearPaise.values.sum() }
+                  Text(
+                    text = "All year-wise categories",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                  )
+                  Spacer(Modifier.height(6.dp))
+                  StickyCategoryTotalMatrix(
+                    columnHeaders = yearlyMatrix.years.map { it.toString() },
+                    colWidth = 98.dp,
+                    totalSavedSummaryPaise = grandSaved,
+                    savedColumnsPaise = yearlyMatrix.years.map { yearlyMatrix.savedByYearPaise[it] ?: 0L },
+                    rows = yearlyMatrix.rows.map { row ->
+                      MatrixDisplayRow(
+                        label = "${row.category.icon} ${row.category.name}",
+                        color = categoryTypeColor(row.category.type) ?: MaterialTheme.colorScheme.onSurface,
+                        totalPaise = row.totalPaise,
+                        valuesPaise = yearlyMatrix.years.map { row.paiseByYear[it] ?: 0L },
+                      )
+                    },
+                    currency = currency,
+                    savedRowTestTag = "yearly_total_saved_row",
+                  )
+                }
+                null -> Unit
+              }
             }
           }
         }
       }
 
-      // Collapsible All Year-wise Categories Matrix (Total = 2nd sticky col, Total saved = 2nd row)
+      // Suggestions card with [Set Target] button on top right
       item {
-        val grandSaved = remember(yearlyMatrix) { yearlyMatrix.savedByYearPaise.values.sum() }
         TrackerCard {
           Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .clickable { yearlyExpanded = !yearlyExpanded }
-              .padding(vertical = 4.dp)
-              .testTag("toggle_yearly_matrix"),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Text(
-              text = "All year-wise categories",
+              text = "Suggestions",
               style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+              color = DashSectionCyan,
             )
-            Icon(
-              imageVector = if (yearlyExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-              contentDescription = if (yearlyExpanded) "Collapse yearly table" else "Expand yearly table",
-              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            SectionPillButton(
+              label = "Set Target",
+              selected = false,
+              onClick = { showTargetsDialog = true },
+              modifier = Modifier.testTag("dashboard_set_target_button"),
             )
           }
-
-          AnimatedVisibility(visible = yearlyExpanded) {
-            Column(modifier = Modifier.padding(top = 6.dp)) {
-              StickyCategoryTotalMatrix(
-                columnHeaders = yearlyMatrix.years.map { it.toString() },
-                colWidth = 74.dp,
-                totalSavedSummaryPaise = grandSaved,
-                savedColumnsPaise = yearlyMatrix.years.map { yearlyMatrix.savedByYearPaise[it] ?: 0L },
-                rows = yearlyMatrix.rows.map { row ->
-                  MatrixDisplayRow(
-                    label = "${row.category.icon} ${row.category.name}",
-                    color = categoryTypeColor(row.category.type) ?: MaterialTheme.colorScheme.onSurface,
-                    totalPaise = row.totalPaise,
-                    valuesPaise = yearlyMatrix.years.map { row.paiseByYear[it] ?: 0L },
-                  )
-                },
-                currency = currency,
-                savedRowTestTag = "yearly_total_saved_row",
-              )
-            }
-          }
-        }
-      }
-
-      // Suggestions to grow net worth
-      item {
-        TrackerCard {
-          Text("Suggestions to grow net worth", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
           Spacer(Modifier.height(8.dp))
           if (adviceList.isEmpty()) {
             Text("Nothing to flag.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -698,12 +639,61 @@ fun DashboardScreen(
           }
           Spacer(Modifier.height(6.dp))
           Text(
-            text = "Simple rules applied to your own numbers, not professional financial advice. Targets can be changed in Setup.",
+            text = "Simple rules applied to your own numbers, not professional financial advice.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
       }
+    }
+  }
+
+  if (showTargetsDialog) {
+    TargetsEditorDialog(
+      initialSavings = state.settings.savingsTargetPct,
+      initialWants = state.settings.wantsLimitPct,
+      initialEmergencyMonths = state.settings.emergencyMonths,
+      onDismiss = { showTargetsDialog = false },
+      onSave = { s, w, e ->
+        vm.setTargets(s, w, e)
+        showTargetsDialog = false
+      },
+    )
+  }
+}
+
+@Composable
+private fun SectionPillButton(
+  label: String,
+  selected: Boolean,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Surface(
+    shape = RoundedCornerShape(6.dp),
+    color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.background,
+    border = BorderStroke(
+      width = 1.dp,
+      color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+    ),
+    modifier = modifier
+      .sizeIn(minWidth = 56.dp, minHeight = 32.dp)
+      .clip(RoundedCornerShape(6.dp))
+      .clickable(onClick = onClick),
+  ) {
+    Box(
+      contentAlignment = Alignment.Center,
+      modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+    ) {
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelSmall.copy(
+          fontSize = 11.sp,
+          fontWeight = FontWeight.SemiBold,
+        ),
+        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+      )
     }
   }
 }
@@ -725,8 +715,8 @@ private fun StickyCategoryTotalMatrix(
   currency: com.example.data.prefs.VaultCurrency,
   savedRowTestTag: String,
 ) {
-  val catColW = 108.dp
-  val totalColW = 66.dp
+  val catColW = 104.dp
+  val totalColW = 94.dp
   val rowH = 36.dp
   val headerH = 32.dp
   val dividerColor = MaterialTheme.colorScheme.outline
@@ -734,7 +724,6 @@ private fun StickyCategoryTotalMatrix(
   val savedRowBg = MaterialTheme.colorScheme.surfaceVariant
 
   Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-    // Sticky 2-column Left Pane: Category (col 1) + Total (col 2), Row 2 = Total saved
     Column(modifier = Modifier.width(catColW + totalColW)) {
       Row(
         modifier = Modifier.height(headerH),
@@ -745,7 +734,6 @@ private fun StickyCategoryTotalMatrix(
       }
       HorizontalDivider(color = dividerColor)
 
-      // Row 2: Total saved
       Row(
         modifier = Modifier
           .height(rowH)
@@ -755,7 +743,7 @@ private fun StickyCategoryTotalMatrix(
       ) {
         TableValueCell("Total saved", catColW, color = ElectricMint, bold = true)
         TableValueCell(
-          text = CurrencyFormatter.formatCompactPaise(totalSavedSummaryPaise, currency),
+          text = CurrencyFormatter.formatPaise(totalSavedSummaryPaise, currency),
           width = totalColW,
           align = TextAlign.End,
           color = if (totalSavedSummaryPaise >= 0L) ElectricMint else CoralCrimson,
@@ -771,7 +759,7 @@ private fun StickyCategoryTotalMatrix(
         ) {
           TableValueCell(row.label, catColW, color = row.color, bold = true)
           TableValueCell(
-            text = if (row.totalPaise == 0L) "—" else CurrencyFormatter.formatCompactPaise(row.totalPaise, currency),
+            text = if (row.totalPaise == 0L) "—" else CurrencyFormatter.formatPaise(row.totalPaise, currency),
             width = totalColW,
             align = TextAlign.End,
             bold = true,
@@ -781,7 +769,6 @@ private fun StickyCategoryTotalMatrix(
       }
     }
 
-    // Sticky vertical separator between Total column and scrollable Month/Year columns
     Box(
       modifier = Modifier
         .width(1.dp)
@@ -789,7 +776,6 @@ private fun StickyCategoryTotalMatrix(
         .background(dividerColor),
     )
 
-    // Horizontally scrollable Right Pane (Jan..Dec or Years)
     Column(
       modifier = Modifier
         .weight(1f)
@@ -805,14 +791,13 @@ private fun StickyCategoryTotalMatrix(
       }
       HorizontalDivider(color = dividerColor)
 
-      // Row 2: Total saved values across columns
       Row(
         modifier = Modifier.height(rowH).background(savedRowBg),
         verticalAlignment = Alignment.CenterVertically,
       ) {
         savedColumnsPaise.forEach { saved ->
           TableValueCell(
-            text = CurrencyFormatter.formatCompactPaise(saved, currency),
+            text = CurrencyFormatter.formatPaise(saved, currency),
             width = colWidth,
             align = TextAlign.End,
             color = if (saved >= 0L) ElectricMint else CoralCrimson,
@@ -829,7 +814,7 @@ private fun StickyCategoryTotalMatrix(
         ) {
           row.valuesPaise.forEach { v ->
             TableValueCell(
-              text = if (v == 0L) "—" else CurrencyFormatter.formatCompactPaise(v, currency),
+              text = if (v == 0L) "—" else CurrencyFormatter.formatPaise(v, currency),
               width = colWidth,
               align = TextAlign.End,
               color = if (v == 0L) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,

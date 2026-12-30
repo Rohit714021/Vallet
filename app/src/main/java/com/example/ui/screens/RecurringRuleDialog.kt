@@ -227,7 +227,7 @@ fun RecurringRuleEditorDialog(
 
         val accLabel = when (txType) {
           CategoryType.INCOME -> "Receive in account"
-          CategoryType.TRANSFER -> "From account"
+          CategoryType.TRANSFER, CategoryType.INVESTMENT -> "From account"
           else -> "Pay from account"
         }
         ExposedDropdownMenuBox(
@@ -260,7 +260,7 @@ fun RecurringRuleEditorDialog(
           }
         }
 
-        if (txType == CategoryType.TRANSFER) {
+        if (txType == CategoryType.TRANSFER || txType == CategoryType.INVESTMENT) {
           ExposedDropdownMenuBox(
             expanded = toExpanded,
             onExpandedChange = { toExpanded = !toExpanded },
@@ -271,7 +271,7 @@ fun RecurringRuleEditorDialog(
               onValueChange = {},
               readOnly = true,
               singleLine = true,
-              label = { Text("To account") },
+              label = { Text(if (txType == CategoryType.INVESTMENT) "To SIP / Investment account" else "To account") },
               trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = toExpanded) },
               modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
             )
@@ -345,11 +345,11 @@ fun RecurringRuleEditorDialog(
         ) {
           val person = personId?.let { snapshot.personMap[it] }
           OutlinedTextField(
-            value = person?.let { "${it.icon} ${it.name}" } ?: "Choose person",
+            value = person?.let { "${it.icon} ${it.name}" } ?: "Choose entity",
             onValueChange = {},
             readOnly = true,
             singleLine = true,
-            label = { Text("Person") },
+            label = { Text("Entity") },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = personExpanded) },
             modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
           )
@@ -465,10 +465,11 @@ fun RecurringRuleEditorDialog(
     },
     confirmButton = {
       val amountPaise = CurrencyFormatter.parseToPaise(amountText)
-      val transferOk = txType != CategoryType.TRANSFER ||
+      val transferOk = (txType != CategoryType.TRANSFER && txType != CategoryType.INVESTMENT) ||
+        (txType == CategoryType.INVESTMENT && primaryAccountId != toAccountId) ||
         (primaryAccountId != null && toAccountId != null && primaryAccountId != toAccountId)
       val valid = selectedSub != null &&
-        primaryAccountId != null &&
+        (primaryAccountId != null || (txType == CategoryType.INVESTMENT && toAccountId != null)) &&
         personId != null &&
         amountPaise != null &&
         amountPaise > 0L &&
@@ -479,14 +480,14 @@ fun RecurringRuleEditorDialog(
           val sub = selectedSub
           val pId = personId
           val amt = amountPaise
-          if (sub != null && primaryAccountId != null && pId != null && amt != null && amt > 0L && transferOk) {
+          if (sub != null && (primaryAccountId != null || toAccountId != null) && pId != null && amt != null && amt > 0L && transferOk) {
             val fromId = when (txType) {
               CategoryType.INCOME -> null
               else -> primaryAccountId
             }
             val toId = when (txType) {
               CategoryType.INCOME -> primaryAccountId
-              CategoryType.TRANSFER -> toAccountId
+              CategoryType.TRANSFER, CategoryType.INVESTMENT -> toAccountId
               else -> null
             }
             onSave(

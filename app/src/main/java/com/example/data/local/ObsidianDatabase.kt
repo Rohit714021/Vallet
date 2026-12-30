@@ -19,8 +19,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     TransactionEntity::class,
     ValuationEntity::class,
     RecurringRuleEntity::class,
+    InvestmentAssetEntity::class,
+    LoanAccountEntity::class,
+    InsurancePolicyEntity::class,
   ],
-  version = 6,
+  version = 8,
   exportSchema = false,
 )
 @TypeConverters(VaultConverters::class)
@@ -32,6 +35,9 @@ abstract class ObsidianDatabase : RoomDatabase() {
   abstract fun transactionDao(): TransactionDao
   abstract fun valuationDao(): ValuationDao
   abstract fun recurringRuleDao(): RecurringRuleDao
+  abstract fun investmentAssetDao(): InvestmentAssetDao
+  abstract fun loanAccountDao(): LoanAccountDao
+  abstract fun insurancePolicyDao(): InsurancePolicyDao
 
   companion object {
     const val DATABASE_NAME = "obsidian_vault.db"
@@ -76,6 +82,110 @@ abstract class ObsidianDatabase : RoomDatabase() {
       }
     }
 
+    val MIGRATION_6_7 = object : Migration(6, 7) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE persons ADD COLUMN isLoanEntity INTEGER NOT NULL DEFAULT 0")
+      }
+    }
+
+    val MIGRATION_7_8 = object : Migration(7, 8) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS investment_assets (
+            id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+            name TEXT NOT NULL,
+            sectorType TEXT NOT NULL,
+            subType TEXT NOT NULL,
+            institution TEXT NOT NULL,
+            identifier TEXT,
+            setupDate INTEGER NOT NULL,
+            initialPrincipalPaise INTEGER NOT NULL,
+            currentValuePaise INTEGER NOT NULL,
+            units REAL,
+            notes TEXT,
+            isActive INTEGER NOT NULL
+          )
+          """.trimIndent(),
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS loan_accounts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+            name TEXT NOT NULL,
+            loanType TEXT NOT NULL,
+            institution TEXT NOT NULL,
+            accountNumber TEXT,
+            totalSanctionedPaise INTEGER NOT NULL,
+            currentOutstandingPaise INTEGER NOT NULL,
+            interestRate REAL NOT NULL,
+            tenureMonths INTEGER NOT NULL,
+            startDate INTEGER NOT NULL,
+            emiAmountPaise INTEGER NOT NULL,
+            notes TEXT,
+            isClosed INTEGER NOT NULL
+          )
+          """.trimIndent(),
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS insurance_policies (
+            id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+            policyName TEXT NOT NULL,
+            insuranceType TEXT NOT NULL,
+            provider TEXT NOT NULL,
+            policyNumber TEXT NOT NULL,
+            sumAssuredPaise INTEGER NOT NULL,
+            premiumAmountPaise INTEGER NOT NULL,
+            premiumFrequency TEXT NOT NULL,
+            startDate INTEGER NOT NULL,
+            dueDate INTEGER NOT NULL,
+            expiryDate INTEGER NOT NULL,
+            lastPaidDate INTEGER,
+            notes TEXT,
+            isActive INTEGER NOT NULL
+          )
+          """.trimIndent(),
+        )
+        db.execSQL("ALTER TABLE transactions ADD COLUMN linkedAssetId INTEGER")
+        db.execSQL("ALTER TABLE transactions ADD COLUMN linkedLoanId INTEGER")
+        db.execSQL("ALTER TABLE transactions ADD COLUMN linkedInsuranceId INTEGER")
+        db.execSQL("ALTER TABLE transactions ADD COLUMN transactionNature TEXT")
+
+        val cursor = db.query("SELECT COUNT(*) FROM categories WHERE type = 'INSURANCE'")
+        val hasInsuranceCat = cursor.use { if (it.moveToFirst()) it.getLong(0) > 0L else false }
+        if (!hasInsuranceCat) {
+          val catId = db.insert(
+            "categories",
+            SQLiteDatabase.CONFLICT_REPLACE,
+            ContentValues().apply {
+              put("name", "Insurance")
+              put("icon", "🛡️")
+              put("type", CategoryType.INSURANCE.name)
+              put("sortOrder", 5)
+              put("monthlyBudgetPaise", 0L)
+              put("allocationUsesPercent", 0)
+              put("budgetPercent", 0.0)
+            },
+          )
+          db.insert(
+            "sub_categories",
+            SQLiteDatabase.CONFLICT_REPLACE,
+            ContentValues().apply {
+              put("categoryId", catId)
+              put("name", "Term / Health Policy")
+              put("icon", "📋")
+              put("monthlyBudgetPaise", 0L)
+              put("needWant", NeedWantType.NEED.name)
+              put("paysLoan", 0)
+              put("openingInvestedPaise", 0L)
+              put("sortOrder", 0)
+            },
+          )
+        }
+      }
+    }
+
     @Volatile
     private var INSTANCE: ObsidianDatabase? = null
 
@@ -94,7 +204,7 @@ abstract class ObsidianDatabase : RoomDatabase() {
 
     private fun buildDatabase(appContext: Context): ObsidianDatabase {
       return Room.databaseBuilder(appContext, ObsidianDatabase::class.java, DATABASE_NAME)
-        .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+        .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
         .fallbackToDestructiveMigration(dropAllTables = true)
         .addCallback(object : Callback() {
           override fun onCreate(db: SupportSQLiteDatabase) {
@@ -108,6 +218,9 @@ abstract class ObsidianDatabase : RoomDatabase() {
     fun resetToDefaults(db: SupportSQLiteDatabase) {
       db.beginTransaction()
       try {
+        db.execSQL("DELETE FROM investment_assets")
+        db.execSQL("DELETE FROM loan_accounts")
+        db.execSQL("DELETE FROM insurance_policies")
         db.execSQL("DELETE FROM recurring_rules")
         db.execSQL("DELETE FROM valuations")
         db.execSQL("DELETE FROM transactions")
@@ -144,7 +257,7 @@ abstract class ObsidianDatabase : RoomDatabase() {
     }
 
     private fun seedDefaultsInTx(db: SupportSQLiteDatabase) {
-      val meId = db.insert(
+      db.insert(
         "persons",
         SQLiteDatabase.CONFLICT_REPLACE,
         ContentValues().apply {
@@ -152,27 +265,11 @@ abstract class ObsidianDatabase : RoomDatabase() {
           put("icon", "🙂")
           put("isSelf", 1)
           put("openingDuePaise", 0L)
+          put("isLoanEntity", 0)
         },
       )
 
-      fun insertAccount(name: String, icon: String, kind: AccountKind) {
-        db.insert(
-          "accounts",
-          SQLiteDatabase.CONFLICT_REPLACE,
-          ContentValues().apply {
-            put("name", name)
-            put("icon", icon)
-            put("kind", kind.name)
-            put("ownerPersonId", meId)
-            put("openingBalancePaise", 0L)
-            put("archived", 0)
-          },
-        )
-      }
-
-      insertAccount("ICICI Bank", "🏦", AccountKind.BANK)
-      insertAccount("Slice", "🟣", AccountKind.BANK)
-      insertAccount("Cash", "💵", AccountKind.CASH)
+      // No default accounts seeded; users add accounts from Setup or Entry.
 
       data class SeedSub(
         val name: String,
@@ -190,280 +287,28 @@ abstract class ObsidianDatabase : RoomDatabase() {
 
       val catalog = listOf(
         SeedCat(
-          "Self Transfer", "🔁", CategoryType.TRANSFER, NeedWantType.NEED,
-          listOf(
-            SeedSub("Budget", "🎯"),
-            SeedSub("Bank to Bank", "🏦"),
-            SeedSub("Budget Move", "📒"),
-            SeedSub("Wallet Top-Up", "📲"),
-            SeedSub("Cash Withdrawal", "🏧"),
-            SeedSub("Cash Deposit", "📥"),
-            SeedSub("Savings Sweep", "🧹"),
-          ),
+          "Transaction", "🔁", CategoryType.TRANSFER, NeedWantType.NEED,
+          listOf(SeedSub("Budget", "🎯")),
         ),
         SeedCat(
-          "Tax", "🏛️", CategoryType.EXPENSE, NeedWantType.NEED,
-          listOf(
-            SeedSub("Deductions", "✂️"),
-            SeedSub("ITR", "📄"),
-            SeedSub("Advance Tax", "🧾"),
-            SeedSub("TDS / TCS", "📑"),
-            SeedSub("GST / Cess", "🏷️"),
-            SeedSub("Professional Tax", "💼"),
-          ),
-        ),
-        SeedCat(
-          "EMI", "📆", CategoryType.EXPENSE, NeedWantType.NEED,
-          listOf(
-            SeedSub("Interest", "📉"),
-            SeedSub("Principal", "💰", paysLoan = true),
-            SeedSub("Home / Vehicle EMI", "🏠", paysLoan = true),
-            SeedSub("Splitwise EMI", "🟠"),
-            SeedSub("Loan Closure", "🔒", paysLoan = true),
-            SeedSub("Gadget / Card EMI", "📱", paysLoan = true),
-          ),
-        ),
-        SeedCat(
-          "Care", "🤝", CategoryType.EXPENSE, NeedWantType.NEED,
-          listOf(
-            SeedSub("Dependents", "👪"),
-            SeedSub("Family", "🏡"),
-            SeedSub("Donation", "🎁"),
-            SeedSub("Parents Support", "❤️"),
-            SeedSub("Child Care", "🧸"),
-            SeedSub("Pet Care", "🐶"),
-          ),
-        ),
-        SeedCat(
-          "Rent", "🏠", CategoryType.EXPENSE, NeedWantType.NEED,
-          listOf(
-            SeedSub("House Rent", "🏡"),
-            SeedSub("Item Rent", "🔑"),
-            SeedSub("Vehicle Rent", "🛵"),
-            SeedSub("Employee", "👔"),
-            SeedSub("Maintenance Fee", "🏢"),
-            SeedSub("Deposit / Brokerage", "📑"),
-          ),
-        ),
-        SeedCat(
-          "Food", "🍽️", CategoryType.EXPENSE, NeedWantType.NEED,
-          listOf(
-            SeedSub("Regular", "🍛"),
-            SeedSub("Food", "🍔"),
-            SeedSub("Dine Out", "🍴"),
-            SeedSub("Drinks", "🥤"),
-            SeedSub("Food Order", "📦"),
-            SeedSub("Coffee & Snacks", "☕"),
-          ),
-        ),
-        SeedCat(
-          "Event", "🎉", CategoryType.EXPENSE, NeedWantType.WANT,
-          listOf(
-            SeedSub("Event", "🎊"),
-            SeedSub("Movies / Shows", "🎬"),
-            SeedSub("Occasion", "🎂"),
-            SeedSub("Festivals", "🪔"),
-            SeedSub("Gifts & Celebrations", "🎁"),
-            SeedSub("Concerts & Outings", "🎫"),
-          ),
-        ),
-        SeedCat(
-          "Travel", "✈️", CategoryType.EXPENSE, NeedWantType.WANT,
-          listOf(
-            SeedSub("Fuel Cost", "⛽"),
-            SeedSub("Train / Flight", "🚆"),
-            SeedSub("Local Transit", "🚌"),
-            SeedSub("Trip", "🌍"),
-            SeedSub("Transport", "🚚"),
-            SeedSub("Hotel & Stays", "🏨"),
-          ),
-        ),
-        SeedCat(
-          "Utilities", "💡", CategoryType.EXPENSE, NeedWantType.WANT,
-          listOf(
-            SeedSub("Electricity / Water", "🚰"),
-            SeedSub("Internet / TV", "📶"),
-            SeedSub("Subscription", "🔔"),
-            SeedSub("Cooking Gas", "🔥"),
-            SeedSub("Mobile Recharge", "📱"),
-            SeedSub("Cloud & Software", "☁️"),
-          ),
-        ),
-        SeedCat(
-          "Medical", "🩺", CategoryType.EXPENSE, NeedWantType.NEED,
-          listOf(
-            SeedSub("Consultation", "👨‍⚕️"),
-            SeedSub("Medicines", "💊"),
-            SeedSub("Tests", "🔬"),
-            SeedSub("Medical Care", "🏥"),
-            SeedSub("Supplements", "🌿"),
-            SeedSub("Dental & Vision", "🦷"),
-          ),
-        ),
-        SeedCat(
-          "Charges", "💳", CategoryType.EXPENSE, NeedWantType.WANT,
-          listOf(
-            SeedSub("Bank Charge", "🏦"),
-            SeedSub("Penalty", "🚨"),
-            SeedSub("Application Fee", "📝"),
-            SeedSub("Settlement", "✨"),
-            SeedSub("Lesson", "📘"),
-            SeedSub("Service Fee", "🧾"),
-          ),
-        ),
-        SeedCat(
-          "Wellness", "💪", CategoryType.EXPENSE, NeedWantType.WANT,
-          listOf(
-            SeedSub("Gym", "🏋️"),
-            SeedSub("Sport", "🏸"),
-            SeedSub("Habit", "🎯"),
-            SeedSub("Well-being", "💆"),
-            SeedSub("Grooming & Salon", "💈"),
-            SeedSub("Therapy & Yoga", "🧘"),
-          ),
-        ),
-        SeedCat(
-          "Groceries", "🛒", CategoryType.EXPENSE, NeedWantType.WANT,
-          listOf(
-            SeedSub("Ration", "🌾"),
-            SeedSub("Dairy", "🥛"),
-            SeedSub("Fruits / Veg / Meat", "🥦"),
-            SeedSub("Snacks", "🍪"),
-            SeedSub("Bakery & Bread", "🍞"),
-            SeedSub("Beverages", "🧃"),
-          ),
-        ),
-        SeedCat(
-          "Shopping", "🛍️", CategoryType.EXPENSE, NeedWantType.WANT,
-          listOf(
-            SeedSub("Clothing", "👕"),
-            SeedSub("Maintenance", "🔧"),
-            SeedSub("Seasonal", "⛱️"),
-            SeedSub("Electronics", "📱"),
-            SeedSub("Vehicle", "🚗"),
-            SeedSub("Accessories", "🎒"),
-          ),
-        ),
-        SeedCat(
-          "Education", "🎓", CategoryType.EXPENSE, NeedWantType.NEED,
-          listOf(
-            SeedSub("Fee", "🏫"),
-            SeedSub("Course", "📚"),
-            SeedSub("Training", "✏️"),
-            SeedSub("Books & Notes", "📖"),
-            SeedSub("Exam & Cert", "🏅"),
-            SeedSub("Workshop", "💻"),
-          ),
-        ),
-        SeedCat(
-          "Insurance", "🛡️", CategoryType.EXPENSE, NeedWantType.NEED,
-          listOf(
-            SeedSub("Life", "👴"),
-            SeedSub("Health", "⛑️"),
-            SeedSub("Vehicle", "🚘"),
-            SeedSub("Device", "📱"),
-            SeedSub("Bank", "🏦"),
-            SeedSub("Home / Travel", "🏠"),
-          ),
-        ),
-        SeedCat(
-          "Household", "🏘️", CategoryType.EXPENSE, NeedWantType.WANT,
-          listOf(
-            SeedSub("Kitchen", "🍳"),
-            SeedSub("General", "📦"),
-            SeedSub("Retail", "🏬"),
-            SeedSub("Repairs", "🛠️"),
-            SeedSub("Furniture", "🛋️"),
-            SeedSub("Cleaning & Maid", "🧹"),
-          ),
-        ),
-        SeedCat(
-          "Withdraws", "🏧", CategoryType.EXPENSE, NeedWantType.WANT,
-          listOf(
-            SeedSub("Internal", "⬆️"),
-            SeedSub("External", "↗️"),
-            SeedSub("ATM Cash Out", "💵"),
-            SeedSub("Card Cash Advance", "💳"),
-            SeedSub("Foreign Forex", "💱"),
-            SeedSub("Misc Outflow", "📤"),
-          ),
-        ),
-        SeedCat(
-          "Investment", "📈", CategoryType.INVESTMENT, NeedWantType.NEED,
-          listOf(
-            SeedSub("General", "💹"),
-            SeedSub("PF", "🔒"),
-            SeedSub("SIP", "🔄"),
-            SeedSub("Stocks", "📊"),
-            SeedSub("Crypto", "💰"),
-            SeedSub("FD / Gold", "🪙"),
-          ),
-        ),
-        SeedCat(
-          "Loans", "💸", CategoryType.LOAN, NeedWantType.NEED,
-          listOf(
-            SeedSub("Personal Loan", "🤝"),
-            SeedSub("Short Loan", "⏳"),
-            SeedSub("0% Loan", "🆓"),
-            SeedSub("Credit", "💳"),
-            SeedSub("Splitwise", "🟠"),
-            SeedSub("Family / Friend Loan", "👥"),
-          ),
+          "Expense", "💸", CategoryType.EXPENSE, NeedWantType.NEED,
+          listOf(SeedSub("Food", "🍽️")),
         ),
         SeedCat(
           "Salary", "💼", CategoryType.INCOME, NeedWantType.NEED,
-          listOf(
-            SeedSub("Corporate", "🏢"),
-            SeedSub("Allowances", "➕"),
-            SeedSub("Claim / Bonus", "🎯"),
-            SeedSub("Other Income", "💵"),
-            SeedSub("Freelance / Side", "💻"),
-            SeedSub("Overtime / Stipend", "⏱️"),
-          ),
+          listOf(SeedSub("Corporate", "🏢")),
         ),
         SeedCat(
-          "Deposit", "📥", CategoryType.INCOME, NeedWantType.WANT,
-          listOf(
-            SeedSub("Internal Deposit", "⬇️"),
-            SeedSub("External Deposit", "↘️"),
-            SeedSub("Cashback / Reward", "🎁"),
-            SeedSub("Gift Received", "🎉"),
-            SeedSub("Rental Income", "🏠"),
-            SeedSub("Asset Sale", "🏷️"),
-          ),
+          "Investment", "📈", CategoryType.INVESTMENT, NeedWantType.NEED,
+          listOf(SeedSub("Mutual Funds", "💹")),
         ),
         SeedCat(
-          "Refunds", "↩️", CategoryType.INCOME, NeedWantType.WANT,
-          listOf(
-            SeedSub("Pay App", "📲"),
-            SeedSub("E-Commerce", "🛒"),
-            SeedSub("Banking", "🏦"),
-            SeedSub("Refund", "♻️"),
-            SeedSub("Tax Refund", "🏛️"),
-            SeedSub("Security Deposit", "🔑"),
-          ),
+          "Loans", "🏦", CategoryType.LOAN, NeedWantType.NEED,
+          listOf(SeedSub("Salary Loan", "💳")),
         ),
         SeedCat(
-          "Interest", "💰", CategoryType.INCOME, NeedWantType.NEED,
-          listOf(
-            SeedSub("Investment Interest", "📈"),
-            SeedSub("Bank Interest", "🏦"),
-            SeedSub("FD Interest", "📜"),
-            SeedSub("PPF / Bond Interest", "🛡️"),
-            SeedSub("P2P Interest", "🤝"),
-            SeedSub("Savings Sweep Interest", "💹"),
-          ),
-        ),
-        SeedCat(
-          "Returns", "🌱", CategoryType.INCOME, NeedWantType.NEED,
-          listOf(
-            SeedSub("General Return", "💵"),
-            SeedSub("PF Return", "🔒"),
-            SeedSub("SIP Return", "🔄"),
-            SeedSub("Crypto Return", "💰"),
-            SeedSub("Stock Return", "📊"),
-            SeedSub("Dividends", "💎"),
-          ),
+          "Insurance", "🛡️", CategoryType.INSURANCE, NeedWantType.NEED,
+          listOf(SeedSub("Term / Health Policy", "📋")),
         ),
       )
 

@@ -4,15 +4,20 @@ import com.example.data.local.AccountEntity
 import com.example.data.local.AccountKind
 import com.example.data.local.CategoryEntity
 import com.example.data.local.CategoryType
+import com.example.data.local.InsuranceType
+import com.example.data.local.InvestmentSectorType
 import com.example.data.local.LoanDirection
+import com.example.data.local.LoanType
 import com.example.data.local.NeedWantType
 import com.example.data.local.PersonEntity
+import com.example.data.local.PremiumFrequency
 import com.example.data.local.RecurrenceFrequency
 import com.example.data.local.RecurringRuleEntity
 import com.example.data.local.SplitCodec
 import com.example.data.local.SplitShare
 import com.example.data.local.SubCategoryEntity
 import com.example.data.local.TransactionEntity
+import com.example.data.local.isInvestmentAccount
 import com.example.data.prefs.VaultSettingsState
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -161,7 +166,13 @@ object CsvLedgerCodec {
         val pName = snapshot.personMap[share.personId]?.name ?: "?"
         "$pName: ${formatAmountForCsv(share.amountPaise)}"
       }
-      val loanDirStr = if (cat?.type == CategoryType.LOAN) tx.loanDirection?.label ?: "" else ""
+      val loanDirStr = when (cat?.type) {
+        CategoryType.LOAN -> tx.loanDirection?.label ?: ""
+        CategoryType.INVESTMENT -> tx.loanDirection?.let {
+          if (it == LoanDirection.GET) "Take out" else "Invest"
+        } ?: ""
+        else -> ""
+      }
 
       listOf(
         dateFmt.format(Date(tx.timestamp)),
@@ -278,7 +289,7 @@ object CsvLedgerCodec {
     val meName = existingSnapshot.selfPerson?.name ?: "Me"
     val fallbackAccountName = existingSnapshot.accounts.firstOrNull { !it.archived }?.name
       ?: existingSnapshot.accounts.firstOrNull()?.name
-      ?: "Cash"
+      ?: "Primary Bank"
 
     val existingSignatures = existingSnapshot.transactions.map { tx ->
       val sub = existingSnapshot.subCategoryMap[tx.subCategoryId]
@@ -365,10 +376,13 @@ object CsvLedgerCodec {
       val loanWithName = rawLoanWith.takeIf { it.isNotBlank() }?.let { matchOrKeepPerson(it, existingPersonKeys) }
       val rawLoanDir = cell(row, "loanDirection")
 
-      val resolvedLoanDir: LoanDirection? = if (resolvedType == CategoryType.LOAN) {
-        parseLoanDirection(rawLoanDir)
+      val resolvedLoanDir: LoanDirection? = when (resolvedType) {
+        CategoryType.LOAN -> parseLoanDirection(rawLoanDir)
           ?: if (toName != null && fromName == null) LoanDirection.GET else LoanDirection.GIVE
-      } else null
+        CategoryType.INVESTMENT -> parseInvestmentDirection(rawLoanDir)
+          ?: if (toName != null && fromName == null) LoanDirection.GET else LoanDirection.GIVE
+        else -> null
+      }
 
       // Normalize accounts by transaction type so imported rows satisfy LedgerEngine rules
       when (resolvedType) {
@@ -396,6 +410,10 @@ object CsvLedgerCodec {
           if (fromName == null && toName == null) {
             fromName = fallbackAccountName
           }
+          if (fromName != null && toName != null && fromName.equals(toName, ignoreCase = true)) {
+            rowErrors.add("Row $rowNum: Investment From and To accounts cannot be identical.")
+            return@forEachIndexed
+          }
         }
         CategoryType.LOAN -> {
           if (resolvedLoanDir == LoanDirection.GET) {
@@ -409,6 +427,12 @@ object CsvLedgerCodec {
             rowErrors.add("Row $rowNum: Loan entry requires a 'Loan with' person/lender.")
             return@forEachIndexed
           }
+        }
+        CategoryType.INSURANCE -> {
+          if (fromName == null && personName.equals(meName, ignoreCase = true)) {
+            fromName = fallbackAccountName
+          }
+          toName = null
         }
       }
 
@@ -502,7 +526,7 @@ object CsvLedgerCodec {
           map.putIfAbsent("date", index)
         "amount", "value", "amt", "rupees", "total" ->
           map.putIfAbsent("amount", index)
-        "person", "paid by", "who", "user", "member" ->
+        "person", "entity", "transaction by", "paid by", "who", "user", "member" ->
           map.putIfAbsent("person", index)
         "from", "from account", "from bank", "source", "account", "bank", "paid from" ->
           map.putIfAbsent("from", index)
@@ -596,7 +620,8 @@ object CsvLedgerCodec {
       norm.contains("income") -> CategoryType.INCOME
       norm.contains("invest") -> CategoryType.INVESTMENT
       norm.contains("loan") -> CategoryType.LOAN
-      norm.contains("transfer") -> CategoryType.TRANSFER
+      norm.contains("insur") -> CategoryType.INSURANCE
+      norm.contains("transfer") || norm == "transaction" -> CategoryType.TRANSFER
       norm.contains("expense") -> CategoryType.EXPENSE
       hasFrom && hasTo -> CategoryType.TRANSFER
       !hasFrom && hasTo -> CategoryType.INCOME
@@ -650,19 +675,21 @@ object CsvLedgerCodec {
   }
 
   private fun defaultCategoryName(type: CategoryType): String = when (type) {
-    CategoryType.EXPENSE -> "Food"
+    CategoryType.EXPENSE -> "Expense"
     CategoryType.INCOME -> "Salary"
     CategoryType.INVESTMENT -> "Investment"
     CategoryType.LOAN -> "Loans"
-    CategoryType.TRANSFER -> "Self Transfer"
+    CategoryType.INSURANCE -> "Insurance"
+    CategoryType.TRANSFER -> "Transaction"
   }
 
   private fun defaultSubName(type: CategoryType): String = when (type) {
-    CategoryType.EXPENSE -> "Regular"
-    CategoryType.INCOME -> "Other Income"
-    CategoryType.INVESTMENT -> "General"
-    CategoryType.LOAN -> "Personal Loan"
-    CategoryType.TRANSFER -> "Bank to Bank"
+    CategoryType.EXPENSE -> "Food"
+    CategoryType.INCOME -> "Corporate"
+    CategoryType.INVESTMENT -> "Mutual Funds"
+    CategoryType.LOAN -> "Salary Loan"
+    CategoryType.INSURANCE -> "Term / Health Policy"
+    CategoryType.TRANSFER -> "Budget"
   }
 
   private fun parseBooleanFlag(raw: String): Boolean {
@@ -676,6 +703,16 @@ object CsvLedgerCodec {
     return when {
       norm.contains("got") || norm == "get" || norm.contains("borrow") -> LoanDirection.GET
       norm.contains("gave") || norm == "give" || norm.contains("lend") -> LoanDirection.GIVE
+      else -> null
+    }
+  }
+
+  private fun parseInvestmentDirection(raw: String): LoanDirection? {
+    val norm = raw.trim().lowercase(Locale.US)
+    if (norm.isBlank()) return null
+    return when {
+      norm.contains("got") || norm == "get" || norm.contains("take") || norm.contains("withdraw") || norm.contains("redeem") -> LoanDirection.GET
+      norm.contains("gave") || norm == "give" || norm.contains("invest") -> LoanDirection.GIVE
       else -> null
     }
   }
@@ -783,10 +820,10 @@ object CsvLedgerCodec {
     val liveAccounts = snapshot.accounts.filter { !it.archived }.ifEmpty { snapshot.accounts }
     val primaryAcc = liveAccounts.firstOrNull { it.name.contains("slice", ignoreCase = true) }?.name
       ?: liveAccounts.firstOrNull()?.name
-      ?: "Slice"
+      ?: "Primary Bank"
     val secondaryAcc = liveAccounts.firstOrNull { !it.name.equals(primaryAcc, ignoreCase = true) }?.name
-      ?: if (primaryAcc.equals("Cash", ignoreCase = true)) "ICICI Bank" else "Cash"
-    val loanPartner = snapshot.persons.firstOrNull { !it.isSelf }?.name ?: "Sample Friend"
+      ?: if (primaryAcc.equals("Wallet", ignoreCase = true)) "Savings Bank" else "Wallet"
+    val loanPartner = snapshot.persons.firstOrNull { !it.isSelf }?.name ?: "Sample Entity"
     val now = System.currentTimeMillis()
 
     val sortedSubs = snapshot.subCategories.sortedWith(
@@ -794,6 +831,7 @@ object CsvLedgerCodec {
         .thenBy { it.sortOrder },
     )
 
+    val invTargetAcc = liveAccounts.firstOrNull { it.kind.isInvestmentAccount() }?.name ?: ""
     var loanToggle = 0
     val rows = sortedSubs.mapIndexed { idx, sub ->
       val cat = snapshot.categoryMap[sub.categoryId]
@@ -814,6 +852,9 @@ object CsvLedgerCodec {
         }
         CategoryType.INVESTMENT -> {
           fromAcc = primaryAcc
+          toAcc = if (invTargetAcc.isNotBlank() && !invTargetAcc.equals(primaryAcc, ignoreCase = true)) {
+            invTargetAcc
+          } else ""
         }
         CategoryType.LOAN -> {
           val isBorrow = (loanToggle++ % 2 == 1)
@@ -831,6 +872,9 @@ object CsvLedgerCodec {
           if (sub.paysLoan) {
             loanWith = loanPartner
           }
+        }
+        CategoryType.INSURANCE -> {
+          fromAcc = primaryAcc
         }
       }
 
@@ -866,6 +910,7 @@ data class SetupPersonDto(
   val icon: String = "👤",
   val isSelf: Boolean = false,
   val openingDuePaise: Long = 0L,
+  val isLoanEntity: Boolean = false,
 )
 
 @Serializable
@@ -922,6 +967,57 @@ data class SetupRecurringRuleDto(
 )
 
 @Serializable
+data class SetupInvestmentAssetDto(
+  val id: Long = 0,
+  val name: String,
+  val sectorType: InvestmentSectorType = InvestmentSectorType.EQUITIES,
+  val subType: String = "Mutual Fund",
+  val institution: String = "",
+  val identifier: String? = null,
+  val setupDate: Long = 0L,
+  val initialPrincipalPaise: Long = 0L,
+  val currentValuePaise: Long = 0L,
+  val units: Double? = null,
+  val notes: String? = null,
+  val isActive: Boolean = true,
+)
+
+@Serializable
+data class SetupLoanAccountDto(
+  val id: Long = 0,
+  val name: String,
+  val loanType: LoanType = LoanType.PERSONAL_LOAN,
+  val institution: String = "",
+  val accountNumber: String? = null,
+  val totalSanctionedPaise: Long = 0L,
+  val currentOutstandingPaise: Long = 0L,
+  val interestRate: Double = 0.0,
+  val tenureMonths: Int = 12,
+  val startDate: Long = 0L,
+  val emiAmountPaise: Long = 0L,
+  val notes: String? = null,
+  val isClosed: Boolean = false,
+)
+
+@Serializable
+data class SetupInsurancePolicyDto(
+  val id: Long = 0,
+  val policyName: String,
+  val insuranceType: InsuranceType = InsuranceType.HEALTH,
+  val provider: String = "",
+  val policyNumber: String = "",
+  val sumAssuredPaise: Long = 0L,
+  val premiumAmountPaise: Long = 0L,
+  val premiumFrequency: PremiumFrequency = PremiumFrequency.ANNUALLY,
+  val startDate: Long = 0L,
+  val dueDate: Long = 0L,
+  val expiryDate: Long = 0L,
+  val lastPaidDate: Long? = null,
+  val notes: String? = null,
+  val isActive: Boolean = true,
+)
+
+@Serializable
 data class SetupConfigBackup(
   val version: Int = 1,
   val exportedAtMillis: Long = System.currentTimeMillis(),
@@ -930,6 +1026,9 @@ data class SetupConfigBackup(
   val categories: List<SetupCategoryDto> = emptyList(),
   val subCategories: List<SetupSubCategoryDto> = emptyList(),
   val recurringRules: List<SetupRecurringRuleDto> = emptyList(),
+  val investmentAssets: List<SetupInvestmentAssetDto> = emptyList(),
+  val loanAccounts: List<SetupLoanAccountDto> = emptyList(),
+  val insurancePolicies: List<SetupInsurancePolicyDto> = emptyList(),
   val savingsTargetPct: Int = 20,
   val wantsLimitPct: Int = 30,
   val emergencyMonths: Int = 6,
@@ -947,7 +1046,7 @@ object SetupConfigCodec {
       version = 1,
       exportedAtMillis = System.currentTimeMillis(),
       persons = snapshot.persons.map {
-        SetupPersonDto(it.id, it.name, it.icon, it.isSelf, it.openingDuePaise)
+        SetupPersonDto(it.id, it.name, it.icon, it.isSelf, it.openingDuePaise, it.isLoanEntity)
       },
       accounts = snapshot.accounts.map {
         SetupAccountDto(it.id, it.name, it.icon, it.kind, it.ownerPersonId, it.openingBalancePaise, it.archived)
@@ -992,6 +1091,57 @@ object SetupConfigCodec {
           isActive = it.isActive,
           endTimestamp = it.endTimestamp,
           isReminderOnly = it.isReminderOnly,
+        )
+      },
+      investmentAssets = snapshot.investmentAssets.map {
+        SetupInvestmentAssetDto(
+          id = it.id,
+          name = it.name,
+          sectorType = it.sectorType,
+          subType = it.subType,
+          institution = it.institution,
+          identifier = it.identifier,
+          setupDate = it.setupDate,
+          initialPrincipalPaise = it.initialPrincipalPaise,
+          currentValuePaise = it.currentValuePaise,
+          units = it.units,
+          notes = it.notes,
+          isActive = it.isActive,
+        )
+      },
+      loanAccounts = snapshot.loanAccounts.map {
+        SetupLoanAccountDto(
+          id = it.id,
+          name = it.name,
+          loanType = it.loanType,
+          institution = it.institution,
+          accountNumber = it.accountNumber,
+          totalSanctionedPaise = it.totalSanctionedPaise,
+          currentOutstandingPaise = it.currentOutstandingPaise,
+          interestRate = it.interestRate,
+          tenureMonths = it.tenureMonths,
+          startDate = it.startDate,
+          emiAmountPaise = it.emiAmountPaise,
+          notes = it.notes,
+          isClosed = it.isClosed,
+        )
+      },
+      insurancePolicies = snapshot.insurancePolicies.map {
+        SetupInsurancePolicyDto(
+          id = it.id,
+          policyName = it.policyName,
+          insuranceType = it.insuranceType,
+          provider = it.provider,
+          policyNumber = it.policyNumber,
+          sumAssuredPaise = it.sumAssuredPaise,
+          premiumAmountPaise = it.premiumAmountPaise,
+          premiumFrequency = it.premiumFrequency,
+          startDate = it.startDate,
+          dueDate = it.dueDate,
+          expiryDate = it.expiryDate,
+          lastPaidDate = it.lastPaidDate,
+          notes = it.notes,
+          isActive = it.isActive,
         )
       },
       savingsTargetPct = settings.savingsTargetPct,

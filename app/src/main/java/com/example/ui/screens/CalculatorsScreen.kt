@@ -145,7 +145,7 @@ private fun NormalCalculatorPanel() {
         expression = plain
       }
       is CalcEvaluationResult.Error -> {
-        resultBanner = res.message
+        resultBanner = "Error: ${res.message}"
       }
     }
   }

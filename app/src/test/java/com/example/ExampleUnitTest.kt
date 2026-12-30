@@ -4,16 +4,26 @@ import com.example.data.local.AccountEntity
 import com.example.data.local.AccountKind
 import com.example.data.local.CategoryEntity
 import com.example.data.local.CategoryType
+import com.example.data.local.InsurancePolicyEntity
+import com.example.data.local.InsuranceType
+import com.example.data.local.InvestmentAssetEntity
+import com.example.data.local.InvestmentSectorType
+import com.example.data.local.LoanAccountEntity
 import com.example.data.local.LoanDirection
+import com.example.data.local.LoanType
 import com.example.data.local.NeedWantType
 import com.example.data.local.PersonEntity
+import com.example.data.local.PremiumFrequency
 import com.example.data.local.RecurrenceFrequency
 import com.example.data.local.RecurringRuleEntity
 import com.example.data.local.SplitCodec
 import com.example.data.local.SplitShare
 import com.example.data.local.SubCategoryEntity
 import com.example.data.local.TransactionEntity
+import com.example.data.local.TransactionNature
 import com.example.data.local.ValuationEntity
+import com.example.data.local.isInvestmentAccount
+import com.example.data.local.parseAccountKind
 import com.example.data.prefs.CurrencyFormatter
 import com.example.data.prefs.VaultCurrency
 import com.example.data.prefs.VaultSettingsState
@@ -23,6 +33,7 @@ import com.example.domain.BudgetAlertMonitor
 import com.example.domain.BudgetEngine
 import com.example.domain.BulkEntryGenerator
 import com.example.domain.CalcEvaluationResult
+import com.example.domain.ConsoleEngine
 import com.example.domain.CsvLedgerCodec
 import com.example.domain.DashboardTrendRange
 import com.example.domain.LedgerEngine
@@ -33,7 +44,10 @@ import com.example.domain.RecurringScheduler
 import com.example.domain.SetupConfigCodec
 import com.example.domain.SipCalculator
 import com.example.domain.VaultSnapshot
+import com.example.ui.viewmodel.EntriesFilterState
+import com.example.ui.viewmodel.filterEntries
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -600,7 +614,7 @@ class ExampleUnitTest {
     val me = PersonEntity(id = 1L, name = "Me", isSelf = true)
     val slice = AccountEntity(id = 10L, name = "Slice", kind = AccountKind.BANK, ownerPersonId = 1L)
     val demat = AccountEntity(id = 11L, name = "Zerodha", kind = AccountKind.DEMAT, ownerPersonId = 1L)
-    val crypto = AccountEntity(id = 12L, name = "CoinDCX", kind = AccountKind.CRYPTO, ownerPersonId = 1L)
+    val crypto = AccountEntity(id = 12L, name = "CoinDCX", kind = AccountKind.DEMAT, ownerPersonId = 1L)
 
     val catTransfer = CategoryEntity(id = 100L, name = "Self Transfer", type = CategoryType.TRANSFER, sortOrder = 0)
     val catFood = CategoryEntity(
@@ -700,7 +714,7 @@ class ExampleUnitTest {
     val decoded = SetupConfigCodec.decode(json)!!
     assertEquals(25, decoded.savingsTargetPct)
     assertEquals(3, decoded.accounts.size)
-    assertTrue(decoded.accounts.any { it.kind == AccountKind.CRYPTO })
+    assertTrue(decoded.accounts.any { it.kind == AccountKind.DEMAT })
     assertTrue(decoded.categories.first { it.id == 101L }.allocationUsesPercent)
     assertEquals(RecurrenceFrequency.YEARLY, decoded.recurringRules.first().frequency)
   }
@@ -1013,5 +1027,525 @@ class ExampleUnitTest {
     assertEquals(ms(2025, 2, 28, 9), txs[1].timestamp)
     assertEquals(ms(2025, 3, 31, 9), txs[2].timestamp)
     assertEquals(ms(2025, 4, 30, 9), txs[3].timestamp)
+  }
+
+  @Test
+  fun `currency formatter displays two decimal places by default across currencies`() {
+    assertEquals("₹1,25,000.00", CurrencyFormatter.formatPaise(125_000_00L, VaultCurrency.INR))
+    assertEquals("₹0.00", CurrencyFormatter.formatPaise(0L, VaultCurrency.INR))
+    assertEquals("₹1,25,000.50", CurrencyFormatter.formatPaise(125_000_50L, VaultCurrency.INR))
+    assertEquals("$500.00", CurrencyFormatter.formatPaise(50_000L, VaultCurrency.USD))
+  }
+
+  @Test
+  fun `yearly net worth trend from 2022 computes cumulative year-end snapshots`() {
+    val zone = ZoneId.systemDefault()
+    fun ms(y: Int, m: Int, d: Int) = LocalDateTime.of(y, m, d, 12, 0).atZone(zone).toInstant().toEpochMilli()
+
+    val me = PersonEntity(id = 1L, name = "Me", isSelf = true)
+    val slice = AccountEntity(id = 10L, name = "Slice", kind = AccountKind.BANK, ownerPersonId = 1L, openingBalancePaise = 10_000_00L)
+    val catSal = CategoryEntity(id = 100L, name = "Salary", type = CategoryType.INCOME)
+    val subSal = SubCategoryEntity(id = 1000L, categoryId = 100L, name = "Corporate")
+
+    val snapshot = VaultSnapshot(
+      persons = listOf(me),
+      accounts = listOf(slice),
+      categories = listOf(catSal),
+      subCategories = listOf(subSal),
+      transactions = listOf(
+        TransactionEntity(id = 1L, timestamp = ms(2022, 6, 15), amountPaise = 20_000_00L, subCategoryId = 1000L, toAccountId = 10L, personId = 1L),
+        TransactionEntity(id = 2L, timestamp = ms(2023, 5, 10), amountPaise = 30_000_00L, subCategoryId = 1000L, toAccountId = 10L, personId = 1L),
+        TransactionEntity(id = 3L, timestamp = ms(2024, 8, 20), amountPaise = 40_000_00L, subCategoryId = 1000L, toAccountId = 10L, personId = 1L),
+      ),
+    )
+
+    assertEquals(30_000_00L, PortfolioEngine.netWorth(snapshot, LedgerEngine.monthEndMillis(YearMonth.of(2022, 12))).netWorthPaise)
+    assertEquals(60_000_00L, PortfolioEngine.netWorth(snapshot, LedgerEngine.monthEndMillis(YearMonth.of(2023, 12))).netWorthPaise)
+    assertEquals(100_000_00L, PortfolioEngine.netWorth(snapshot, LedgerEngine.monthEndMillis(YearMonth.of(2024, 12))).netWorthPaise)
+  }
+
+  @Test
+  fun `dashboard uses previous month income as active month income display`() {
+    val zone = ZoneId.of("UTC")
+    fun ms(y: Int, m: Int, d: Int) = LocalDateTime.of(y, m, d, 12, 0).atZone(zone).toInstant().toEpochMilli()
+
+    val me = PersonEntity(id = 1L, name = "Me", isSelf = true)
+    val bank = AccountEntity(id = 10L, name = "HDFC", kind = AccountKind.BANK, ownerPersonId = 1L)
+    val catInc = CategoryEntity(id = 100L, name = "Salary", type = CategoryType.INCOME)
+    val subSal = SubCategoryEntity(id = 1000L, categoryId = 100L, name = "Paycheck")
+    val snapshot = VaultSnapshot(
+      persons = listOf(me),
+      accounts = listOf(bank),
+      categories = listOf(catInc),
+      subCategories = listOf(subSal),
+      transactions = listOf(
+        TransactionEntity(id = 1L, timestamp = ms(2026, 4, 28), amountPaise = 85_000_00L, subCategoryId = 1000L, toAccountId = 10L, personId = 1L),
+        TransactionEntity(id = 2L, timestamp = ms(2026, 5, 29), amountPaise = 92_500_00L, subCategoryId = 1000L, toAccountId = 10L, personId = 1L),
+      ),
+    )
+
+    val mayPrevReport = BudgetEngine.previousMonthReport(snapshot, YearMonth.of(2026, 5), VaultSettingsState(), zone)
+    assertEquals(85_000_00L, mayPrevReport.incomeActualPaise)
+    val junePrevReport = BudgetEngine.previousMonthReport(snapshot, YearMonth.of(2026, 6), VaultSettingsState(), zone)
+    assertEquals(92_500_00L, junePrevReport.incomeActualPaise)
+  }
+
+  @Test
+  fun `entries filter supports category and sub category independently and together`() {
+    val me = PersonEntity(id = 1L, name = "Me", isSelf = true)
+    val bank = AccountEntity(id = 10L, name = "HDFC", kind = AccountKind.BANK, ownerPersonId = 1L)
+    val catFood = CategoryEntity(id = 1L, name = "Food", type = CategoryType.EXPENSE)
+    val catTravel = CategoryEntity(id = 2L, name = "Travel", type = CategoryType.EXPENSE)
+    val subLunch = SubCategoryEntity(id = 11L, categoryId = 1L, name = "Lunch")
+    val subSnacks = SubCategoryEntity(id = 12L, categoryId = 1L, name = "Snacks")
+    val subCab = SubCategoryEntity(id = 21L, categoryId = 2L, name = "Cab")
+
+    val tx1 = TransactionEntity(id = 101L, timestamp = 1_000L, amountPaise = 200_00L, subCategoryId = 11L, fromAccountId = 10L, personId = 1L)
+    val tx2 = TransactionEntity(id = 102L, timestamp = 2_000L, amountPaise = 50_00L, subCategoryId = 12L, fromAccountId = 10L, personId = 1L)
+    val tx3 = TransactionEntity(id = 103L, timestamp = 3_000L, amountPaise = 300_00L, subCategoryId = 21L, fromAccountId = 10L, personId = 1L)
+
+    val snapshot = VaultSnapshot(
+      persons = listOf(me),
+      accounts = listOf(bank),
+      categories = listOf(catFood, catTravel),
+      subCategories = listOf(subLunch, subSnacks, subCab),
+      transactions = listOf(tx1, tx2, tx3),
+    )
+
+    val byCat = filterEntries(snapshot, EntriesFilterState(categoryId = 1L))
+    assertEquals(listOf(101L, 102L), byCat.map { it.id })
+
+    val bySub = filterEntries(snapshot, EntriesFilterState(subCategoryId = 12L))
+    assertEquals(listOf(102L), bySub.map { it.id })
+
+    val byBoth = filterEntries(snapshot, EntriesFilterState(categoryId = 2L, subCategoryId = 21L))
+    assertEquals(listOf(103L), byBoth.map { it.id })
+  }
+
+  @Test
+  fun `investment self transfer tracks SIP interest generated profit without overdraft or double counting`() {
+    val me = PersonEntity(id = 1L, name = "Me", isSelf = true)
+    val bank = AccountEntity(id = 10L, name = "HDFC Bank", kind = AccountKind.BANK, ownerPersonId = 1L, openingBalancePaise = 50_000_00L)
+    val sipAcc = AccountEntity(id = 11L, name = "SBI SIP", kind = AccountKind.EQUITIES, ownerPersonId = 1L, openingBalancePaise = 0L)
+    val catInv = CategoryEntity(id = 100L, name = "Investments", type = CategoryType.INVESTMENT)
+    val subSip = SubCategoryEntity(id = 1000L, categoryId = 100L, name = "SIP")
+
+    val investTx = TransactionEntity(
+      id = 1L,
+      timestamp = 1_000L,
+      amountPaise = 10_000_00L,
+      subCategoryId = 1000L,
+      fromAccountId = 10L,
+      toAccountId = 11L,
+      personId = 1L,
+      loanDirection = LoanDirection.GIVE,
+    )
+
+    val snapInvestedOnly = VaultSnapshot(
+      persons = listOf(me),
+      accounts = listOf(bank, sipAcc),
+      categories = listOf(catInv),
+      subCategories = listOf(subSip),
+      transactions = listOf(investTx),
+    )
+
+    assertNull(LedgerEngine.validate(snapInvestedOnly, investTx))
+    val nwAfterInvest = PortfolioEngine.netWorth(snapInvestedOnly)
+    assertEquals(40_000_00L, nwAfterInvest.cashPaise)
+    assertEquals(10_000_00L, nwAfterInvest.investmentsPaise)
+    assertEquals(50_000_00L, nwAfterInvest.netWorthPaise) // no double counting
+    assertEquals(10_000_00L, BudgetEngine.counted(snapInvestedOnly, investTx))
+
+    // Now withdraw Rs 12,500 (> Rs 10,000 invested -> +25.00% interest generated)
+    val withdrawTx = TransactionEntity(
+      id = 2L,
+      timestamp = 2_000L,
+      amountPaise = 12_500_00L,
+      subCategoryId = 1000L,
+      fromAccountId = 11L,
+      toAccountId = 10L,
+      personId = 1L,
+      loanDirection = LoanDirection.GET,
+    )
+    val snapWithProfit = snapInvestedOnly.copy(transactions = listOf(investTx, withdrawTx))
+    assertEquals(0L, BudgetEngine.counted(snapWithProfit, withdrawTx))
+    assertTrue(LedgerEngine.isInvestmentWithdrawal(snapWithProfit, withdrawTx))
+
+    val nwProfit = PortfolioEngine.netWorth(snapWithProfit)
+    assertEquals(52_500_00L, nwProfit.cashPaise)
+    assertEquals(0L, nwProfit.investmentsPaise)
+    assertEquals(0L, nwProfit.cardAndOverdraftPaise) // profit withdrawal must never create overdraft debt
+    assertEquals(52_500_00L, nwProfit.netWorthPaise)
+
+    val holding = nwProfit.accountHoldings.first { it.account.id == 11L }
+    assertTrue(holding.isProfit)
+    assertFalse(holding.isLoss)
+    assertEquals(2_500_00L, holding.pnlPaise)
+    assertEquals(25.0, holding.returnPct ?: 0.0, 0.01)
+    assertEquals("+25.00%", CurrencyFormatter.formatPercent(holding.returnPct!!, decimals = 2, showPlus = true))
+  }
+
+  @Test
+  fun `investment self transfer loss and CSV round trip work accurately`() {
+    val me = PersonEntity(id = 1L, name = "Me", isSelf = true)
+    val bank = AccountEntity(id = 10L, name = "ICICI", kind = AccountKind.BANK, ownerPersonId = 1L, openingBalancePaise = 20_000_00L)
+    val crypto = AccountEntity(id = 12L, name = "CoinDCX", kind = AccountKind.DEMAT, ownerPersonId = 1L)
+    val catInv = CategoryEntity(id = 100L, name = "Investment", type = CategoryType.INVESTMENT)
+    val subCrypto = SubCategoryEntity(id = 1001L, categoryId = 100L, name = "Bitcoin")
+
+    val buy = TransactionEntity(
+      id = 1L,
+      timestamp = 1_700_000_000_000L,
+      amountPaise = 10_000_00L,
+      subCategoryId = 1001L,
+      fromAccountId = 10L,
+      toAccountId = 12L,
+      personId = 1L,
+      loanDirection = LoanDirection.GIVE,
+    )
+    val sellAtLoss = TransactionEntity(
+      id = 2L,
+      timestamp = 1_700_100_000_000L,
+      amountPaise = 8_000_00L,
+      subCategoryId = 1001L,
+      fromAccountId = 12L,
+      toAccountId = 10L,
+      personId = 1L,
+      loanDirection = LoanDirection.GET,
+    )
+    val snapshot = VaultSnapshot(
+      persons = listOf(me),
+      accounts = listOf(bank, crypto),
+      categories = listOf(catInv),
+      subCategories = listOf(subCrypto),
+      transactions = listOf(buy, sellAtLoss),
+    )
+
+    val holding = PortfolioEngine.investmentAccountHoldings(snapshot).first { it.account.id == 12L }
+    assertTrue(holding.isLoss)
+    assertFalse(holding.isProfit)
+    assertEquals(-2_000_00L, holding.pnlPaise)
+    assertEquals(-20.0, holding.returnPct ?: 0.0, 0.01)
+    assertEquals("-20.00%", CurrencyFormatter.formatPercent(holding.returnPct!!, decimals = 2, showPlus = true))
+
+    // Verify CSV preserves both From/To and Take out direction
+    val csv = CsvLedgerCodec.buildCsv(snapshot)
+    val preview = CsvLedgerCodec.prepareImport(csv, snapshot.copy(transactions = emptyList()), "inv.csv")
+    assertEquals(2, preview.parsedEntries.size)
+    assertEquals(LoanDirection.GIVE, preview.parsedEntries[0].loanDirection)
+    assertEquals("ICICI", preview.parsedEntries[0].fromAccountName)
+    assertEquals("CoinDCX", preview.parsedEntries[0].toAccountName)
+    assertEquals(LoanDirection.GET, preview.parsedEntries[1].loanDirection)
+    assertEquals("CoinDCX", preview.parsedEntries[1].fromAccountName)
+    assertEquals("ICICI", preview.parsedEntries[1].toAccountName)
+  }
+
+  @Test
+  fun `account kinds parse legacy values and expose all 10 types`() {
+    assertEquals(10, AccountKind.entries.size)
+    assertEquals(AccountKind.WALLET, parseAccountKind("CASH"))
+    assertEquals(AccountKind.DEMAT, parseAccountKind("CRYPTO"))
+    assertEquals(AccountKind.EQUITIES, parseAccountKind("INVESTMENT"))
+    assertEquals(AccountKind.GOVT_DEPOSITS, parseAccountKind("GOVT_DEPOSITS"))
+    assertTrue(AccountKind.REAL_ESTATE.isInvestmentAccount())
+    assertTrue(AccountKind.COMMODITIES.isInvestmentAccount())
+    assertFalse(AccountKind.LOAN.isInvestmentAccount())
+  }
+
+  @Test
+  fun `entity summaries separate non-loan investment profit and holdings from loan entity statistics`() {
+    val me = PersonEntity(id = 1L, name = "Me", isSelf = true)
+    val growwEntity = PersonEntity(id = 2L, name = "Groww", isSelf = false, isLoanEntity = false)
+    val lenderEntity = PersonEntity(id = 3L, name = "HDFC Loan", isSelf = false, isLoanEntity = true)
+
+    val myBank = AccountEntity(id = 10L, name = "Main Bank", kind = AccountKind.BANK, ownerPersonId = 1L, openingBalancePaise = 100_000_00L)
+    val growwEquities = AccountEntity(id = 11L, name = "Groww Stocks", kind = AccountKind.EQUITIES, ownerPersonId = 2L)
+
+    val catInv = CategoryEntity(id = 100L, name = "Investment", type = CategoryType.INVESTMENT)
+    val subMf = SubCategoryEntity(id = 1000L, categoryId = 100L, name = "Mutual Funds")
+    val catLoan = CategoryEntity(id = 101L, name = "Loans", type = CategoryType.LOAN)
+    val subLoan = SubCategoryEntity(id = 1001L, categoryId = 101L, name = "Salary Loan")
+
+    val snapshot = VaultSnapshot(
+      persons = listOf(me, growwEntity, lenderEntity),
+      accounts = listOf(myBank, growwEquities),
+      categories = listOf(catInv, catLoan),
+      subCategories = listOf(subMf, subLoan),
+      transactions = listOf(
+        TransactionEntity(
+          id = 1L, timestamp = 1_000L, amountPaise = 20_000_00L,
+          subCategoryId = 1000L, fromAccountId = 10L, toAccountId = 11L, personId = 1L,
+          loanDirection = LoanDirection.GIVE,
+        ),
+        TransactionEntity(
+          id = 2L, timestamp = 2_000L, amountPaise = 25_000_00L,
+          subCategoryId = 1000L, fromAccountId = 11L, toAccountId = 10L, personId = 1L,
+          loanDirection = LoanDirection.GET,
+        ),
+        TransactionEntity(
+          id = 3L, timestamp = 3_000L, amountPaise = 50_000_00L,
+          subCategoryId = 1001L, toAccountId = 10L, personId = 1L,
+          loanDirection = LoanDirection.GET, loanPersonId = 3L,
+        ),
+        TransactionEntity(
+          id = 4L, timestamp = 4_000L, amountPaise = 20_000_00L,
+          subCategoryId = 1001L, fromAccountId = 10L, personId = 1L,
+          loanDirection = LoanDirection.GIVE, loanPersonId = 3L,
+        ),
+      ),
+    )
+
+    val invSummaries = PortfolioEngine.entityInvestmentSummaries(snapshot)
+    assertEquals(1, invSummaries.size)
+    assertEquals(2L, invSummaries.first().entity.id)
+    assertEquals(20_000_00L, invSummaries.first().putInPaise)
+    assertEquals(25_000_00L, invSummaries.first().gotBackPaise)
+    assertEquals(5_000_00L, invSummaries.first().profitPaise)
+
+    val loanSummaries = PortfolioEngine.entityLoanSummaries(snapshot)
+    assertEquals(1, loanSummaries.size)
+    val hdfcLoan = loanSummaries.first()
+    assertEquals(3L, hdfcLoan.entity.id)
+    assertEquals(50_000_00L, hdfcLoan.principalBorrowedPaise)
+    assertEquals(-30_000_00L, hdfcLoan.netOutstandingPaise) // You owe 30,000
+    assertEquals(40.0, hdfcLoan.repaymentProgressPct, 0.01)
+    assertFalse(hdfcLoan.isSettled)
+  }
+
+  @Test
+  fun `normal calculator evaluates parentheses percent and reports syntax or zero division errors`() {
+    val okRes = NormalCalcEngine.evaluate("(100+200)*10%")
+    assertTrue(okRes is CalcEvaluationResult.Value)
+    assertEquals("30", (okRes as CalcEvaluationResult.Value).formatted)
+
+    val errIncomplete = NormalCalcEngine.evaluate("12+")
+    assertTrue(errIncomplete is CalcEvaluationResult.Error)
+
+    val errDivZero = NormalCalcEngine.evaluate("10/0")
+    assertTrue(errDivZero is CalcEvaluationResult.Error)
+  }
+
+  @Test
+  fun `console engine asset deltas sector allocation and ROI compute accurately`() {
+    val eqAsset = InvestmentAssetEntity(
+      id = 1L,
+      name = "Nifty 50 Index",
+      sectorType = InvestmentSectorType.EQUITIES,
+      initialPrincipalPaise = 50_000_00L,
+      currentValuePaise = 50_000_00L,
+    )
+    val bought = ConsoleEngine.applyAssetDelta(eqAsset, TransactionNature.BUY, 10_000_00L)
+    assertEquals(60_000_00L, bought.currentValuePaise)
+    val contributed = ConsoleEngine.applyAssetDelta(bought, TransactionNature.CONTRIBUTION, 5_000_00L)
+    assertEquals(65_000_00L, contributed.currentValuePaise)
+    val sold = ConsoleEngine.applyAssetDelta(contributed, TransactionNature.SELL, 15_000_00L)
+    assertEquals(50_000_00L, sold.currentValuePaise)
+    val redeemed = ConsoleEngine.applyAssetDelta(sold, TransactionNature.REDEMPTION, 5_000_00L)
+    assertEquals(45_000_00L, redeemed.currentValuePaise)
+    // Dividend does not reduce asset valuation
+    val div = ConsoleEngine.applyAssetDelta(redeemed, TransactionNature.DIVIDEND, 2_000_00L)
+    assertEquals(45_000_00L, div.currentValuePaise)
+    // Revert redemption restores value
+    val reverted = ConsoleEngine.applyAssetDelta(div, TransactionNature.REDEMPTION, 5_000_00L, revert = true)
+    assertEquals(50_000_00L, reverted.currentValuePaise)
+
+    val goldAsset = InvestmentAssetEntity(
+      id = 2L,
+      name = "Sovereign Gold",
+      sectorType = InvestmentSectorType.COMMODITIES_GOLD,
+      initialPrincipalPaise = 40_000_00L,
+      currentValuePaise = 50_000_00L,
+    )
+    val eqValued = eqAsset.copy(currentValuePaise = 50_000_00L)
+    val catInv = CategoryEntity(id = 100L, name = "Investment", type = CategoryType.INVESTMENT)
+    val subMf = SubCategoryEntity(id = 1000L, categoryId = 100L, name = "MF")
+    val txDiv = TransactionEntity(
+      id = 1L, timestamp = 1_000L, amountPaise = 5_000_00L, subCategoryId = 1000L,
+      personId = 1L, linkedAssetId = 1L, transactionNature = TransactionNature.DIVIDEND,
+    )
+    val summary = ConsoleEngine.summarize(
+      VaultSnapshot(
+        categories = listOf(catInv),
+        subCategories = listOf(subMf),
+        transactions = listOf(txDiv),
+        investmentAssets = listOf(eqValued, goldAsset),
+      ),
+    )
+    assertEquals(100_000_00L, summary.totalInvestmentValuePaise)
+    assertEquals(90_000_00L, summary.totalInvestmentContributedPaise)
+    assertEquals(15_000_00L, summary.totalInvestmentGainPaise) // +5k div +10k gold
+    assertEquals(16.67, summary.overallInvestmentRoiPct, 0.05)
+    assertEquals(2, summary.sectorAllocations.size)
+    assertEquals(100.0, summary.sectorAllocations.sumOf { it.allocationPct }, 0.01)
+  }
+
+  @Test
+  fun `console engine loan EMI principal reduces and closes loan while interest leaves balance unchanged`() {
+    val zone = ZoneId.of("UTC")
+    val startMs = LocalDateTime.of(2026, 1, 5, 9, 0).atZone(zone).toInstant().toEpochMilli()
+    val loan = LoanAccountEntity(
+      id = 1L,
+      name = "Home Loan",
+      loanType = LoanType.HOME_LOAN,
+      totalSanctionedPaise = 100_000_00L,
+      currentOutstandingPaise = 10_000_00L,
+      interestRate = 8.5,
+      tenureMonths = 24,
+      startDate = startMs,
+      emiAmountPaise = 5_000_00L,
+    )
+    val afterInterest = ConsoleEngine.applyLoanDelta(loan, TransactionNature.EMI_INTEREST, 2_000_00L)
+    assertEquals(10_000_00L, afterInterest.currentOutstandingPaise)
+    assertFalse(afterInterest.isClosed)
+
+    val afterPartial = ConsoleEngine.applyLoanDelta(afterInterest, TransactionNature.EMI_PRINCIPAL, 6_000_00L)
+    assertEquals(4_000_00L, afterPartial.currentOutstandingPaise)
+    assertFalse(afterPartial.isClosed)
+
+    val closed = ConsoleEngine.applyLoanDelta(afterPartial, TransactionNature.EMI_PRINCIPAL, 4_000_00L)
+    assertEquals(0L, closed.currentOutstandingPaise)
+    assertTrue(closed.isClosed)
+
+    // Reverting payment reopens the loan
+    val reopened = ConsoleEngine.applyLoanDelta(closed, TransactionNature.EMI_PRINCIPAL, 4_000_00L, revert = true)
+    assertEquals(4_000_00L, reopened.currentOutstandingPaise)
+    assertFalse(reopened.isClosed)
+
+    val nowMs = LocalDateTime.of(2026, 2, 1, 10, 0).atZone(zone).toInstant().toEpochMilli()
+    val nextEmi = ConsoleEngine.nextEmiDueDate(startMs, 24, isClosed = false, nowMillis = nowMs, zone = zone)
+    val expectedNext = LocalDateTime.of(2026, 2, 5, 9, 0).atZone(zone).toInstant().toEpochMilli()
+    assertEquals(expectedNext, nextEmi)
+    assertNull(ConsoleEngine.nextEmiDueDate(startMs, 24, isClosed = true, nowMillis = nowMs, zone = zone))
+  }
+
+  @Test
+  fun `console engine insurance due dates annualized premium and payment shifting work accurately`() {
+    val zone = ZoneId.of("UTC")
+    val baseDue = LocalDateTime.of(2026, 1, 31, 9, 0).atZone(zone).toInstant().toEpochMilli()
+    val expectedMonthly = LocalDateTime.of(2026, 2, 28, 9, 0).atZone(zone).toInstant().toEpochMilli()
+    val expectedQuarterly = LocalDateTime.of(2026, 4, 30, 9, 0).atZone(zone).toInstant().toEpochMilli()
+    val expectedHalf = LocalDateTime.of(2026, 7, 31, 9, 0).atZone(zone).toInstant().toEpochMilli()
+    val expectedAnnually = LocalDateTime.of(2027, 1, 31, 9, 0).atZone(zone).toInstant().toEpochMilli()
+
+    assertEquals(expectedMonthly, ConsoleEngine.nextPremiumDueDate(baseDue, PremiumFrequency.MONTHLY, zone))
+    assertEquals(expectedQuarterly, ConsoleEngine.nextPremiumDueDate(baseDue, PremiumFrequency.QUARTERLY, zone))
+    assertEquals(expectedHalf, ConsoleEngine.nextPremiumDueDate(baseDue, PremiumFrequency.HALF_YEARLY, zone))
+    assertEquals(expectedAnnually, ConsoleEngine.nextPremiumDueDate(baseDue, PremiumFrequency.ANNUALLY, zone))
+    assertEquals(baseDue, ConsoleEngine.nextPremiumDueDate(baseDue, PremiumFrequency.ONE_TIME, zone))
+
+    val policy = InsurancePolicyEntity(
+      id = 1L,
+      policyName = "Family Floater",
+      insuranceType = InsuranceType.HEALTH,
+      sumAssuredPaise = 1_000_000_00L,
+      premiumAmountPaise = 5_000_00L,
+      premiumFrequency = PremiumFrequency.QUARTERLY,
+      dueDate = baseDue,
+    )
+    assertEquals(20_000_00L, ConsoleEngine.annualizedPremiumPaise(policy))
+    val payTs = LocalDateTime.of(2026, 1, 30, 12, 0).atZone(zone).toInstant().toEpochMilli()
+    val updated = ConsoleEngine.applyInsurancePayment(policy, payTs, zone)
+    assertEquals(payTs, updated.lastPaidDate)
+    assertEquals(expectedQuarterly, updated.dueDate)
+  }
+
+  @Test
+  fun `portfolio net worth integrates console assets and loan debt for live and historical replay`() {
+    val me = PersonEntity(id = 1L, name = "Me", isSelf = true)
+    val bank = AccountEntity(id = 10L, name = "HDFC", kind = AccountKind.BANK, ownerPersonId = 1L, openingBalancePaise = 100_000_00L)
+    val catInv = CategoryEntity(id = 100L, name = "Investment", type = CategoryType.INVESTMENT)
+    val subSip = SubCategoryEntity(id = 1000L, categoryId = 100L, name = "SIP")
+    val catLoan = CategoryEntity(id = 101L, name = "Loan", type = CategoryType.LOAN)
+    val subEmi = SubCategoryEntity(id = 1001L, categoryId = 101L, name = "EMI")
+
+    val asset = InvestmentAssetEntity(
+      id = 1L,
+      name = "Index Fund",
+      setupDate = 1_000L,
+      initialPrincipalPaise = 20_000_00L,
+      currentValuePaise = 42_000_00L, // e.g., 20k initial + 10k buy + 12k market appreciation
+    )
+    val loan = LoanAccountEntity(
+      id = 2L,
+      name = "Car Loan",
+      startDate = 1_000L,
+      totalSanctionedPaise = 50_000_00L,
+      currentOutstandingPaise = 35_000_00L, // 50k sanctioned - 15k principal paid
+    )
+    val buyTx = TransactionEntity(
+      id = 1L, timestamp = 2_000L, amountPaise = 10_000_00L, subCategoryId = 1000L,
+      fromAccountId = 10L, personId = 1L, loanDirection = LoanDirection.GIVE,
+      linkedAssetId = 1L, transactionNature = TransactionNature.BUY,
+    )
+    val emiTx = TransactionEntity(
+      id = 2L, timestamp = 3_000L, amountPaise = 15_000_00L, subCategoryId = 1001L,
+      fromAccountId = 10L, personId = 1L, loanDirection = LoanDirection.GIVE,
+      linkedLoanId = 2L, transactionNature = TransactionNature.EMI_PRINCIPAL,
+    )
+    val snap = VaultSnapshot(
+      persons = listOf(me),
+      accounts = listOf(bank),
+      categories = listOf(catInv, catLoan),
+      subCategories = listOf(subSip, subEmi),
+      transactions = listOf(buyTx, emiTx),
+      investmentAssets = listOf(asset),
+      loanAccounts = listOf(loan),
+    )
+
+    // Live netWorth uses stored currentValue & currentOutstanding directly
+    val liveNw = PortfolioEngine.netWorth(snap, asOfMillis = null)
+    assertEquals(75_000_00L, liveNw.cashPaise) // 100k - 10k - 15k
+    assertEquals(42_000_00L, liveNw.consoleInvestmentsPaise)
+    assertEquals(35_000_00L, liveNw.consoleLoanDebtPaise)
+    assertEquals(82_000_00L, liveNw.netWorthPaise) // 75k + 42k - 35k
+
+    // Historical replay at t=2_500L (after buy, before EMI)
+    val midNw = PortfolioEngine.netWorth(snap, asOfMillis = 2_500L)
+    assertEquals(90_000_00L, midNw.cashPaise)
+    assertEquals(30_000_00L, midNw.consoleInvestmentsPaise) // 20k initial + 10k buy
+    assertEquals(50_000_00L, midNw.consoleLoanDebtPaise) // 50k before EMI
+    assertEquals(70_000_00L, midNw.netWorthPaise) // 90k + 30k - 50k
+  }
+
+  @Test
+  fun `insurance category ledger budget csv and setup config backup round trip`() {
+    val me = PersonEntity(id = 1L, name = "Me", isSelf = true)
+    val bank = AccountEntity(id = 10L, name = "HDFC", kind = AccountKind.BANK, ownerPersonId = 1L, openingBalancePaise = 50_000_00L)
+    val catIns = CategoryEntity(id = 100L, name = "Insurance", type = CategoryType.INSURANCE)
+    val subHealth = SubCategoryEntity(id = 1000L, categoryId = 100L, name = "Health Cover", monthlyBudgetPaise = 2_000_00L)
+    val premTx = TransactionEntity(
+      id = 1L, timestamp = 1_700_000_000_000L, amountPaise = 1_500_00L, subCategoryId = 1000L,
+      fromAccountId = 10L, personId = 1L, note = "Annual Health", linkedInsuranceId = 5L,
+      transactionNature = TransactionNature.PREMIUM_PAYMENT,
+    )
+    val snap = VaultSnapshot(
+      persons = listOf(me),
+      accounts = listOf(bank),
+      categories = listOf(catIns),
+      subCategories = listOf(subHealth),
+      transactions = listOf(premTx),
+      investmentAssets = listOf(InvestmentAssetEntity(id = 1L, name = "PPF", sectorType = InvestmentSectorType.GOVT_DEPOSIT_EPF, initialPrincipalPaise = 10_000_00L, currentValuePaise = 11_000_00L)),
+      loanAccounts = listOf(LoanAccountEntity(id = 2L, name = "Bike Loan", loanType = LoanType.VEHICLE_LOAN, totalSanctionedPaise = 80_000_00L, currentOutstandingPaise = 40_000_00L)),
+      insurancePolicies = listOf(InsurancePolicyEntity(id = 5L, policyName = "HDFC Ergo", insuranceType = InsuranceType.HEALTH, sumAssuredPaise = 500_000_00L, premiumAmountPaise = 1_500_00L)),
+    )
+
+    assertNull(LedgerEngine.validate(snap, premTx))
+    assertEquals(48_500_00L, LedgerEngine.balances(snap)[10L])
+    val totals = BudgetEngine.totals(BudgetEngine.monthRows(snap, YearMonth.of(2023, 11)))
+    assertEquals(1_500_00L, totals[CategoryType.INSURANCE]?.actualPaise)
+
+    val csv = CsvLedgerCodec.buildCsv(snap)
+    val imported = CsvLedgerCodec.prepareImport(csv, snap.copy(transactions = emptyList()), "ins.csv")
+    assertEquals(1, imported.parsedEntries.size)
+    assertEquals(CategoryType.INSURANCE, imported.parsedEntries.first().categoryType)
+
+    val backupJson = SetupConfigCodec.encode(snap, VaultSettingsState())
+    val decoded = SetupConfigCodec.decode(backupJson)!!
+    assertEquals(1, decoded.investmentAssets.size)
+    assertEquals("PPF", decoded.investmentAssets.first().name)
+    assertEquals(1, decoded.loanAccounts.size)
+    assertEquals("Bike Loan", decoded.loanAccounts.first().name)
+    assertEquals(1, decoded.insurancePolicies.size)
+    assertEquals("HDFC Ergo", decoded.insurancePolicies.first().policyName)
   }
 }

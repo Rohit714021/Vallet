@@ -81,6 +81,9 @@ import androidx.compose.ui.zIndex
 import com.example.data.local.AccountEntity
 import com.example.data.local.CategoryEntity
 import com.example.data.local.CategoryType
+import com.example.data.local.InsurancePolicyEntity
+import com.example.data.local.InvestmentAssetEntity
+import com.example.data.local.LoanAccountEntity
 import com.example.data.local.LoanDirection
 import com.example.data.local.PersonEntity
 import com.example.data.local.RecurrenceFrequency
@@ -99,8 +102,11 @@ import com.example.ui.components.SegmentedToggle
 import com.example.ui.components.TrackerBanner
 import com.example.ui.components.TrackerCard
 import com.example.ui.theme.CoralCrimson
+import com.example.ui.theme.CyanMist
 import com.example.ui.theme.ElectricMint
 import com.example.ui.theme.IncomeGreen
+import com.example.ui.theme.InvestmentYellow
+import com.example.ui.theme.LoanBlue
 import com.example.ui.theme.WarmAmber
 import com.example.ui.theme.categoryTypeColor
 import com.example.ui.viewmodel.TrackerUiState
@@ -130,7 +136,7 @@ fun SetupScreen(
   val currency = settings.currency
   val meId = snapshot.selfPerson?.id ?: 0L
 
-  var openPanels by remember { mutableStateOf(setOf("alloc", "rec", "bulk", "acc", "ppl", "cat", "bak")) }
+  var openPanels by remember { mutableStateOf(emptySet<String>()) }
   var openCategoryIds by remember { mutableStateOf(setOf<Long>()) }
 
   var editAccount by remember { mutableStateOf<AccountEntity?>(null) }
@@ -146,6 +152,15 @@ fun SetupScreen(
 
   var editRecurringRule by remember { mutableStateOf<RecurringRuleEntity?>(null) }
   var addingRecurringRule by remember { mutableStateOf(false) }
+
+  var editAsset by remember { mutableStateOf<InvestmentAssetEntity?>(null) }
+  var addingAsset by remember { mutableStateOf(false) }
+
+  var editLoanAccount by remember { mutableStateOf<LoanAccountEntity?>(null) }
+  var addingLoanAccount by remember { mutableStateOf(false) }
+
+  var editPolicy by remember { mutableStateOf<InsurancePolicyEntity?>(null) }
+  var addingPolicy by remember { mutableStateOf(false) }
 
   var showTargetsDialog by remember { mutableStateOf(false) }
   var showPinDialog by remember { mutableStateOf(false) }
@@ -273,7 +288,10 @@ fun SetupScreen(
   }
   val allocCategories = remember(orderedCategories) {
     orderedCategories.filter {
-      it.type == CategoryType.EXPENSE || it.type == CategoryType.INVESTMENT || it.type == CategoryType.LOAN
+      it.type == CategoryType.EXPENSE ||
+        it.type == CategoryType.INVESTMENT ||
+        it.type == CategoryType.LOAN ||
+        it.type == CategoryType.INSURANCE
     }
   }
   val incomeCategories = remember(orderedCategories) {
@@ -308,7 +326,7 @@ fun SetupScreen(
       // Section 1: Category Budget Allocations & Expected Income
       item {
         AccordionCard(
-          title = "Section 1 · Budget allocations & expected income",
+          title = "Budget allocations & expected income",
           expanded = openPanels.contains("alloc"),
           onToggle = { togglePanel("alloc") },
         ) {
@@ -430,7 +448,7 @@ fun SetupScreen(
         val activeCount = snapshot.recurringRules.count { it.isActive }
         val nextFmt = remember { SimpleDateFormat("dd MMM yyyy, h:mm a", Locale.getDefault()) }
         AccordionCard(
-          title = "Section 2 · Recurring setup ($activeCount active)",
+          title = "Recurring setup ($activeCount active)",
           expanded = openPanels.contains("rec"),
           onToggle = { togglePanel("rec") },
         ) {
@@ -546,27 +564,35 @@ fun SetupScreen(
       // Section 3: Accounts, People, Categories & Sub-Categories (tap to edit, hold [=] drag-and-drop to reorder)
       item {
         AccordionCard(
-          title = "Section 3 · Accounts & Banks",
+          title = "Accounts & Banks",
           expanded = openPanels.contains("acc"),
           onToggle = { togglePanel("acc") },
         ) {
           Text(
-            text = "Includes Bank, Credit Card, Wallet, Cash, Demat, and Crypto. Tap any account to edit.",
+            text = "Includes Loan, Bank, Credit card, Wallet, Demat, Equities, Govt Deposits, Private Deposits, Real Estate, and Commodities. Tap any account to edit.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
           Spacer(Modifier.height(6.dp))
-          snapshot.accounts.forEachIndexed { idx, acc ->
-            if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-            val ownerName = snapshot.personMap[acc.ownerPersonId]?.name ?: "Me"
-            val title = "${acc.icon} ${acc.name}" + if (acc.archived) " (hidden)" else ""
-            val sub = "${acc.kind.label} · $ownerName · opening ${CurrencyFormatter.formatPaise(acc.openingBalancePaise, currency)}"
-            SetupClickableRow(
-              title = title,
-              subtitle = sub,
-              onClick = { editAccount = acc },
-              modifier = Modifier.testTag("setup_account_${acc.id}"),
+          if (snapshot.accounts.isEmpty()) {
+            Text(
+              text = "No accounts added yet. Tap + Account to add one.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+          } else {
+            snapshot.accounts.forEachIndexed { idx, acc ->
+              if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+              val ownerName = snapshot.personMap[acc.ownerPersonId]?.name ?: "Me"
+              val title = "${acc.icon} ${acc.name}" + if (acc.archived) " (hidden)" else ""
+              val sub = "${acc.kind.label} · $ownerName · opening ${CurrencyFormatter.formatPaise(acc.openingBalancePaise, currency)}"
+              SetupClickableRow(
+                title = title,
+                subtitle = sub,
+                onClick = { editAccount = acc },
+                modifier = Modifier.testTag("setup_account_${acc.id}"),
+              )
+            }
           }
           Spacer(Modifier.height(8.dp))
           OutlinedButton(
@@ -577,23 +603,139 @@ fun SetupScreen(
       }
 
       item {
+        val totalConsoleCount = snapshot.investmentAssets.size + snapshot.loanAccounts.size + snapshot.insurancePolicies.size
         AccordionCard(
-          title = "People",
+          title = "Assets, loans & insurance ($totalConsoleCount)",
+          expanded = openPanels.contains("console"),
+          onToggle = { togglePanel("console") },
+        ) {
+          Text(
+            text = "Set up long-term Investment Assets, Loan Accounts, and Insurance Policies for the Asset, Debt & Insurance Console and entry linking.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Spacer(Modifier.height(10.dp))
+
+          // Investment Assets
+          Text(
+            text = "Investment Assets (${snapshot.investmentAssets.size})",
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            color = InvestmentYellow,
+          )
+          if (snapshot.investmentAssets.isEmpty()) {
+            Text(
+              text = "No investment assets added yet.",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(vertical = 4.dp),
+            )
+          } else {
+            snapshot.investmentAssets.forEachIndexed { idx, asset ->
+              if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+              val status = if (asset.isActive) "" else " (inactive)"
+              SetupClickableRow(
+                title = "${asset.sectorType.icon} ${asset.name}$status",
+                subtitle = "${asset.sectorType.label} · ${asset.subType} · Value ${CurrencyFormatter.formatPaise(asset.currentValuePaise, currency, forceDecimals = true)}",
+                onClick = { editAsset = asset },
+                modifier = Modifier.testTag("setup_asset_${asset.id}"),
+              )
+            }
+          }
+          OutlinedButton(
+            onClick = { addingAsset = true },
+            modifier = Modifier.padding(top = 4.dp).testTag("add_asset_button"),
+          ) { Text("+ Asset") }
+
+          Spacer(Modifier.height(12.dp))
+          HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+          Spacer(Modifier.height(10.dp))
+
+          // Loan Accounts
+          Text(
+            text = "Loan Accounts (${snapshot.loanAccounts.size})",
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            color = LoanBlue,
+          )
+          if (snapshot.loanAccounts.isEmpty()) {
+            Text(
+              text = "No loan accounts added yet.",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(vertical = 4.dp),
+            )
+          } else {
+            snapshot.loanAccounts.forEachIndexed { idx, loan ->
+              if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+              val closedSuffix = if (loan.isClosed) " (closed)" else ""
+              SetupClickableRow(
+                title = "${loan.loanType.icon} ${loan.name}$closedSuffix",
+                subtitle = "Due ${CurrencyFormatter.formatPaise(loan.currentOutstandingPaise, currency, forceDecimals = true)} / ${CurrencyFormatter.formatPaise(loan.totalSanctionedPaise, currency, forceDecimals = true)} · ${loan.interestRate}%",
+                onClick = { editLoanAccount = loan },
+                modifier = Modifier.testTag("setup_loan_${loan.id}"),
+              )
+            }
+          }
+          OutlinedButton(
+            onClick = { addingLoanAccount = true },
+            modifier = Modifier.padding(top = 4.dp).testTag("add_loan_account_button"),
+          ) { Text("+ Loan") }
+
+          Spacer(Modifier.height(12.dp))
+          HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+          Spacer(Modifier.height(10.dp))
+
+          // Insurance Policies
+          Text(
+            text = "Insurance Policies (${snapshot.insurancePolicies.size})",
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            color = CyanMist,
+          )
+          if (snapshot.insurancePolicies.isEmpty()) {
+            Text(
+              text = "No insurance policies added yet.",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(vertical = 4.dp),
+            )
+          } else {
+            snapshot.insurancePolicies.forEachIndexed { idx, policy ->
+              if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+              val activeSuffix = if (policy.isActive) "" else " (inactive)"
+              SetupClickableRow(
+                title = "${policy.insuranceType.icon} ${policy.policyName}$activeSuffix",
+                subtitle = "Cover ${CurrencyFormatter.formatPaise(policy.sumAssuredPaise, currency, forceDecimals = true)} · ${CurrencyFormatter.formatPaise(policy.premiumAmountPaise, currency, forceDecimals = true)}/${policy.premiumFrequency.label}",
+                onClick = { editPolicy = policy },
+                modifier = Modifier.testTag("setup_policy_${policy.id}"),
+              )
+            }
+          }
+          OutlinedButton(
+            onClick = { addingPolicy = true },
+            modifier = Modifier.padding(top = 4.dp).testTag("add_policy_button"),
+          ) { Text("+ Policy") }
+        }
+      }
+
+      item {
+        AccordionCard(
+          title = "Entities",
           expanded = openPanels.contains("ppl"),
           onToggle = { togglePanel("ppl") },
         ) {
           Text(
-            text = "Tap any person to edit details or opening dues.",
+            text = "Tap any entity to edit details, loan flag, or opening dues.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
           Spacer(Modifier.height(6.dp))
           snapshot.persons.forEachIndexed { idx, person ->
             if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+            val loanTag = if (person.isLoanEntity) "Loan entity · " else ""
             val sub = when {
               person.id == meId -> "This is you"
-              person.openingDuePaise > 0L -> "owed you ${CurrencyFormatter.formatPaise(person.openingDuePaise, currency)} at start"
-              person.openingDuePaise < 0L -> "you owed ${CurrencyFormatter.formatPaise(-person.openingDuePaise, currency)} at start"
+              person.openingDuePaise > 0L -> "${loanTag}owed you ${CurrencyFormatter.formatPaise(person.openingDuePaise, currency)} at start"
+              person.openingDuePaise < 0L -> "${loanTag}you owed ${CurrencyFormatter.formatPaise(-person.openingDuePaise, currency)} at start"
+              person.isLoanEntity -> "Loan entity · No opening due"
               else -> "No opening due"
             }
             SetupClickableRow(
@@ -607,7 +749,7 @@ fun SetupScreen(
           OutlinedButton(
             onClick = { addingPerson = true },
             modifier = Modifier.testTag("add_person_button"),
-          ) { Text("+ Person") }
+          ) { Text("+ Entity") }
         }
       }
 
@@ -768,7 +910,7 @@ fun SetupScreen(
       // Section 4: Appearance, Currency & Security
       item {
         AccordionCard(
-          title = "Section 4 · Appearance & preferences",
+          title = "Appearance & preferences",
           expanded = openPanels.contains("look"),
           onToggle = { togglePanel("look") },
         ) {
@@ -835,7 +977,7 @@ fun SetupScreen(
       item {
         val dateFmt = SimpleDateFormat("dd MMM yyyy, h:mm a", Locale.getDefault())
         AccordionCard(
-          title = "Section 5 · Backup",
+          title = "Backup",
           expanded = openPanels.contains("bak"),
           onToggle = { togglePanel("bak") },
         ) {
@@ -845,7 +987,7 @@ fun SetupScreen(
             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
           )
           Text(
-            text = "Save or restore accounts, people, categories, sub-categories, budget allocations, and recurring rules.",
+            text = "Save or restore accounts, entities, categories, sub-categories, budget allocations, and recurring rules.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -1097,6 +1239,66 @@ fun SetupScreen(
     )
   }
 
+  if (addingAsset || editAsset != null) {
+    val target = editAsset
+    InvestmentAssetEditorDialog(
+      initial = target,
+      currency = currency,
+      onDismiss = { addingAsset = false; editAsset = null },
+      onSave = { asset ->
+        vm.saveInvestmentAsset(asset)
+        addingAsset = false
+        editAsset = null
+      },
+      onDelete = target?.let {
+        {
+          vm.deleteInvestmentAsset(it.id)
+          editAsset = null
+        }
+      },
+    )
+  }
+
+  if (addingLoanAccount || editLoanAccount != null) {
+    val target = editLoanAccount
+    LoanAccountEditorDialog(
+      initial = target,
+      currency = currency,
+      onDismiss = { addingLoanAccount = false; editLoanAccount = null },
+      onSave = { loan ->
+        vm.saveLoanAccount(loan)
+        addingLoanAccount = false
+        editLoanAccount = null
+      },
+      onDelete = target?.let {
+        {
+          vm.deleteLoanAccount(it.id)
+          editLoanAccount = null
+        }
+      },
+    )
+  }
+
+  if (addingPolicy || editPolicy != null) {
+    val target = editPolicy
+    InsurancePolicyEditorDialog(
+      initial = target,
+      currency = currency,
+      onDismiss = { addingPolicy = false; editPolicy = null },
+      onSave = { policy ->
+        vm.saveInsurancePolicy(policy)
+        addingPolicy = false
+        editPolicy = null
+      },
+      onDelete = target?.let {
+        {
+          vm.deleteInsurancePolicy(it.id)
+          editPolicy = null
+        }
+      },
+    )
+  }
+
   if (showTargetsDialog) {
     TargetsEditorDialog(
       initialSavings = settings.savingsTargetPct,
@@ -1206,7 +1408,7 @@ fun SetupScreen(
       onDismissRequest = { showEraseEntriesConfirm = false },
       title = { Text("Erase all entries?") },
       text = {
-        Text("All transaction entries and investment valuations will be deleted. Accounts, people, categories, sub-categories, and recurring rules will stay intact.")
+        Text("All transaction entries and investment valuations will be deleted. Accounts, entities, categories, sub-categories, and recurring rules will stay intact.")
       },
       confirmButton = {
         Button(
@@ -1603,8 +1805,8 @@ private fun BulkEntryGeneratorContent(
     BulkEntryGenerator.generateOccurrences(fromMillis, toMillis, frequency, zone).size
   }
 
-  val isIncoming = txType == CategoryType.INCOME ||
-    ((txType == CategoryType.INVESTMENT || txType == CategoryType.LOAN) && direction == LoanDirection.GET)
+  val isIncomingSingle = txType == CategoryType.INCOME ||
+    (txType == CategoryType.LOAN && direction == LoanDirection.GET)
   val parsedAmount = CurrencyFormatter.parseToPaise(amountText) ?: 0L
 
   val templateTx = remember(
@@ -1621,10 +1823,12 @@ private fun BulkEntryGeneratorContent(
   ) {
     if (selectedSubId == null || personId == null || parsedAmount <= 0L) null
     else {
-      val resolvedFrom = if (txType == CategoryType.TRANSFER || !isIncoming) primaryAccId else null
+      val resolvedFrom = if (txType == CategoryType.TRANSFER || txType == CategoryType.INVESTMENT || !isIncomingSingle) {
+        primaryAccId
+      } else null
       val resolvedTo = when {
-        txType == CategoryType.TRANSFER -> toAccId
-        isIncoming -> primaryAccId
+        txType == CategoryType.TRANSFER || txType == CategoryType.INVESTMENT -> toAccId
+        isIncomingSingle -> primaryAccId
         else -> null
       }
       TransactionEntity(
@@ -1637,7 +1841,7 @@ private fun BulkEntryGeneratorContent(
         personId = personId!!,
         important = important,
         note = noteText.trim(),
-        loanDirection = if (txType == CategoryType.LOAN) direction else null,
+        loanDirection = if (txType == CategoryType.LOAN || txType == CategoryType.INVESTMENT) direction else null,
         loanPersonId = if (txType == CategoryType.LOAN || selectedSub?.paysLoan == true) loanPersonId else null,
         recurringRuleId = null,
       )
@@ -1672,14 +1876,21 @@ private fun BulkEntryGeneratorContent(
           listOf(SegmentedOption(LoanDirection.GIVE, "I gave"), SegmentedOption(LoanDirection.GET, "I got"))
         },
         selected = direction,
-        onSelect = { direction = it },
+        onSelect = { nextDir ->
+          if (txType == CategoryType.INVESTMENT && nextDir != direction) {
+            val prevFrom = primaryAccId
+            primaryAccId = toAccId
+            toAccId = prevFrom
+          }
+          direction = nextDir
+        },
       )
     }
 
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       val accPrompt = when {
-        txType == CategoryType.TRANSFER -> "From: "
-        isIncoming -> "To: "
+        txType == CategoryType.TRANSFER || txType == CategoryType.INVESTMENT -> "From: "
+        isIncomingSingle -> "To: "
         else -> "From: "
       }
       val fromName = primaryAccId?.let { snapshot.accountMap[it]?.let { a -> "${a.icon} ${a.name}" } } ?: "Choose account"
@@ -1689,7 +1900,7 @@ private fun BulkEntryGeneratorContent(
       ) {
         Text("$accPrompt$fromName", maxLines = 1, overflow = TextOverflow.Ellipsis)
       }
-      if (txType == CategoryType.TRANSFER) {
+      if (txType == CategoryType.TRANSFER || txType == CategoryType.INVESTMENT) {
         val toName = toAccId?.let { snapshot.accountMap[it]?.let { a -> "${a.icon} ${a.name}" } } ?: "Destination"
         OutlinedButton(
           onClick = { showToAccDialog = true },
@@ -1701,7 +1912,7 @@ private fun BulkEntryGeneratorContent(
     }
 
     if (txType == CategoryType.LOAN || selectedSub?.paysLoan == true) {
-      val lpName = loanPersonId?.let { snapshot.personMap[it]?.let { p -> "${p.icon} ${p.name}" } } ?: "Choose person"
+      val lpName = loanPersonId?.let { snapshot.personMap[it]?.let { p -> "${p.icon} ${p.name}" } } ?: "Choose entity"
       OutlinedButton(
         onClick = { showLoanPersonDialog = true },
         modifier = Modifier.fillMaxWidth(),
@@ -1720,7 +1931,7 @@ private fun BulkEntryGeneratorContent(
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         modifier = Modifier.weight(1f).testTag("bulk_amount_input"),
       )
-      val pName = personId?.let { snapshot.personMap[it]?.let { p -> "${p.icon} ${p.name}" } } ?: "Person"
+      val pName = personId?.let { snapshot.personMap[it]?.let { p -> "${p.icon} ${p.name}" } } ?: "Entity"
       OutlinedButton(
         onClick = { showPersonDialog = true },
         modifier = Modifier.heightIn(min = 56.dp),
@@ -1925,7 +2136,7 @@ private fun BulkEntryGeneratorContent(
   if (showPersonDialog) {
     AlertDialog(
       onDismissRequest = { showPersonDialog = false },
-      title = { Text("Person") },
+      title = { Text("Entity") },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
           snapshot.persons.forEach { p ->

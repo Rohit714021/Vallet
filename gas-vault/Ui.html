@@ -1,0 +1,840 @@
+<script>
+const Ui = {
+  monthNames: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+  shortMonths: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+
+  fmtDate: function (iso) {
+    if (!iso) return '—';
+    const m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/);
+    if (!m) return String(iso);
+    const day = Number(m[3]), mon = Ui.shortMonths[Number(m[2]) - 1] || m[2], yr = m[1];
+    if (!m[4]) return day + ' ' + mon + ' ' + yr;
+    let h = Number(m[4]);
+    const ap = h >= 12 ? 'PM' : 'AM';
+    h = h % 12 || 12;
+    return day + ' ' + mon + ' ' + yr + ' ' + h + ':' + m[5] + ap;
+  },
+
+  accPanel: function (key, title, rightText, openMap, bodyHtml) {
+    const isOpen = !!openMap[key];
+    return '<section class="acc-panel">' +
+      '<button type="button" class="acc-hdr" data-action="toggle-panel" data-panel="' + Charts.esc(key) + '" aria-expanded="' + (isOpen ? 'true' : 'false') + '">' +
+      '<span>' + Charts.esc(title) + '</span>' +
+      (rightText ? '<span class="muted" style="font-size:12px;font-weight:600">' + Charts.esc(rightText) + '</span>' : '') +
+      '</button>' +
+      (isOpen ? '<div class="acc-body">' + bodyHtml + '</div>' : '') +
+      '</section>';
+  },
+
+  /* ---------- Dashboard ---------- */
+  dashboard: function (state) {
+    const snap = state.snapshot;
+    const ym = state.year + '-' + MoneyUtil.pad(state.month);
+    const rep = BudgetEngine.monthReport(snap, ym, state.settings);
+    const nw = PortfolioEngine.netWorth(snap);
+    const sugg = BudgetEngine.suggestions(snap, ym, state.settings);
+    const yrStr = String(state.year);
+
+    const pills = '<div class="pill-nav-row">' +
+      '<div class="pill-nav">' +
+      '<button type="button" data-action="month-step" data-delta="-1" aria-label="Previous month">‹</button>' +
+      '<b>' + Ui.monthNames[state.month - 1] + '</b>' +
+      '<button type="button" data-action="month-step" data-delta="1" aria-label="Next month">›</button>' +
+      '</div>' +
+      '<div class="pill-nav">' +
+      '<button type="button" data-action="year-step" data-delta="-1" aria-label="Previous year">‹</button>' +
+      '<b>' + state.year + '</b>' +
+      '<button type="button" data-action="year-step" data-delta="1" aria-label="Next year">›</button>' +
+      '</div></div>';
+
+    const kpis = '<div class="card">' +
+      '<div class="kpi-grid">' +
+      '<div class="kpi-box"><span>Current Income</span><b class="c-income">' + MoneyUtil.formatPaise(rep.currentIncomePaise) + '</b></div>' +
+      '<div class="kpi-box"><span>Budget Pool (Prev Inc)</span><b class="c-income">' + MoneyUtil.formatPaise(rep.budgetPoolPaise) + '</b></div>' +
+      '<div class="kpi-box"><span>Expense</span><b class="c-expense">' + MoneyUtil.formatPaise(rep.totals.EXPENSE.actualPaise) + '</b></div>' +
+      '<div class="kpi-box"><span>Investment</span><b class="c-investment">' + MoneyUtil.formatPaise(rep.totals.INVESTMENT.actualPaise) + '</b></div>' +
+      '<div class="kpi-box"><span>Loan Outflow</span><b class="c-loan">' + MoneyUtil.formatPaise(rep.totals.LOAN.actualPaise) + '</b></div>' +
+      '<div class="kpi-box"><span>Net Worth</span><b style="color:' + (nw.netWorthPaise >= 0 ? 'var(--green)' : 'var(--red)') + '">' + MoneyUtil.formatPaise(nw.netWorthPaise) + '</b></div>' +
+      '</div>' +
+      '<div style="margin-top:12px">' +
+      '<div class="wn-legend"><span style="color:var(--green)">Need ' + MoneyUtil.formatPct(rep.needPct, 0) + ' (' + MoneyUtil.formatPaise(rep.needPaise) + ')</span>' +
+      '<span style="color:var(--cyan)">Want ' + MoneyUtil.formatPct(rep.wantPct, 0) + ' (' + MoneyUtil.formatPaise(rep.wantPaise) + ')</span></div>' +
+      '<div class="wn-bar-track">' +
+      '<div style="width:' + rep.needPct.toFixed(1) + '%;background:var(--green)"></div>' +
+      '<div style="width:' + rep.wantPct.toFixed(1) + '%;background:var(--cyan)"></div>' +
+      '</div>' +
+      '<div style="display:flex;justify-content:space-between;font-size:11px;margin-top:8px;gap:8px;flex-wrap:wrap" class="muted">' +
+      '<span>Saved: <b style="color:' + (rep.actualSavedPaise >= 0 ? 'var(--green)' : 'var(--red)') + '">' + MoneyUtil.formatPaise(rep.actualSavedPaise) + '</b> (' + MoneyUtil.formatPct(rep.savingsRatePct, 1) + ')</span>' +
+      '<span>Insurance: <b class="c-insurance">' + MoneyUtil.formatPaise(rep.totals.INSURANCE.actualPaise) + '</b></span>' +
+      '</div></div></div>';
+
+    const bva = '<div class="card">' +
+      '<div class="card-hdr">' +
+      '<b>Budget vs Actual</b>' +
+      '<span style="font-size:11px"><span class="c-income">Under: ' + MoneyUtil.formatPct(rep.bva.underPct, 0) + ' (' + rep.bva.underCount + ')</span> · ' +
+      '<span class="c-expense">Over: ' + MoneyUtil.formatPct(rep.bva.overPct, 0) + ' (' + rep.bva.overCount + ')</span></span>' +
+      '</div>' + Charts.bva(rep.bva.items) + '</div>';
+
+    const incItems = rep.catRows.filter(function (r) { return r.type === 'INCOME' && r.actualPaise > 0; });
+    const incMode = state.dashModes.income || 'chart';
+    const incBody = '<div class="row-actions" style="margin:10px 0">' +
+      '<button type="button" class="pill-toggle ' + (incMode === 'chart' ? 'on' : '') + '" data-action="dash-mode" data-key="income" data-val="chart">Chart</button>' +
+      '<button type="button" class="pill-toggle ' + (incMode === 'table' ? 'on' : '') + '" data-action="dash-mode" data-key="income" data-val="table">Table</button></div>' +
+      (incMode === 'chart'
+        ? Charts.donut(incItems.map(function (r) { return { name: r.category.name, value: r.actualPaise }; }), 'Income')
+        : Ui.breakdownTable(incItems));
+
+    const expItems = rep.catRows.filter(function (r) { return (r.type === 'EXPENSE' || r.type === 'INSURANCE') && r.actualPaise > 0; });
+    const expMode = state.dashModes.expense || 'chart';
+    const expBody = '<div class="row-actions" style="margin:10px 0">' +
+      '<button type="button" class="pill-toggle ' + (expMode === 'chart' ? 'on' : '') + '" data-action="dash-mode" data-key="expense" data-val="chart">Chart</button>' +
+      '<button type="button" class="pill-toggle ' + (expMode === 'table' ? 'on' : '') + '" data-action="dash-mode" data-key="expense" data-val="table">Table</button></div>' +
+      (expMode === 'chart'
+        ? Charts.donut(expItems.map(function (r) { return { name: r.category.name, value: r.actualPaise }; }), 'Expense')
+        : Ui.breakdownTable(expItems));
+
+    const mMatrix = BudgetEngine.categoryMatrix(snap, yrStr, 'MONTHLY');
+    const yMatrix = BudgetEngine.categoryMatrix(snap, yrStr, 'YEARLY');
+
+    const suggBody = '<div style="margin-top:10px">' +
+      '<div style="display:flex;justify-content:flex-end;margin-bottom:8px">' +
+      '<button type="button" class="btn small" data-action="goto-targets">Set Target</button></div>' +
+      (sugg.length ? sugg.map(function (s) {
+        return '<div class="banner ' + Charts.esc(s.level) + '"><b>' + Charts.esc(s.title) + '</b><div>' + Charts.esc(s.text) + '</div></div>';
+      }).join('') : '<p class="empty-note">No alerts right now. Everything looks on track.</p>') + '</div>';
+
+    return pills + kpis + bva +
+      Ui.accPanel('dash_income', 'Income Breakdown', MoneyUtil.formatPaise(rep.currentIncomePaise), state.openPanels, incBody) +
+      Ui.accPanel('dash_expense', 'Expense Breakdown', MoneyUtil.formatPaise(rep.totals.EXPENSE.actualPaise + rep.totals.INSURANCE.actualPaise), state.openPanels, expBody) +
+      Ui.accPanel('dash_monthly', 'All Monthly-wise (' + yrStr + ')', 'Exact ₹', state.openPanels, Ui.matrixTable(mMatrix)) +
+      Ui.accPanel('dash_yearly', 'All Yearly-wise (2022+)', 'Exact ₹', state.openPanels, Ui.matrixTable(yMatrix)) +
+      Ui.accPanel('dash_suggestions', 'Suggestions & Alerts', sugg.length + ' items', state.openPanels, suggBody);
+  },
+
+  breakdownTable: function (items) {
+    if (!items.length) return '<p class="empty-note">No entries in this period.</p>';
+    const rows = items.map(function (r) {
+      const cls = r.budgetPaise > 0 && r.actualPaise > r.budgetPaise ? 'c-expense' : '';
+      return '<tr><td>' + Charts.esc(r.category.name) + '</td><td>' + MoneyUtil.formatPaise(r.budgetPaise) + '</td><td class="' + cls + '">' + MoneyUtil.formatPaise(r.actualPaise) + '</td></tr>';
+    }).join('');
+    return '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Category</th><th>Budget</th><th>Actual</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+  },
+
+  matrixTable: function (mat) {
+    const hdr = '<tr><th>Category</th><th>Total</th>' + mat.columns.map(function (c) { return '<th>' + Charts.esc(c.label) + '</th>'; }).join('') + '</tr>';
+    const saveRow = '<tr class="save-row"><td>Total Save</td><td>' + MoneyUtil.formatPaise(mat.totalSaveRow.totalPaise) + '</td>' +
+      mat.totalSaveRow.values.map(function (v) {
+        return '<td style="color:' + (v >= 0 ? 'var(--green)' : 'var(--red)') + '">' + MoneyUtil.formatPaise(v) + '</td>';
+      }).join('') + '</tr>';
+    const body = mat.rows.map(function (r) {
+      return '<tr><td>' + Charts.esc(r.category.name) + '</td><td>' + MoneyUtil.formatPaise(r.totalPaise) + '</td>' +
+        r.values.map(function (v) { return '<td>' + (v ? MoneyUtil.formatPaise(v) : '₹0.00') + '</td>'; }).join('') + '</tr>';
+    }).join('');
+    return '<div class="tbl-wrap" style="margin-top:10px"><table class="tbl matrix"><thead>' + hdr + '</thead><tbody>' + saveRow + body + '</tbody></table></div>';
+  },
+
+  /* ---------- Entries ---------- */
+  entries: function (state) {
+    const snap = state.snapshot;
+    const f = state.filters;
+    const entMap = MoneyUtil.byId(snap.Entities);
+    const accMap = MoneyUtil.byId(snap.Accounts);
+    const subMap = MoneyUtil.byId(snap.SubCategories);
+    const catMap = MoneyUtil.byId(snap.Categories);
+    const assetMap = MoneyUtil.byId(snap.InvestmentAssets);
+    const loanMap = MoneyUtil.byId(snap.LoanAccounts);
+    const polMap = MoneyUtil.byId(snap.InsurancePolicies);
+
+    const catOpts = '<option value="">All Categories</option>' + (snap.Categories || []).map(function (c) {
+      return '<option value="' + c.id + '"' + (String(f.categoryId) === String(c.id) ? ' selected' : '') + '>' + Charts.esc(c.name) + '</option>';
+    }).join('');
+    const subsPool = f.categoryId
+      ? (snap.SubCategories || []).filter(function (s) { return String(s.categoryId) === String(f.categoryId); })
+      : (snap.SubCategories || []);
+    const subOpts = '<option value="">All Sub-categories</option>' + subsPool.map(function (s) {
+      return '<option value="' + s.id + '"' + (String(f.subCategoryId) === String(s.id) ? ' selected' : '') + '>' + Charts.esc(s.name) + '</option>';
+    }).join('');
+    const accOpts = '<option value="">All Accounts</option>' + (snap.Accounts || []).map(function (a) {
+      return '<option value="' + a.id + '"' + (String(f.accountId) === String(a.id) ? ' selected' : '') + '>' + Charts.esc(a.name) + '</option>';
+    }).join('');
+
+    const q = String(f.query || '').trim().toLowerCase();
+    const list = (snap.Transactions || []).filter(function (t) {
+      if (f.importantOnly && !t.important) return false;
+      if (f.from && String(t.timestamp).slice(0, 10) < f.from) return false;
+      if (f.to && String(t.timestamp).slice(0, 10) > f.to) return false;
+      if (f.accountId && String(t.fromAccountId) !== String(f.accountId) && String(t.toAccountId) !== String(f.accountId)) return false;
+      const s = subMap[t.subCategoryId];
+      if (f.categoryId && (!s || String(s.categoryId) !== String(f.categoryId))) return false;
+      if (f.subCategoryId && String(t.subCategoryId) !== String(f.subCategoryId)) return false;
+      if (q) {
+        const hay = [
+          t.note || '',
+          s ? s.name : '',
+          s && catMap[s.categoryId] ? catMap[s.categoryId].name : '',
+          entMap[t.personId] ? entMap[t.personId].name : '',
+          t.fromAccountId && accMap[t.fromAccountId] ? accMap[t.fromAccountId].name : '',
+          t.toAccountId && accMap[t.toAccountId] ? accMap[t.toAccountId].name : ''
+        ].join(' ').toLowerCase();
+        if (hay.indexOf(q) === -1) return false;
+      }
+      return true;
+    }).sort(function (a, b) { return String(b.timestamp).localeCompare(String(a.timestamp)); });
+
+    const total = MoneyUtil.sum(list, function (t) { return t.amountPaise; });
+
+    const filterCard = '<div class="card">' +
+      '<div class="field"><span>Search</span><input type="text" data-filter="query" value="' + Charts.esc(f.query) + '" placeholder="Description, category, account, entity"></div>' +
+      '<div class="two">' +
+      '<label class="field"><span>From Date</span><input type="date" data-filter="from" value="' + Charts.esc(f.from) + '"></label>' +
+      '<label class="field"><span>To Date</span><input type="date" data-filter="to" value="' + Charts.esc(f.to) + '"></label>' +
+      '</div>' +
+      '<div class="two">' +
+      '<label class="field"><span>Account</span><select data-filter="accountId">' + accOpts + '</select></label>' +
+      '<label class="field"><span>Category</span><select data-filter="categoryId">' + catOpts + '</select></label>' +
+      '</div>' +
+      '<div class="two">' +
+      '<label class="field"><span>Sub-category</span><select data-filter="subCategoryId">' + subOpts + '</select></label>' +
+      '<div style="display:flex;align-items:flex-end;gap:8px;padding-bottom:10px">' +
+      '<button type="button" class="pill-toggle ' + (f.importantOnly ? 'on' : '') + '" data-action="toggle-imp-filter">★ Important</button>' +
+      '<button type="button" class="pill-toggle" data-action="clear-filters">Reset</button>' +
+      '</div></div></div>';
+
+    const rowsHtml = list.length ? list.map(function (t) {
+      const s = subMap[t.subCategoryId];
+      const c = s ? catMap[s.categoryId] : null;
+      const tp = c ? c.type : 'EXPENSE';
+      const amtCls = tp === 'INCOME' ? 'c-income' : tp === 'INVESTMENT' ? 'c-investment' : tp === 'LOAN' ? 'c-loan' : tp === 'INSURANCE' ? 'c-insurance' : 'c-expense';
+      const fromTxt = t.fromAccountId && accMap[t.fromAccountId] ? accMap[t.fromAccountId].name : '';
+      const toTxt = t.toAccountId && accMap[t.toAccountId] ? accMap[t.toAccountId].name : '';
+      const acctPath = fromTxt && toTxt ? (fromTxt + ' → ' + toTxt) : (fromTxt || toTxt || (entMap[t.personId] ? entMap[t.personId].name : 'Me'));
+      let badges = '';
+      if (t.linkedAssetId && assetMap[t.linkedAssetId]) badges += '<span class="badge">' + Charts.esc(assetMap[t.linkedAssetId].name) + '</span>';
+      if (t.linkedLoanId && loanMap[t.linkedLoanId]) badges += '<span class="badge">' + Charts.esc(loanMap[t.linkedLoanId].name) + '</span>';
+      if (t.linkedInsuranceId && polMap[t.linkedInsuranceId]) badges += '<span class="badge">' + Charts.esc(polMap[t.linkedInsuranceId].policyName) + '</span>';
+      if (t.transactionNature) badges += '<span class="badge">' + Charts.esc(t.transactionNature.replace(/_/g, ' ')) + '</span>';
+
+      return '<div class="clean-row" data-action="edit-tx" data-id="' + t.id + '">' +
+        '<div style="min-width:0;flex:1">' +
+        '<b>' + (t.important ? '<span style="color:var(--yellow)">★ </span>' : '') + Charts.esc((c ? c.name : '') + (s ? ' · ' + s.name : '')) + badges + '</b>' +
+        '<small>' + Charts.esc(Ui.fmtDate(t.timestamp) + ' · ' + acctPath) + '</small>' +
+        (t.note ? '<small style="color:var(--ink)">' + Charts.esc(t.note) + '</small>' : '') +
+        '</div>' +
+        '<b class="' + amtCls + '" style="white-space:nowrap">' + MoneyUtil.formatPaise(t.amountPaise) + '</b></div>';
+    }).join('') : '<p class="empty-note">No matching entries.</p>';
+
+    return filterCard + '<div class="card">' +
+      '<div class="card-hdr"><b>' + list.length + ' Entries</b><span class="muted">Total: ' + MoneyUtil.formatPaise(total) + '</span></div>' +
+      rowsHtml + '</div>';
+  },
+
+  /* ---------- Wealth (Strictly Read-Only Category Dashboards) ---------- */
+  wealth: function (state) {
+    const tab = state.wealthTab || 'investments';
+    const tabs = '<div class="wealth-tabs" role="tablist" aria-label="Wealth Sections">' +
+      '<button type="button" role="tab" class="tab-btn ' + (tab === 'investments' ? 'on' : '') + '" data-action="wealth-tab" data-tab="investments">Investments</button>' +
+      '<button type="button" role="tab" class="tab-btn ' + (tab === 'loans' ? 'on' : '') + '" data-action="wealth-tab" data-tab="loans">Loans</button>' +
+      '<button type="button" role="tab" class="tab-btn ' + (tab === 'insurance' ? 'on' : '') + '" data-action="wealth-tab" data-tab="insurance">Insurance</button>' +
+      '<button type="button" role="tab" class="tab-btn ' + (tab === 'banks' ? 'on' : '') + '" data-action="wealth-tab" data-tab="banks">Banks</button>' +
+      '<button type="button" role="tab" class="tab-btn ' + (tab === 'networth' ? 'on' : '') + '" data-action="wealth-tab" data-tab="networth">Net Worth</button>' +
+      '</div>' +
+      '<div class="wealth-note">Read-only overview · Record transactions in Entry · Configure items in Setup</div>';
+
+    if (tab === 'loans') return tabs + Ui.wealthLoans(state);
+    if (tab === 'insurance') return tabs + Ui.wealthInsurance(state);
+    if (tab === 'banks') return tabs + Ui.wealthBanks(state);
+    if (tab === 'networth') return tabs + Ui.wealthNetWorth(state);
+    return tabs + Ui.wealthInvestments(state);
+  },
+
+  wealthInvestments: function (state) {
+    const snap = state.snapshot;
+    const sum = ConsoleEngine.summarize(snap);
+    const nw = PortfolioEngine.netWorth(snap);
+    const dematHoldings = PortfolioEngine.accountHoldings(snap);
+    const entInv = PortfolioEngine.entityInvestmentSummaries(snap);
+    const gainCls = sum.totalInvestmentGainPaise >= 0 ? 'c-income' : 'c-expense';
+
+    const hero = '<div class="hero inv">' +
+      '<span>Total Investments</span>' +
+      '<b class="c-investment">' + MoneyUtil.formatPaise(nw.investmentsPaise) + '</b>' +
+      '<div class="split-pills">' +
+      '<div class="split-pill"><span>Contributed</span><b>' + MoneyUtil.formatPaise(sum.totalInvestmentContributedPaise) + '</b></div>' +
+      '<div class="split-pill"><span>Total Gain / Loss</span><b class="' + gainCls + '">' + MoneyUtil.formatPaise(sum.totalInvestmentGainPaise) + '</b></div>' +
+      '<div class="split-pill"><span>Overall ROI</span><b class="' + gainCls + '">' + MoneyUtil.formatPct(sum.overallInvestmentRoiPct, 1, true) + '</b></div>' +
+      '</div></div>';
+
+    const sectorCard = '<div class="card">' +
+      '<div class="card-hdr"><b>Sector Allocation</b><span class="muted">' + sum.sectorAllocations.length + ' sectors</span></div>' +
+      (sum.sectorAllocations.length
+        ? '<div class="sec-bar">' + sum.sectorAllocations.map(function (sec) {
+            return '<div style="width:' + sec.allocationPct.toFixed(2) + '%;background:' + sec.color + '" title="' + Charts.esc(sec.label) + '"></div>';
+          }).join('') + '</div>' +
+          '<div class="sec-leg" style="margin-bottom:12px">' + sum.sectorAllocations.map(function (sec) {
+            return '<span><i style="background:' + sec.color + '"></i>' + Charts.esc(sec.label) + ' ' + MoneyUtil.formatPct(sec.allocationPct, 1) + '</span>';
+          }).join('') + '</div>' +
+          Charts.donut(sum.sectorAllocations.map(function (sec) {
+            return { name: sec.label, value: sec.totalValuePaise, color: sec.color };
+          }), 'Sectors')
+        : '<p class="empty-note">No active investment sectors yet.</p>') +
+      '</div>';
+
+    const sectorColorMap = {};
+    SECTOR_TYPES.forEach(function (d) { sectorColorMap[d[0]] = d[2]; });
+
+    const assetBars = sum.assets.map(function (x) {
+      const a = x.asset;
+      const gainText = MoneyUtil.formatPaise(x.absoluteGainPaise) + ' (' + MoneyUtil.formatPct(x.roiPct, 1, true) + ')';
+      return {
+        name: a.name,
+        valuePaise: a.currentValuePaise,
+        pct: x.allocationPct,
+        color: sectorColorMap[a.sectorType] || '#FACC15',
+        subText: (a.subType || a.sectorType) + (a.institution ? ' · ' + a.institution : '') + (a.identifier ? ' · ' + a.identifier : ''),
+        badgeText: a.isActive === false ? 'Inactive' : '',
+        footLeft: 'Invested: ' + MoneyUtil.formatPaise(x.contributedPaise) + ' · Entries: ' + x.linkedTxCount,
+        footRight: 'P/L: ' + gainText
+      };
+    });
+
+    const entityBars = entInv.map(function (s, idx) {
+      const displayVal = s.netBalancePaise > 0 ? s.netBalancePaise : Math.max(0, s.putInPaise - s.gotBackPaise);
+      return {
+        name: s.entity.name,
+        valuePaise: displayVal,
+        pct: s.holdingsPct,
+        color: Charts.palette[(idx + 2) % Charts.palette.length],
+        subText: 'Put in: ' + MoneyUtil.formatPaise(s.putInPaise) + ' · Got back: ' + MoneyUtil.formatPaise(s.gotBackPaise),
+        badgeText: s.profitPaise > 0 ? 'Profit' : '',
+        badgeCls: s.profitPaise > 0 ? 'good' : '',
+        footLeft: 'Account balance: ' + MoneyUtil.formatPaise(s.netBalancePaise),
+        footRight: 'Profit: ' + MoneyUtil.formatPaise(s.profitPaise)
+      };
+    });
+
+    const dematBars = dematHoldings.map(function (h, idx) {
+      return {
+        name: h.account.name,
+        valuePaise: h.balancePaise,
+        pct: h.holdingsPct,
+        color: Charts.palette[(idx + 4) % Charts.palette.length],
+        subText: h.account.kind + ' account',
+        footLeft: 'Invested: ' + MoneyUtil.formatPaise(h.investedPaise) + ' · Withdrawn: ' + MoneyUtil.formatPaise(h.withdrawnPaise),
+        footRight: h.returnPct != null ? ('Return: ' + MoneyUtil.formatPct(h.returnPct, 1, true)) : ''
+      };
+    });
+
+    return hero + sectorCard +
+      '<div class="card"><div class="card-hdr"><b>Investment Assets</b><span class="muted">' + assetBars.length + ' items</span></div>' + Charts.shareBars(assetBars) + '</div>' +
+      (dematBars.length ? '<div class="card"><div class="card-hdr"><b>Demat Account Holdings</b><span class="muted">' + dematBars.length + ' accounts</span></div>' + Charts.shareBars(dematBars) + '</div>' : '') +
+      (entityBars.length ? '<div class="card"><div class="card-hdr"><b>Entity Investment Breakdown</b><span class="muted">' + entityBars.length + ' entities</span></div>' + Charts.shareBars(entityBars) + '</div>' : '');
+  },
+
+  wealthLoans: function (state) {
+    const snap = state.snapshot;
+    const sum = ConsoleEngine.summarize(snap);
+    const entLoans = PortfolioEngine.entityLoanSummaries(snap);
+    const totalOut = sum.totalLoanOutstandingPaise;
+
+    const hero = '<div class="hero loan">' +
+      '<span>Total Loan Outstanding</span>' +
+      '<b class="c-expense">' + MoneyUtil.formatPaise(totalOut) + '</b>' +
+      '<div class="split-pills">' +
+      '<div class="split-pill"><span>Total Sanctioned</span><b>' + MoneyUtil.formatPaise(sum.totalLoanSanctionedPaise) + '</b></div>' +
+      '<div class="split-pill"><span>Principal Paid</span><b class="c-income">' + MoneyUtil.formatPaise(sum.totalLoanPaidPaise) + '</b></div>' +
+      '<div class="split-pill"><span>Overall Payoff</span><b class="c-loan">' + MoneyUtil.formatPct(sum.overallLoanPayoffPct, 1) + '</b></div>' +
+      '</div>' +
+      '<span class="meter" style="margin-top:12px"><i style="width:' + sum.overallLoanPayoffPct.toFixed(1) + '%"></i></span>' +
+      '</div>';
+
+    const donutItems = sum.loans.filter(function (x) { return !x.loan.isClosed && x.loan.currentOutstandingPaise > 0; })
+      .map(function (x, i) {
+        return { name: x.loan.name, value: x.loan.currentOutstandingPaise, color: Charts.palette[(i + 3) % Charts.palette.length] };
+      });
+
+    const loanBars = sum.loans.map(function (x, i) {
+      const l = x.loan;
+      const out = l.isClosed ? 0 : Math.max(0, l.currentOutstandingPaise || 0);
+      const sharePct = totalOut > 0 ? (out * 100) / totalOut : 0;
+      const badgeText = l.isClosed ? 'Closed' : (x.daysUntilNextEmi != null ? ('EMI in ' + x.daysUntilNextEmi + 'd') : 'Open');
+      const badgeCls = l.isClosed ? 'good' : (x.daysUntilNextEmi != null && x.daysUntilNextEmi <= 5 ? 'soon' : 'info');
+      return {
+        name: l.name,
+        valuePaise: out,
+        pct: sharePct,
+        color: l.isClosed ? '#00E676' : Charts.palette[(i + 3) % Charts.palette.length],
+        valColor: l.isClosed ? 'var(--green)' : 'var(--red)',
+        subText: (l.institution || l.loanType) + ' · ' + (l.interestRate || 0) + '% · EMI ' + MoneyUtil.formatPaise(l.emiAmountPaise),
+        badgeText: badgeText,
+        badgeCls: badgeCls,
+        footLeft: 'Paid: ' + MoneyUtil.formatPct(x.payoffProgressPct, 1) + ' (' + MoneyUtil.formatPaise(x.paidSoFarPaise) + ' of ' + MoneyUtil.formatPaise(l.totalSanctionedPaise) + ')',
+        footRight: 'Interest logged: ' + MoneyUtil.formatPaise(x.interestPaidFromTxPaise)
+      };
+    });
+
+    const totalEntAbs = MoneyUtil.sum(entLoans, function (s) { return Math.abs(s.netOutstandingPaise); });
+    const entBars = entLoans.map(function (s) {
+      const share = totalEntAbs > 0 ? (Math.abs(s.netOutstandingPaise) * 100) / totalEntAbs : 0;
+      const isReceivable = s.netOutstandingPaise >= 0;
+      return {
+        name: s.entity.name,
+        valuePaise: s.netOutstandingPaise,
+        pct: share,
+        color: isReceivable ? '#00E676' : '#FF453A',
+        valColor: isReceivable ? 'var(--green)' : 'var(--red)',
+        subText: 'Lent: ' + MoneyUtil.formatPaise(s.principalLentPaise) + ' · Borrowed: ' + MoneyUtil.formatPaise(s.principalBorrowedPaise),
+        badgeText: s.netOutstandingPaise === 0 ? 'Settled' : (isReceivable ? 'Owes You' : 'You Owe'),
+        badgeCls: s.netOutstandingPaise === 0 ? 'good' : (isReceivable ? 'good' : 'overdue'),
+        footLeft: 'Repayment: ' + MoneyUtil.formatPct(s.repaymentProgressPct, 1) + ' · Entries: ' + s.txCount,
+        footRight: s.interestOrExtraPaise > 0 ? ('Extra: ' + MoneyUtil.formatPaise(s.interestOrExtraPaise)) : ''
+      };
+    });
+
+    return hero +
+      '<div class="card"><div class="card-hdr"><b>Debt Share Mix</b><span class="muted">Active loans</span></div>' + Charts.donut(donutItems, 'Debt') + '</div>' +
+      '<div class="card"><div class="card-hdr"><b>Loan Accounts Breakdown</b><span class="muted">' + loanBars.length + ' loans</span></div>' + Charts.shareBars(loanBars) + '</div>' +
+      (entBars.length ? '<div class="card"><div class="card-hdr"><b>Loan Entities Breakdown</b><span class="muted">' + entBars.length + ' entities</span></div>' + Charts.shareBars(entBars) + '</div>' : '');
+  },
+
+  wealthInsurance: function (state) {
+    const snap = state.snapshot;
+    const sum = ConsoleEngine.summarize(snap);
+    const totalCover = sum.totalSumAssuredPaise;
+
+    const hero = '<div class="hero ins">' +
+      '<span>Total Insurance Cover</span>' +
+      '<b class="c-insurance">' + MoneyUtil.formatPaise(totalCover) + '</b>' +
+      '<div class="split-pills">' +
+      '<div class="split-pill"><span>Life Cover</span><b>' + MoneyUtil.formatPaise(sum.lifeCoverPaise) + '</b></div>' +
+      '<div class="split-pill"><span>Health Cover</span><b>' + MoneyUtil.formatPaise(sum.healthCoverPaise) + '</b></div>' +
+      '<div class="split-pill"><span>Annual Premium</span><b class="c-investment">' + MoneyUtil.formatPaise(sum.annualizedPremiumPaise) + '</b></div>' +
+      '</div></div>';
+
+    const mixItems = [
+      { name: 'Life Cover', value: sum.lifeCoverPaise, color: '#00E5FF' },
+      { name: 'Health Cover', value: sum.healthCoverPaise, color: '#00E676' },
+      { name: 'Motor & Property', value: sum.otherCoverPaise, color: '#A78BFA' }
+    ];
+
+    const policyBars = sum.policies.map(function (x, i) {
+      const p = x.policy;
+      const share = (p.isActive !== false && totalCover > 0) ? (Math.max(0, p.sumAssuredPaise || 0) * 100) / totalCover : 0;
+      const badgeText = x.isOverdue ? ('Overdue ' + Math.abs(x.daysUntilDue) + 'd')
+        : x.isDueSoon ? ('Due in ' + x.daysUntilDue + 'd')
+        : p.isActive === false ? 'Inactive'
+        : ('Due in ' + x.daysUntilDue + 'd');
+      const badgeCls = x.isOverdue ? 'overdue' : x.isDueSoon ? 'soon' : (p.isActive === false ? '' : 'good');
+      return {
+        name: p.policyName,
+        valuePaise: p.sumAssuredPaise,
+        pct: share,
+        color: Charts.palette[(i + 4) % Charts.palette.length],
+        valColor: 'var(--cyan)',
+        subText: (p.provider || p.insuranceType) + ' · ' + p.premiumFrequency + (p.policyNumber ? ' · #' + p.policyNumber : ''),
+        badgeText: badgeText,
+        badgeCls: badgeCls,
+        footLeft: 'Premium: ' + MoneyUtil.formatPaise(p.premiumAmountPaise) + ' · Paid: ' + MoneyUtil.formatPaise(x.totalPremiumsPaidPaise),
+        footRight: 'Next Due: ' + Ui.fmtDate(p.dueDate)
+      };
+    });
+
+    return hero +
+      '<div class="card"><div class="card-hdr"><b>Coverage Mix</b><span class="muted">Active sum assured</span></div>' + Charts.donut(mixItems, 'Cover') + '</div>' +
+      '<div class="card"><div class="card-hdr"><b>Policies Breakdown</b><span class="muted">' + policyBars.length + ' policies</span></div>' + Charts.shareBars(policyBars) + '</div>';
+  },
+
+  wealthBanks: function (state) {
+    const snap = state.snapshot;
+    const bank = ConsoleEngine.bankSummary(snap);
+
+    const hero = '<div class="hero bank">' +
+      '<span>Net Bank & Account Balance</span>' +
+      '<b style="color:' + (bank.netBankPaise >= 0 ? 'var(--green)' : 'var(--red)') + '">' + MoneyUtil.formatPaise(bank.netBankPaise) + '</b>' +
+      '<div class="split-pills">' +
+      '<div class="split-pill"><span>Liquid Balance</span><b class="c-income">' + MoneyUtil.formatPaise(bank.totalLiquidPaise) + '</b></div>' +
+      '<div class="split-pill"><span>Card / Neg. Due</span><b class="c-expense">' + MoneyUtil.formatPaise(bank.totalDuePaise) + '</b></div>' +
+      '<div class="split-pill"><span>Emergency Fund</span><b class="c-insurance">' + MoneyUtil.formatPaise(bank.emergencyFundPaise) + '</b></div>' +
+      '</div></div>';
+
+    const donutItems = bank.accounts.filter(function (r) { return r.positivePaise > 0; }).map(function (r, i) {
+      return { name: r.account.name, value: r.positivePaise, color: Charts.palette[i % Charts.palette.length] };
+    });
+
+    const accBars = bank.accounts.map(function (r, i) {
+      const a = r.account;
+      const isNeg = r.balancePaise < 0;
+      const badgeText = a.isEmergencyFund ? 'Emergency' : (isNeg ? 'Due' : '');
+      const badgeCls = a.isEmergencyFund ? 'good' : (isNeg ? 'overdue' : '');
+      return {
+        name: a.name,
+        valuePaise: r.balancePaise,
+        pct: r.sharePct,
+        color: isNeg ? '#FF453A' : Charts.palette[i % Charts.palette.length],
+        valColor: isNeg ? 'var(--red)' : 'var(--green)',
+        subText: a.kind + ' · Opening: ' + MoneyUtil.formatPaise(a.openingBalancePaise),
+        badgeText: badgeText,
+        badgeCls: badgeCls,
+        footLeft: isNeg ? 'Share of total dues' : 'Share of positive balance',
+        footRight: r.txCount + ' entries'
+      };
+    });
+
+    return hero +
+      '<div class="card"><div class="card-hdr"><b>Account Allocation</b><span class="muted">Positive balances</span></div>' + Charts.donut(donutItems, 'Banks') + '</div>' +
+      '<div class="card"><div class="card-hdr"><b>Accounts Breakdown</b><span class="muted">' + accBars.length + ' accounts</span></div>' + Charts.shareBars(accBars) + '</div>';
+  },
+
+  wealthNetWorth: function (state) {
+    const snap = state.snapshot;
+    const nw = PortfolioEngine.netWorth(snap);
+    const sum = ConsoleEngine.summarize(snap);
+    const me = LedgerEngine.selfEntity(snap);
+    const entMap = MoneyUtil.byId(snap.Entities);
+
+    const curY = new Date().getFullYear();
+    const yrLabels = [], yrValues = [];
+    for (let y = 2022; y <= Math.max(2022, curY); y++) {
+      yrLabels.push(String(y));
+      yrValues.push(PortfolioEngine.netWorth(snap, y + '-12-31T23:59').netWorthPaise);
+    }
+
+    const hero = '<div class="hero">' +
+      '<span>Consolidated Net Worth</span>' +
+      '<b style="color:' + (nw.netWorthPaise >= 0 ? 'var(--green)' : 'var(--red)') + '">' + MoneyUtil.formatPaise(nw.netWorthPaise) + '</b>' +
+      '<div class="split-pills four">' +
+      '<div class="split-pill"><span>Investments</span><b class="c-investment">' + MoneyUtil.formatPaise(nw.investmentsPaise) + '</b></div>' +
+      '<div class="split-pill"><span>Banks & Cash</span><b class="c-income">' + MoneyUtil.formatPaise(nw.cashPaise) + '</b></div>' +
+      '<div class="split-pill"><span>Loans Debt</span><b class="c-expense">' + MoneyUtil.formatPaise(nw.consoleLoanDebtPaise) + '</b></div>' +
+      '<div class="split-pill"><span>Insurance Cover</span><b class="c-insurance">' + MoneyUtil.formatPaise(sum.totalSumAssuredPaise) + '</b></div>' +
+      '</div></div>';
+
+    const assetLiab = '<div class="card"><div class="two">' +
+      '<div class="kpi-box"><span>Total Assets</span><b class="c-income">' + MoneyUtil.formatPaise(nw.assetsPaise) + '</b></div>' +
+      '<div class="kpi-box"><span>Total Liabilities</span><b class="c-expense">' + MoneyUtil.formatPaise(nw.liabilitiesPaise) + '</b></div>' +
+      '</div></div>';
+
+    const assetBars = [
+      { name: 'Banks & Cash', valuePaise: nw.cashPaise, pct: nw.assetsPaise > 0 ? (nw.cashPaise * 100) / nw.assetsPaise : 0, color: '#00E676' },
+      { name: 'Investment Assets', valuePaise: nw.consoleAssetsPaise, pct: nw.assetsPaise > 0 ? (nw.consoleAssetsPaise * 100) / nw.assetsPaise : 0, color: '#FACC15' },
+      { name: 'Demat Accounts', valuePaise: nw.accountInvestmentsPaise, pct: nw.assetsPaise > 0 ? (nw.accountInvestmentsPaise * 100) / nw.assetsPaise : 0, color: '#3B82F6' },
+      { name: 'Entity Receivables', valuePaise: nw.receivablePaise, pct: nw.assetsPaise > 0 ? (nw.receivablePaise * 100) / nw.assetsPaise : 0, color: '#00E5FF' }
+    ].filter(function (x) { return x.valuePaise > 0; });
+
+    const liabBars = [
+      { name: 'Loan Accounts', valuePaise: nw.consoleLoanDebtPaise, pct: nw.liabilitiesPaise > 0 ? (nw.consoleLoanDebtPaise * 100) / nw.liabilitiesPaise : 0, color: '#FF453A', valColor: 'var(--red)' },
+      { name: 'Cards & Overdraft', valuePaise: nw.cardAndOverdraftPaise, pct: nw.liabilitiesPaise > 0 ? (nw.cardAndOverdraftPaise * 100) / nw.liabilitiesPaise : 0, color: '#F59E0B', valColor: 'var(--red)' },
+      { name: 'Entity Payables', valuePaise: nw.payablePaise, pct: nw.liabilitiesPaise > 0 ? (nw.payablePaise * 100) / nw.liabilitiesPaise : 0, color: '#A78BFA', valColor: 'var(--red)' }
+    ].filter(function (x) { return x.valuePaise > 0; });
+
+    const duesHtml = nw.dues.length ? nw.dues.map(function (d) {
+      const other = d.creditorId === me.id ? entMap[d.debtorId] : entMap[d.creditorId];
+      const isRecv = d.creditorId === me.id;
+      const msg = isRecv ? (Charts.esc(other ? other.name : 'Entity') + ' owes you') : ('You owe ' + Charts.esc(other ? other.name : 'Entity'));
+      return '<div class="clean-row static"><div><b>' + msg + '</b><small>' + (isRecv ? 'Receivable' : 'Payable') + '</small></div>' +
+        '<b class="' + (isRecv ? 'c-income' : 'c-expense') + '">' + MoneyUtil.formatPaise(d.amountPaise) + '</b></div>';
+    }).join('') : '<p class="empty-note">No pending entity dues.</p>';
+
+    return hero + assetLiab +
+      '<div class="card"><div class="card-hdr"><b>Consolidated Assets Breakdown</b></div>' +
+      Charts.donut(assetBars.map(function (x) { return { name: x.name, value: x.valuePaise, color: x.color }; }), 'Assets') +
+      '<div style="margin-top:12px">' + Charts.shareBars(assetBars) + '</div></div>' +
+      '<div class="card"><div class="card-hdr"><b>Consolidated Liabilities Breakdown</b></div>' +
+      (liabBars.length ? Charts.shareBars(liabBars) : '<p class="empty-note">Zero liabilities — debt free!</p>') + '</div>' +
+      '<div class="card"><div class="card-hdr"><b>Yearly Net Worth Trend (From 2022)</b></div>' + Charts.line(yrLabels, yrValues) + '</div>' +
+      '<div class="card"><div class="card-hdr"><b>Entity Dues Summary</b><span class="muted">Read-only</span></div>' + duesHtml + '</div>';
+  },
+
+  /* ---------- Add / Edit Entry ---------- */
+  addEntry: function (state) {
+    const snap = state.snapshot;
+    const d = state.draft;
+    const me = LedgerEngine.selfEntity(snap);
+    const curType = d.subCategoryId ? LedgerEngine.typeOf(snap, d.subCategoryId) : (d.categoryId ? ((MoneyUtil.byId(snap.Categories)[d.categoryId] || {}).type) : 'EXPENSE');
+    const ym = MoneyUtil.monthKey(d.timestamp || MoneyUtil.nowIso());
+    const amtPaise = MoneyUtil.parsePaise(d.amountText);
+    const hud = BudgetEngine.liveHud(snap, ym, d.subCategoryId, d, isFinite(amtPaise) ? amtPaise : 0, d.id || null, state.settings);
+
+    const hudCard = '<div class="hud"><div class="hud-grid">' +
+      '<div><span class="muted" style="font-size:11px">Monthly Budget Left</span><div class="hud-big" style="color:' + (hud.monthlyLeftPaise >= 0 ? 'var(--yellow)' : 'var(--red)') + '">' + MoneyUtil.formatPaise(hud.monthlyLeftPaise) + '</div>' +
+      '<div style="font-size:11px;color:' + (hud.alreadySpentPct > 100 ? 'var(--red)' : 'var(--muted)') + '">Already spent ' + MoneyUtil.formatBudgetPct(hud.alreadySpentPct, 0) + '</div></div>' +
+      '<div><span class="muted" style="font-size:11px">Per day</span><div style="font-weight:800;font-size:15px">' + MoneyUtil.formatPaise(hud.perDayPaise) + '</div>' +
+      '<div class="muted" style="font-size:11px">Sub left: <b>' + MoneyUtil.formatPaise(hud.subRemainingPaise) + '</b></div></div>' +
+      '<div class="hud-right">' +
+      '<span>Fund: <b>' + MoneyUtil.formatPaise(hud.emergencyFundPaise) + '</b> (' + MoneyUtil.formatPct(hud.emergencyPct, 0) + ')</span>' +
+      '<span>Card Due: <b class="c-expense">' + MoneyUtil.formatPaise(hud.cardDuePaise) + '</b></span>' +
+      '<span>EMI: <b>' + MoneyUtil.formatPaise(hud.emiPaise) + '</b></span>' +
+      '<span>Save: <b>' + MoneyUtil.formatPct(hud.savingsRatePct, 0) + '</b> / ' + hud.targetSavePct + '%</span>' +
+      '</div></div></div>';
+
+    const accOpts = function (selected) {
+      return '<option value="">Choose</option>' + (snap.Accounts || []).filter(function (a) { return !a.archived; }).map(function (a) {
+        return '<option value="' + a.id + '"' + (String(selected) === String(a.id) ? ' selected' : '') + '>' + Charts.esc(a.name) + '</option>';
+      }).join('');
+    };
+    const entOpts = function (selected) {
+      return (snap.Entities || []).map(function (e) {
+        return '<option value="' + e.id + '"' + (String(selected) === String(e.id) ? ' selected' : '') + '>' + Charts.esc(e.name) + '</option>';
+      }).join('');
+    };
+    const catOpts = '<option value="">Choose Category</option>' + (snap.Categories || []).slice().sort(function (a, b) { return (a.sortOrder || 0) - (b.sortOrder || 0); }).map(function (c) {
+      return '<option value="' + c.id + '"' + (String(d.categoryId) === String(c.id) ? ' selected' : '') + '>' + Charts.esc(c.name) + ' (' + c.type + ')</option>';
+    }).join('');
+    const subPool = (snap.SubCategories || []).filter(function (s) { return !d.categoryId || String(s.categoryId) === String(d.categoryId); }).sort(function (a, b) { return (a.sortOrder || 0) - (b.sortOrder || 0); });
+    const subOpts = '<option value="">Choose Sub-category</option>' + subPool.map(function (s) {
+      return '<option value="' + s.id + '"' + (String(d.subCategoryId) === String(s.id) ? ' selected' : '') + '>' + Charts.esc(s.name) + '</option>';
+    }).join('');
+
+    let consoleLinks = '';
+    if (curType === 'INVESTMENT') {
+      const assetOpts = '<option value="">None (Standard Account)</option>' + (snap.InvestmentAssets || []).map(function (a) {
+        return '<option value="' + a.id + '"' + (String(d.linkedAssetId) === String(a.id) ? ' selected' : '') + '>' + Charts.esc(a.name) + '</option>';
+      }).join('');
+      consoleLinks = '<div class="two">' +
+        '<label class="field"><span>Linked Asset</span><select data-draft="linkedAssetId">' + assetOpts + '</select></label>' +
+        '<label class="field"><span>Nature</span><select data-draft="transactionNature">' +
+        ['BUY', 'CONTRIBUTION', 'SELL', 'REDEMPTION', 'DIVIDEND', 'INTEREST'].map(function (n) {
+          return '<option value="' + n + '"' + ((d.transactionNature || 'BUY') === n ? ' selected' : '') + '>' + n + '</option>';
+        }).join('') + '</select></label></div>';
+    } else if (curType === 'LOAN') {
+      const loanOpts = '<option value="">None (Entity Loan)</option>' + (snap.LoanAccounts || []).map(function (l) {
+        return '<option value="' + l.id + '"' + (String(d.linkedLoanId) === String(l.id) ? ' selected' : '') + '>' + Charts.esc(l.name) + '</option>';
+      }).join('');
+      consoleLinks = '<div class="two">' +
+        '<label class="field"><span>Linked Loan Account</span><select data-draft="linkedLoanId">' + loanOpts + '</select></label>' +
+        '<label class="field"><span>Nature</span><select data-draft="transactionNature">' +
+        ['EMI_PRINCIPAL', 'EMI_INTEREST'].map(function (n) {
+          return '<option value="' + n + '"' + ((d.transactionNature || 'EMI_PRINCIPAL') === n ? ' selected' : '') + '>' + n.replace(/_/g, ' ') + '</option>';
+        }).join('') + '</select></label></div>' +
+        '<div class="two">' +
+        '<label class="field"><span>Loan With (Entity)</span><select data-draft="loanPersonId"><option value="">Choose Entity</option>' + entOpts(d.loanPersonId) + '</select></label>' +
+        '<label class="field"><span>Direction</span><select data-draft="loanDirection">' +
+        '<option value="GIVE"' + (d.loanDirection !== 'GET' ? ' selected' : '') + '>I gave / Paid</option>' +
+        '<option value="GET"' + (d.loanDirection === 'GET' ? ' selected' : '') + '>I got / Received</option></select></label></div>';
+    } else if (curType === 'INSURANCE') {
+      const polOpts = '<option value="">None</option>' + (snap.InsurancePolicies || []).map(function (p) {
+        return '<option value="' + p.id + '"' + (String(d.linkedInsuranceId) === String(p.id) ? ' selected' : '') + '>' + Charts.esc(p.policyName) + '</option>';
+      }).join('');
+      consoleLinks = '<label class="field"><span>Linked Insurance Policy</span><select data-draft="linkedInsuranceId">' + polOpts + '</select></label>';
+    }
+
+    const emojis = ['🍔', '🛒', '⛽', '🏠', '💊', '✈️', '📱', '💼', '📈', '🛡️', '🎓', '🎁'];
+    const emojiStrip = '<div class="emoji-strip">' + emojis.map(function (e) {
+      return '<button type="button" data-action="insert-emoji" data-emoji="' + e + '" aria-label="Insert ' + e + '">' + e + '</button>';
+    }).join('') + '</div>';
+
+    let splitHtml = '';
+    if (d.splitEnabled) {
+      const sRows = (d.splits || []).map(function (sp, idx) {
+        return '<div class="two" style="margin-bottom:6px">' +
+          '<select data-split-idx="' + idx + '" data-split-field="personId">' + entOpts(sp.personId) + '</select>' +
+          '<input type="number" step="0.01" data-split-idx="' + idx + '" data-split-field="rupees" value="' + Charts.esc(sp.rupees) + '" placeholder="Share ₹"></div>';
+      }).join('');
+      splitHtml = '<div class="card" style="background:var(--field);margin-bottom:10px">' + sRows +
+        '<div class="row-actions">' +
+        '<button type="button" class="btn small" data-action="split-add">+ Person</button>' +
+        '<button type="button" class="btn small" data-action="split-equal">Split Equally</button>' +
+        '</div></div>';
+    }
+
+    const repeatHtml = d.repeatEnabled
+      ? '<div class="two">' +
+        '<label class="field"><span>Frequency</span><select data-draft="repeatFreq">' +
+        ['DAILY', 'WEEKLY', 'MONTHLY', 'QUARTERLY', 'YEARLY'].map(function (fr) {
+          return '<option value="' + fr + '"' + ((d.repeatFreq || 'MONTHLY') === fr ? ' selected' : '') + '>' + fr + '</option>';
+        }).join('') + '</select></label>' +
+        '<label class="field"><span>End Date (optional)</span><input type="datetime-local" data-draft="repeatEnd" value="' + Charts.esc(d.repeatEnd || '') + '"></label></div>'
+      : '';
+
+    return hudCard + '<div class="card">' +
+      '<label class="field"><span>Date & Time</span><input type="datetime-local" data-draft="timestamp" value="' + Charts.esc(d.timestamp || MoneyUtil.nowIso()) + '"></label>' +
+      '<div class="self-from-to">' +
+        '<div class="self-col"><span>Self</span>' +
+          '<button type="button" class="self-btn ' + (d.selfMode ? 'on' : '') + '" data-action="toggle-self" aria-pressed="' + (d.selfMode ? 'true' : 'false') + '" aria-label="Toggle Self Transfer">' +
+          '<span class="self-dot" aria-hidden="true"></span><span>Self</span></button>' +
+        '</div>' +
+        '<label class="field"><span>From</span><select data-draft="fromAccountId">' + accOpts(d.fromAccountId) + '</select></label>' +
+        '<label class="field"><span>To</span><select data-draft="toAccountId">' + accOpts(d.toAccountId) + '</select></label>' +
+      '</div>' +
+      '<div class="two">' +
+      '<label class="field"><span>Category</span><select data-draft="categoryId">' + catOpts + '</select></label>' +
+      '<label class="field"><span>Sub-category</span><select data-draft="subCategoryId">' + subOpts + '</select></label>' +
+      '</div>' +
+      consoleLinks +
+      '<label class="field"><span>Amount (₹)</span><input type="number" step="0.01" inputmode="decimal" data-draft="amountText" value="' + Charts.esc(d.amountText) + '" placeholder="0.00"></label>' +
+      '<label class="field"><span>Description</span><input type="text" data-draft="note" value="' + Charts.esc(d.note) + '" placeholder="What was this for?"></label>' +
+      emojiStrip +
+      '<label class="field"><span>Transaction By</span><select data-draft="personId">' + entOpts(d.personId || me.id) + '</select></label>' +
+      '<label class="check"><input type="checkbox" data-draft="splitEnabled"' + (d.splitEnabled ? ' checked' : '') + '> Split Expenses</label>' + splitHtml +
+      (!d.id ? '<label class="check"><input type="checkbox" data-draft="repeatEnabled"' + (d.repeatEnabled ? ' checked' : '') + '> Repeat Automatically</label>' + repeatHtml : '') +
+      '<div class="save-bar">' +
+      '<button type="button" class="star-btn ' + (d.important ? 'on' : '') + '" data-action="toggle-draft-star" aria-label="Mark important">★</button>' +
+      '<button type="button" class="btn primary full" data-action="save-entry">' + (d.id ? 'Update Entry' : 'Save Entry') + '</button>' +
+      '</div>' +
+      (d.id ? '<button type="button" class="btn danger full" style="margin-top:8px" data-action="delete-entry" data-id="' + d.id + '">Delete Entry</button>' : '') +
+      '</div>';
+  },
+
+  /* ---------- Setup (All Collapsed by Default, Permanent Black Mode) ---------- */
+  setup: function (state) {
+    const snap = state.snapshot;
+    const s = state.settings;
+    const open = state.openPanels;
+
+    const assetsBody = '<div class="row-actions"><button type="button" class="btn small primary" data-action="add-asset">+ New Asset</button></div>' +
+      ((snap.InvestmentAssets || []).map(function (a) {
+        return '<div class="clean-row" data-action="edit-asset" data-id="' + a.id + '"><div><b>' + Charts.esc(a.name) + '</b><small>' + Charts.esc(a.sectorType + (a.institution ? ' · ' + a.institution : '')) + '</small></div><b>' + MoneyUtil.formatPaise(a.currentValuePaise) + '</b></div>';
+      }).join('') || '<p class="empty-note">No investment assets configured.</p>');
+
+    const loansBody = '<div class="row-actions"><button type="button" class="btn small primary" data-action="add-loan">+ New Loan</button></div>' +
+      ((snap.LoanAccounts || []).map(function (l) {
+        return '<div class="clean-row" data-action="edit-loan" data-id="' + l.id + '"><div><b>' + Charts.esc(l.name) + '</b><small>' + Charts.esc(l.loanType + (l.isClosed ? ' · Closed' : '')) + '</small></div><b>' + MoneyUtil.formatPaise(l.currentOutstandingPaise) + '</b></div>';
+      }).join('') || '<p class="empty-note">No loan accounts configured.</p>');
+
+    const polBody = '<div class="row-actions"><button type="button" class="btn small primary" data-action="add-policy">+ New Policy</button></div>' +
+      ((snap.InsurancePolicies || []).map(function (p) {
+        return '<div class="clean-row" data-action="edit-policy" data-id="' + p.id + '"><div><b>' + Charts.esc(p.policyName) + '</b><small>' + Charts.esc(p.insuranceType + ' · ' + p.premiumFrequency) + '</small></div><b>' + MoneyUtil.formatPaise(p.sumAssuredPaise) + '</b></div>';
+      }).join('') || '<p class="empty-note">No insurance policies configured.</p>');
+
+    const budgetRows = (snap.Categories || []).filter(function (c) { return c.type !== 'TRANSFER'; }).map(function (c) {
+      const val = c.allocationUsesPercent ? (c.budgetPercent || 0) : ((c.monthlyBudgetPaise || 0) / 100);
+      return '<div style="display:grid;grid-template-columns:1fr auto 96px;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)">' +
+        '<div><b>' + Charts.esc(c.name) + '</b><div class="muted" style="font-size:11px">' + c.type + '</div></div>' +
+        '<button type="button" class="pill-toggle ' + (c.allocationUsesPercent ? 'on' : '') + '" data-action="toggle-budget-mode" data-id="' + c.id + '">' + (c.allocationUsesPercent ? '%' : '₹') + '</button>' +
+        '<input type="number" step="0.01" data-budget-cat="' + c.id + '" value="' + (val ? val : 0) + '"></div>';
+    }).join('');
+    const budgetBody = '<div class="row-actions">' +
+      '<button type="button" class="btn small primary" data-action="save-budgets">Save Allocations</button>' +
+      '<button type="button" class="btn small danger" data-action="clear-budgets" data-income="0">Clear Budgets</button>' +
+      '<button type="button" class="btn small danger" data-action="clear-budgets" data-income="1">Clear Income</button></div>' + budgetRows;
+
+    const rulesBody = '<div class="row-actions"><button type="button" class="btn small primary" data-action="add-rule">+ New Rule</button></div>' +
+      ((snap.RecurringRules || []).map(function (r) {
+        return '<div class="clean-row static"><div><b>' + Charts.esc(r.title) + '</b><small>' + Charts.esc(r.frequency + ' · Next: ' + Ui.fmtDate(r.nextDueTimestamp)) + '</small></div>' +
+          '<div style="display:flex;gap:6px;align-items:center"><button type="button" class="btn small" data-action="run-rule" data-id="' + r.id + '">Run Now</button>' +
+          '<button type="button" class="btn small" data-action="edit-rule" data-id="' + r.id + '">Edit</button></div></div>';
+      }).join('') || '<p class="empty-note">No recurring rules configured.</p>');
+
+    const accsBody = '<div class="row-actions"><button type="button" class="btn small primary" data-action="add-account">+ New Account</button></div>' +
+      ((snap.Accounts || []).map(function (a) {
+        return '<div class="clean-row" data-action="edit-account" data-id="' + a.id + '"><div><b>' + Charts.esc(a.name) + (a.isEmergencyFund ? '<span class="badge good">Emergency</span>' : '') + '</b><small>' + Charts.esc(a.kind + (a.archived ? ' · Archived' : '')) + '</small></div><b>' + MoneyUtil.formatPaise(a.openingBalancePaise) + '</b></div>';
+      }).join('') || '<p class="empty-note">No accounts created yet.</p>');
+
+    const entsBody = '<div class="row-actions"><button type="button" class="btn small primary" data-action="add-entity">+ New Entity</button></div>' +
+      (snap.Entities || []).map(function (e) {
+        return '<div class="clean-row" data-action="edit-entity" data-id="' + e.id + '"><div><b>' + Charts.esc(e.name) + (e.isSelf ? '<span class="badge good">Self</span>' : '') + (e.isLoanEntity ? '<span class="badge info">Loan</span>' : '') + '</b></div><span class="muted">Edit</span></div>';
+      }).join('');
+
+    const catsSorted = (snap.Categories || []).slice().sort(function (a, b) { return (a.sortOrder || 0) - (b.sortOrder || 0); });
+    const catsBody = '<div class="row-actions"><button type="button" class="btn small primary" data-action="add-category">+ Category</button>' +
+      '<button type="button" class="btn small" data-action="add-sub">+ Sub-category</button></div>' +
+      '<div data-drag-group="Categories">' + catsSorted.map(function (c) {
+        const subs = (snap.SubCategories || []).filter(function (sb) { return Number(sb.categoryId) === Number(c.id); }).sort(function (a, b) { return (a.sortOrder || 0) - (b.sortOrder || 0); });
+        return '<div class="clean-row" draggable="true" data-drag-table="Categories" data-drag-id="' + c.id + '">' +
+          '<span class="drag-handle" aria-label="Drag to reorder">≡</span>' +
+          '<div style="flex:1" data-action="edit-category" data-id="' + c.id + '"><b>' + Charts.esc(c.name) + '</b><small>' + Charts.esc(c.type) + ' · ' + subs.length + ' sub(s)</small></div></div>' +
+          '<div style="padding-left:28px" data-drag-group="SubCategories-' + c.id + '">' + subs.map(function (sb) {
+            return '<div class="clean-row" draggable="true" data-drag-table="SubCategories" data-drag-id="' + sb.id + '" style="min-height:42px;padding:6px 0">' +
+              '<span class="drag-handle" aria-label="Drag to reorder">≡</span>' +
+              '<div style="flex:1" data-action="edit-sub" data-id="' + sb.id + '"><b>' + Charts.esc(sb.name) + '</b><small>' + Charts.esc(sb.needWant || 'NEED') + '</small></div></div>';
+          }).join('') + '</div>';
+      }).join('') + '</div>';
+
+    const prefsBody = '<div style="margin-top:10px">' +
+      '<div class="two">' +
+      '<label class="field"><span>Savings Target (%)</span><input type="number" id="prefSave" value="' + (s.savingsTargetPct != null ? s.savingsTargetPct : 20) + '"></label>' +
+      '<label class="field"><span>Wants Limit (%)</span><input type="number" id="prefWant" value="' + (s.wantsLimitPct != null ? s.wantsLimitPct : 30) + '"></label></div>' +
+      '<label class="field"><span>Emergency Fund Target (Months)</span><input type="number" id="prefEmerg" value="' + (s.emergencyMonths != null ? s.emergencyMonths : 6) + '"></label>' +
+      '<button type="button" class="btn primary full" data-action="save-prefs">Save Targets</button>' +
+      '<hr style="border:0;border-top:1px solid var(--line);margin:14px 0">' +
+      '<div class="row-actions">' +
+      '<button type="button" class="btn small" data-action="setup-pin">' + (s.pinEnabled ? 'Disable App PIN' : 'Enable App PIN') + '</button>' +
+      '<button type="button" class="btn small ' + (state.triggerActive ? 'primary' : '') + '" data-action="toggle-trigger">Daily Digest: ' + (state.triggerActive ? 'ON' : 'OFF') + '</button>' +
+      '</div></div>';
+
+    const driveList = (state.driveBackups || []).map(function (b) {
+      return '<div class="clean-row static"><div><b>' + Charts.esc(b.name) + '</b><small>' + Charts.esc(b.updated) + '</small></div>' +
+        '<button type="button" class="btn small" data-action="restore-drive" data-id="' + Charts.esc(b.id) + '">Restore</button></div>';
+    }).join('');
+    const backupBody = '<div style="margin-top:10px">' +
+      '<div class="row-actions">' +
+      '<button type="button" class="btn small primary" data-action="backup-drive">Backup JSON to Drive</button>' +
+      '<button type="button" class="btn small" data-action="list-drive">Refresh Drive List</button>' +
+      '<button type="button" class="btn small" data-action="export-json">Download JSON</button>' +
+      '<button type="button" class="btn small" data-action="trigger-json-import">Restore JSON File</button>' +
+      '</div>' + driveList +
+      '<hr style="border:0;border-top:1px solid var(--line);margin:14px 0">' +
+      '<div class="row-actions">' +
+      '<button type="button" class="btn small" data-action="export-csv">Export CSV</button>' +
+      '<button type="button" class="btn small" data-action="sample-csv">Sample CSV</button>' +
+      '<button type="button" class="btn small" data-action="trigger-csv-import" data-mode="update">Import CSV (Update)</button>' +
+      '<button type="button" class="btn small danger" data-action="trigger-csv-import" data-mode="replace">Import CSV (Replace)</button>' +
+      '</div>' +
+      '<input type="file" id="jsonFileInput" accept=".json" hidden>' +
+      '<input type="file" id="csvFileInput" accept=".csv,text/csv" hidden>' +
+      '<hr style="border:0;border-top:1px solid var(--line);margin:14px 0">' +
+      '<button type="button" class="btn danger full" data-action="erase-entries">Erase All Entries Only</button></div>';
+
+    return Ui.accPanel('set_assets', 'Investment Assets', (snap.InvestmentAssets || []).length + ' assets', open, assetsBody) +
+      Ui.accPanel('set_loans', 'Loan Accounts', (snap.LoanAccounts || []).length + ' loans', open, loansBody) +
+      Ui.accPanel('set_policies', 'Insurance Policies', (snap.InsurancePolicies || []).length + ' policies', open, polBody) +
+      Ui.accPanel('set_budgets', 'Budget Allocations & Expected Income', '₹ / %', open, budgetBody) +
+      Ui.accPanel('set_rules', 'Recurring Rules', (snap.RecurringRules || []).length + ' rules', open, rulesBody) +
+      Ui.accPanel('set_accounts', 'Accounts', (snap.Accounts || []).length + ' accounts', open, accsBody) +
+      Ui.accPanel('set_entities', 'Entities', (snap.Entities || []).length + ' entities', open, entsBody) +
+      Ui.accPanel('set_categories', 'Categories & Sub-categories', 'Drag ≡ to sort', open, catsBody) +
+      Ui.accPanel('set_prefs', 'Targets, PIN & Alerts', s.pinEnabled ? 'PIN ON' : 'Super Black', open, prefsBody) +
+      Ui.accPanel('set_backup', 'Backup & Data (Drive / CSV)', '', open, backupBody);
+  },
+
+  /* ---------- Calculators ---------- */
+  calculators: function (state) {
+    const c = state.calc;
+    const tabs = '<div class="seg-3">' +
+      '<button type="button" class="tab-btn ' + (c.tab === 'normal' ? 'on' : '') + '" data-action="calc-tab" data-tab="normal">Normal</button>' +
+      '<button type="button" class="tab-btn ' + (c.tab === 'sip' ? 'on' : '') + '" data-action="calc-tab" data-tab="sip">SIP</button>' +
+      '<button type="button" class="tab-btn ' + (c.tab === 'loan' ? 'on' : '') + '" data-action="calc-tab" data-tab="loan">Loan EMI</button>' +
+      '</div>';
+
+    if (c.tab === 'sip') {
+      const res = FinanceCalculators.sip(c.sipMonthly, c.sipRate, c.sipYears, c.sipStepUp);
+      return tabs + '<div class="card">' +
+        '<div class="two">' +
+        '<label class="field"><span>Monthly SIP (₹)</span><input type="number" data-calc="sipMonthly" value="' + Charts.esc(c.sipMonthly) + '"></label>' +
+        '<label class="field"><span>Expected Return (%/yr)</span><input type="number" step="0.1" data-calc="sipRate" value="' + Charts.esc(c.sipRate) + '"></label></div>' +
+        '<div class="two">' +
+        '<label class="field"><span>Tenure (Years)</span><input type="number" data-calc="sipYears" value="' + Charts.esc(c.sipYears) + '"></label>' +
+        '<label class="field"><span>Annual Step-up (%)</span><input type="number" step="0.5" data-calc="sipStepUp" value="' + Charts.esc(c.sipStepUp) + '"></label></div>' +
+        '<div class="kpi-grid" style="margin-top:10px">' +
+        '<div class="kpi-box"><span>Invested</span><b>' + MoneyUtil.formatPaise(res.investedPaise) + '</b></div>' +
+        '<div class="kpi-box"><span>Est. Returns</span><b class="c-income">' + MoneyUtil.formatPaise(res.returnsPaise) + '</b></div>' +
+        '<div class="kpi-box"><span>Maturity</span><b class="c-investment">' + MoneyUtil.formatPaise(res.maturityPaise) + '</b></div></div></div>';
+    }
+    if (c.tab === 'loan') {
+      const res = FinanceCalculators.loanEmi(c.loanPrincipal, c.loanRate, c.loanMonths, c.loanExtra);
+      return tabs + '<div class="card">' +
+        '<div class="two">' +
+        '<label class="field"><span>Loan Principal (₹)</span><input type="number" data-calc="loanPrincipal" value="' + Charts.esc(c.loanPrincipal) + '"></label>' +
+        '<label class="field"><span>Interest Rate (%/yr)</span><input type="number" step="0.1" data-calc="loanRate" value="' + Charts.esc(c.loanRate) + '"></label></div>' +
+        '<div class="two">' +
+        '<label class="field"><span>Tenure (Months)</span><input type="number" data-calc="loanMonths" value="' + Charts.esc(c.loanMonths) + '"></label>' +
+        '<label class="field"><span>Extra Monthly (₹)</span><input type="number" data-calc="loanExtra" value="' + Charts.esc(c.loanExtra) + '"></label></div>' +
+        '<div class="kpi-grid" style="margin-top:10px">' +
+        '<div class="kpi-box"><span>Base EMI</span><b>' + MoneyUtil.formatPaise(res.baseEmiPaise) + '</b></div>' +
+        '<div class="kpi-box"><span>Total Interest</span><b class="c-expense">' + MoneyUtil.formatPaise(res.totalInterestPaise) + '</b></div>' +
+        '<div class="kpi-box"><span>Total Payable</span><b>' + MoneyUtil.formatPaise(res.totalPayablePaise) + '</b></div></div>' +
+        (c.loanExtra > 0 ? '<div class="banner good" style="margin-top:10px">Saved <b>' + MoneyUtil.formatPaise(res.interestSavedPaise) + '</b> and <b>' + res.monthsSaved + ' months</b>!</div>' : '') +
+        '</div>';
+    }
+
+    const keys = ['C', '(', ')', '÷', '7', '8', '9', '×', '4', '5', '6', '−', '1', '2', '3', '+', '0', '.', '%', '⌫'];
+    const pad = keys.map(function (k) {
+      const cls = ['÷', '×', '−', '+', '%', '(', ')'].indexOf(k) >= 0 ? 'op' : '';
+      return '<button type="button" class="' + cls + '" data-action="calc-key" data-key="' + k + '">' + k + '</button>';
+    }).join('');
+    return tabs + '<div class="card">' +
+      '<div class="calc-screen"><small>' + Charts.esc(c.expr || '') + '</small><b>' + Charts.esc(c.display || '0') + '</b></div>' +
+      '<div class="calc-pad">' + pad + '</div>' +
+      '<button type="button" class="calc-eq" data-action="calc-key" data-key="=">=</button></div>';
+  }
+};
+</script>

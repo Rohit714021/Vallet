@@ -9,6 +9,9 @@ import com.example.data.local.AccountEntity
 import com.example.data.local.AccountKind
 import com.example.data.local.CategoryEntity
 import com.example.data.local.CategoryType
+import com.example.data.local.InsurancePolicyEntity
+import com.example.data.local.InvestmentAssetEntity
+import com.example.data.local.LoanAccountEntity
 import com.example.data.local.LoanDirection
 import com.example.data.local.NeedWantType
 import com.example.data.local.PersonEntity
@@ -18,6 +21,8 @@ import com.example.data.local.SplitCodec
 import com.example.data.local.SplitShare
 import com.example.data.local.SubCategoryEntity
 import com.example.data.local.TransactionEntity
+import com.example.data.local.TransactionNature
+import com.example.data.local.isInvestmentAccount
 import com.example.data.prefs.CurrencyFormatter
 import com.example.data.prefs.VaultCurrency
 import com.example.data.prefs.VaultPreferences
@@ -69,6 +74,10 @@ data class EntryDraft(
   val splitEnabled: Boolean = false,
   val shares: List<SplitShareDraft> = emptyList(),
   val repeatFrequency: RecurrenceFrequency? = null,
+  val linkedAssetId: Long? = null,
+  val linkedLoanId: Long? = null,
+  val linkedInsuranceId: Long? = null,
+  val transactionNature: TransactionNature? = null,
   val initialized: Boolean = false,
 )
 
@@ -77,13 +86,46 @@ data class EntriesFilterState(
   val fromDateMillis: Long? = null,
   val toDateMillis: Long? = null,
   val accountId: Long? = null,
+  val categoryId: Long? = null,
+  val subCategoryId: Long? = null,
   val importantOnly: Boolean = false,
 )
 
+fun filterEntries(
+  snapshot: VaultSnapshot,
+  filter: EntriesFilterState,
+): List<TransactionEntity> {
+  val q = filter.query.trim().lowercase()
+  val fromStartMillis = filter.fromDateMillis
+  val toEndMillis = filter.toDateMillis
+  return snapshot.transactions.filter { tx ->
+    if (fromStartMillis != null && tx.timestamp < fromStartMillis) return@filter false
+    if (toEndMillis != null && tx.timestamp > toEndMillis) return@filter false
+    if (filter.importantOnly && !tx.important) return@filter false
+    if (filter.accountId != null && tx.fromAccountId != filter.accountId && tx.toAccountId != filter.accountId) {
+      return@filter false
+    }
+    val sub = snapshot.subCategoryMap[tx.subCategoryId]
+    if (filter.categoryId != null && sub?.categoryId != filter.categoryId) {
+      return@filter false
+    }
+    if (filter.subCategoryId != null && tx.subCategoryId != filter.subCategoryId) {
+      return@filter false
+    }
+    if (q.isNotEmpty()) {
+      val cat = sub?.let { snapshot.categoryMap[it.categoryId] }
+      val person = snapshot.personMap[tx.personId]
+      val haystack = listOfNotNull(tx.note, sub?.name, cat?.name, person?.name).joinToString(" ").lowercase()
+      if (!haystack.contains(q)) return@filter false
+    }
+    true
+  }
+}
+
 enum class MoneySubTab(val label: String) {
-  ACCOUNTS("Accounts"),
-  PEOPLE("People"),
-  NET_WORTH("Net worth"),
+  CONSOLE("Console"),
+  INVESTMENTS("Accounts"),
+  NET_WORTH("Net Worth"),
 }
 
 data class BudgetWarningBanner(
@@ -112,7 +154,7 @@ data class TrackerUiState(
   val dashboardFromMillis: Long = defaultMonthStartMillis(),
   val dashboardToMillis: Long = defaultMonthEndMillis(),
   val trendRange: DashboardTrendRange = DashboardTrendRange.SIX_MONTHS,
-  val moneySubTab: MoneySubTab = MoneySubTab.NET_WORTH,
+  val moneySubTab: MoneySubTab = MoneySubTab.CONSOLE,
   val csvImportPreview: CsvImportPreview? = null,
   val toastMessage: String? = null,
 )
@@ -127,7 +169,7 @@ class TrackerViewModel(
   private val dashboardMonthFlow = MutableStateFlow(YearMonth.now())
   private val dashboardRangeFlow = MutableStateFlow(defaultMonthStartMillis() to defaultMonthEndMillis())
   private val trendRangeFlow = MutableStateFlow(DashboardTrendRange.SIX_MONTHS)
-  private val moneySubTabFlow = MutableStateFlow(MoneySubTab.NET_WORTH)
+  private val moneySubTabFlow = MutableStateFlow(MoneySubTab.CONSOLE)
   private val csvImportPreviewFlow = MutableStateFlow<CsvImportPreview?>(null)
   private val toastFlow = MutableStateFlow<String?>(null)
 
@@ -212,9 +254,20 @@ class TrackerViewModel(
     val cat = sub?.let { snapshot.categoryMap[it.categoryId] }
     val type = cat?.type ?: CategoryType.EXPENSE
     val incoming = type == CategoryType.INCOME ||
-      (type == CategoryType.INVESTMENT && tx.fromAccountId == null) ||
       (type == CategoryType.LOAN && tx.loanDirection == LoanDirection.GET)
-    val mainAccId = if (incoming) tx.toAccountId else tx.fromAccountId
+    val mainAccId = when (type) {
+      CategoryType.TRANSFER, CategoryType.INVESTMENT -> tx.fromAccountId
+      else -> if (incoming) tx.toAccountId else tx.fromAccountId
+    }
+    val destAccId = when (type) {
+      CategoryType.TRANSFER, CategoryType.INVESTMENT -> tx.toAccountId
+      else -> null
+    }
+    val resolvedDirection = when (type) {
+      CategoryType.INVESTMENT -> if (LedgerEngine.isInvestmentWithdrawal(snapshot, tx)) LoanDirection.GET else LoanDirection.GIVE
+      CategoryType.LOAN -> tx.loanDirection ?: LoanDirection.GIVE
+      else -> LoanDirection.GIVE
+    }
     val splitShares = SplitCodec.decode(tx.splitJson)
 
     draftFlow.value = EntryDraft(
@@ -222,15 +275,11 @@ class TrackerViewModel(
       timestampMillis = tx.timestamp,
       selfTransfer = type == CategoryType.TRANSFER,
       accountId = mainAccId,
-      externalAccountSelected = mainAccId == null && type != CategoryType.TRANSFER,
-      toAccountId = if (type == CategoryType.TRANSFER) tx.toAccountId else null,
+      externalAccountSelected = mainAccId == null && destAccId == null && type != CategoryType.TRANSFER,
+      toAccountId = destAccId,
       categoryId = sub?.categoryId,
       subCategoryId = tx.subCategoryId,
-      direction = when (type) {
-        CategoryType.INVESTMENT -> if (tx.fromAccountId != null) LoanDirection.GIVE else LoanDirection.GET
-        CategoryType.LOAN -> tx.loanDirection ?: LoanDirection.GIVE
-        else -> LoanDirection.GIVE
-      },
+      direction = resolvedDirection,
       loanPersonId = tx.loanPersonId,
       important = tx.important,
       amountInput = CurrencyFormatter.paiseToInputString(tx.amountPaise),
@@ -244,6 +293,10 @@ class TrackerViewModel(
           manual = true,
         )
       },
+      linkedAssetId = tx.linkedAssetId,
+      linkedLoanId = tx.linkedLoanId,
+      linkedInsuranceId = tx.linkedInsuranceId,
+      transactionNature = tx.transactionNature,
       initialized = true,
     )
   }
@@ -299,7 +352,7 @@ class TrackerViewModel(
     if (enabled) {
       val transferCat = snapshot.categories.firstOrNull { it.type == CategoryType.TRANSFER }
       if (transferCat == null) {
-        showToast("Add a Self Transfer category in Setup first.")
+        showToast("Add a Transaction category in Setup first.")
         return
       }
       val transferSub = snapshot.subCategories.firstOrNull { it.categoryId == transferCat.id }
@@ -337,14 +390,22 @@ class TrackerViewModel(
   fun selectCategory(categoryId: Long?) {
     val snapshot = uiState.value.snapshot
     val cat = categoryId?.let { snapshot.categoryMap[it] }
-    draftFlow.update {
-      it.copy(
+    draftFlow.update { current ->
+      val defaultInvTo = if (cat?.type == CategoryType.INVESTMENT && current.toAccountId == null) {
+        snapshot.accounts.firstOrNull { !it.archived && it.kind.isInvestmentAccount() && it.id != current.accountId }?.id
+      } else current.toAccountId
+      current.copy(
         categoryId = categoryId,
         subCategoryId = null,
         selfTransfer = cat?.type == CategoryType.TRANSFER,
         direction = LoanDirection.GIVE,
+        toAccountId = if (cat?.type == CategoryType.INVESTMENT || cat?.type == CategoryType.TRANSFER) defaultInvTo else null,
         loanPersonId = null,
-        externalAccountSelected = if (cat?.type != CategoryType.EXPENSE && cat?.type != CategoryType.LOAN) false else it.externalAccountSelected,
+        linkedAssetId = if (cat?.type == CategoryType.INVESTMENT) current.linkedAssetId else null,
+        linkedLoanId = if (cat?.type == CategoryType.LOAN) current.linkedLoanId else null,
+        linkedInsuranceId = if (cat?.type == CategoryType.INSURANCE || cat?.type == CategoryType.EXPENSE) current.linkedInsuranceId else null,
+        transactionNature = null,
+        externalAccountSelected = if (cat?.type != CategoryType.EXPENSE && cat?.type != CategoryType.LOAN && cat?.type != CategoryType.INSURANCE) false else current.externalAccountSelected,
       )
     }
   }
@@ -355,22 +416,167 @@ class TrackerViewModel(
     val cat = snapshot.categoryMap[sub.categoryId] ?: return
     draftFlow.update { current ->
       val directionChangedCat = current.categoryId != cat.id
+      val defaultInvTo = if (cat.type == CategoryType.INVESTMENT && current.toAccountId == null) {
+        snapshot.accounts.firstOrNull { !it.archived && it.kind.isInvestmentAccount() && it.id != current.accountId }?.id
+      } else current.toAccountId
       current.copy(
         categoryId = cat.id,
         subCategoryId = sub.id,
         selfTransfer = cat.type == CategoryType.TRANSFER,
         direction = if (directionChangedCat) LoanDirection.GIVE else current.direction,
-        externalAccountSelected = if (cat.type != CategoryType.EXPENSE && cat.type != CategoryType.LOAN) false else current.externalAccountSelected,
+        toAccountId = if (cat.type == CategoryType.INVESTMENT || cat.type == CategoryType.TRANSFER) defaultInvTo else null,
+        linkedAssetId = if (cat.type == CategoryType.INVESTMENT) current.linkedAssetId else null,
+        linkedLoanId = if (cat.type == CategoryType.LOAN || sub.paysLoan) current.linkedLoanId else null,
+        linkedInsuranceId = if (cat.type == CategoryType.INSURANCE || cat.type == CategoryType.EXPENSE) current.linkedInsuranceId else null,
+        transactionNature = if (directionChangedCat) null else current.transactionNature,
+        externalAccountSelected = if (cat.type != CategoryType.EXPENSE && cat.type != CategoryType.LOAN && cat.type != CategoryType.INSURANCE) false else current.externalAccountSelected,
       )
     }
   }
 
   fun setDirection(direction: LoanDirection) {
-    draftFlow.update { it.copy(direction = direction) }
+    val snapshot = uiState.value.snapshot
+    draftFlow.update { current ->
+      if (current.direction == direction) return@update current
+      val catType = current.categoryId?.let { snapshot.categoryMap[it]?.type }
+      if (catType == CategoryType.INVESTMENT) {
+        val nextNature = when {
+          current.linkedAssetId == null -> current.transactionNature
+          direction == LoanDirection.GET -> TransactionNature.SELL
+          else -> TransactionNature.BUY
+        }
+        current.copy(
+          direction = direction,
+          accountId = current.toAccountId,
+          toAccountId = current.accountId,
+          transactionNature = nextNature,
+        )
+      } else {
+        current.copy(direction = direction)
+      }
+    }
   }
 
   fun selectLoanPerson(personId: Long?) {
     draftFlow.update { it.copy(loanPersonId = personId) }
+  }
+
+  fun selectLinkedAsset(assetId: Long?) {
+    draftFlow.update { current ->
+      val nextNature = when {
+        assetId == null -> null
+        current.transactionNature != null -> current.transactionNature
+        current.direction == LoanDirection.GET -> TransactionNature.SELL
+        else -> TransactionNature.BUY
+      }
+      current.copy(
+        linkedAssetId = assetId,
+        transactionNature = nextNature,
+      )
+    }
+  }
+
+  fun selectLinkedLoan(loanId: Long?) {
+    draftFlow.update { current ->
+      current.copy(
+        linkedLoanId = loanId,
+        transactionNature = if (loanId != null) (current.transactionNature ?: TransactionNature.EMI_PRINCIPAL) else null,
+      )
+    }
+  }
+
+  fun selectLinkedInsurance(policyId: Long?) {
+    draftFlow.update { current ->
+      current.copy(
+        linkedInsuranceId = policyId,
+        transactionNature = if (policyId != null) TransactionNature.PREMIUM_PAYMENT else null,
+      )
+    }
+  }
+
+  fun setTransactionNature(nature: TransactionNature?) {
+    draftFlow.update { current ->
+      val nextDir = when (nature) {
+        TransactionNature.SELL, TransactionNature.REDEMPTION, TransactionNature.DIVIDEND, TransactionNature.INTEREST -> LoanDirection.GET
+        TransactionNature.BUY, TransactionNature.CONTRIBUTION -> LoanDirection.GIVE
+        else -> current.direction
+      }
+      current.copy(transactionNature = nature, direction = nextDir)
+    }
+  }
+
+  fun prefillAssetTransaction(assetId: Long, nature: TransactionNature) {
+    val snapshot = uiState.value.snapshot
+    val asset = snapshot.investmentAssetMap[assetId] ?: return
+    val invCat = snapshot.categories.firstOrNull { it.type == CategoryType.INVESTMENT }
+    val invSub = invCat?.let { cat ->
+      snapshot.subCategories.firstOrNull {
+        it.categoryId == cat.id && it.name.contains(asset.subType, ignoreCase = true)
+      } ?: snapshot.subCategories.firstOrNull { it.categoryId == cat.id }
+    }
+    if (invSub == null) {
+      showToast("Add an Investment category & sub category in Setup first.")
+      return
+    }
+    val base = freshDraft(snapshot, uiState.value.settings)
+    val isInflow = nature == TransactionNature.SELL ||
+      nature == TransactionNature.REDEMPTION ||
+      nature == TransactionNature.DIVIDEND ||
+      nature == TransactionNature.INTEREST
+    val bankAccId = base.accountId
+    draftFlow.value = base.copy(
+      categoryId = invSub.categoryId,
+      subCategoryId = invSub.id,
+      direction = if (isInflow) LoanDirection.GET else LoanDirection.GIVE,
+      accountId = if (isInflow) null else bankAccId,
+      toAccountId = if (isInflow) bankAccId else null,
+      linkedAssetId = asset.id,
+      transactionNature = nature,
+      note = "${nature.label}: ${asset.name}",
+    )
+  }
+
+  fun prefillLoanRepayment(loanId: Long) {
+    val snapshot = uiState.value.snapshot
+    val loan = snapshot.loanAccountMap[loanId] ?: return
+    val loanCat = snapshot.categories.firstOrNull { it.type == CategoryType.LOAN }
+    val loanSub = loanCat?.let { cat -> snapshot.subCategories.firstOrNull { it.categoryId == cat.id } }
+    if (loanSub == null) {
+      showToast("Add a Loan sub category in Setup first.")
+      return
+    }
+    val base = freshDraft(snapshot, uiState.value.settings)
+    val amt = if (loan.emiAmountPaise > 0L) loan.emiAmountPaise else loan.currentOutstandingPaise
+    draftFlow.value = base.copy(
+      categoryId = loanSub.categoryId,
+      subCategoryId = loanSub.id,
+      direction = LoanDirection.GIVE,
+      linkedLoanId = loan.id,
+      transactionNature = TransactionNature.EMI_PRINCIPAL,
+      amountInput = if (amt > 0L) CurrencyFormatter.paiseToInputString(amt) else "",
+      note = "EMI: ${loan.name}",
+    )
+  }
+
+  fun prefillInsurancePremium(policyId: Long) {
+    val snapshot = uiState.value.snapshot
+    val policy = snapshot.insurancePolicyMap[policyId] ?: return
+    val insCat = snapshot.categories.firstOrNull { it.type == CategoryType.INSURANCE }
+      ?: snapshot.categories.firstOrNull { it.name.contains("insur", ignoreCase = true) }
+    val insSub = insCat?.let { cat -> snapshot.subCategories.firstOrNull { it.categoryId == cat.id } }
+    if (insSub == null) {
+      showToast("Add an Insurance sub category in Setup first.")
+      return
+    }
+    val base = freshDraft(snapshot, uiState.value.settings)
+    draftFlow.value = base.copy(
+      categoryId = insSub.categoryId,
+      subCategoryId = insSub.id,
+      linkedInsuranceId = policy.id,
+      transactionNature = TransactionNature.PREMIUM_PAYMENT,
+      amountInput = if (policy.premiumAmountPaise > 0L) CurrencyFormatter.paiseToInputString(policy.premiumAmountPaise) else "",
+      note = "Premium: ${policy.policyName}",
+    )
   }
 
   fun setImportant(important: Boolean) {
@@ -485,8 +691,8 @@ class TrackerViewModel(
     val cat = state.snapshot.categoryMap[sub.categoryId] ?: return null
     val type = cat.type
     val amountPaise = CurrencyFormatter.parseToPaise(d.amountInput) ?: 0L
-    val incoming = type == CategoryType.INCOME ||
-      ((type == CategoryType.INVESTMENT || type == CategoryType.LOAN) && d.direction == LoanDirection.GET)
+    val incomingSingle = type == CategoryType.INCOME ||
+      (type == CategoryType.LOAN && d.direction == LoanDirection.GET)
     val mainAcc = if (d.externalAccountSelected) null else d.accountId
     val splitJson = if (type == CategoryType.EXPENSE && d.splitEnabled) {
       SplitCodec.encode(
@@ -504,18 +710,26 @@ class TrackerViewModel(
       timestamp = d.timestampMillis,
       amountPaise = amountPaise,
       subCategoryId = subId,
-      fromAccountId = if (type == CategoryType.TRANSFER || !incoming) mainAcc else null,
+      fromAccountId = when {
+        type == CategoryType.TRANSFER || type == CategoryType.INVESTMENT -> mainAcc
+        incomingSingle -> null
+        else -> mainAcc
+      },
       toAccountId = when {
-        type == CategoryType.TRANSFER -> d.toAccountId
-        incoming -> mainAcc
+        type == CategoryType.TRANSFER || type == CategoryType.INVESTMENT -> d.toAccountId
+        incomingSingle -> mainAcc
         else -> null
       },
       personId = d.personId ?: state.snapshot.selfPerson?.id ?: 0L,
       important = d.important,
       note = d.note.trim(),
-      loanDirection = if (type == CategoryType.LOAN) d.direction else null,
+      loanDirection = if (type == CategoryType.LOAN || type == CategoryType.INVESTMENT) d.direction else null,
       loanPersonId = if (type == CategoryType.LOAN || sub.paysLoan) d.loanPersonId else null,
       splitJson = splitJson,
+      linkedAssetId = if (type == CategoryType.INVESTMENT) d.linkedAssetId else null,
+      linkedLoanId = if (type == CategoryType.LOAN || sub.paysLoan) d.linkedLoanId else null,
+      linkedInsuranceId = if (type == CategoryType.INSURANCE || type == CategoryType.EXPENSE) d.linkedInsuranceId else null,
+      transactionNature = d.transactionNature,
     )
   }
 
@@ -549,7 +763,7 @@ class TrackerViewModel(
     val state = uiState.value
     val d = state.draft
     val catType = d.categoryId?.let { state.snapshot.categoryMap[it]?.type }
-    if (d.accountId == null && !d.externalAccountSelected && catType != CategoryType.TRANSFER) {
+    if (d.accountId == null && d.toAccountId == null && !d.externalAccountSelected && catType != CategoryType.TRANSFER) {
       showToast("Choose an account.")
       return
     }
@@ -637,6 +851,12 @@ class TrackerViewModel(
     dashboardRangeFlow.value = defaultMonthStartMillis(nextYm) to defaultMonthEndMillis(nextYm)
   }
 
+  fun shiftDashboardYear(delta: Int) {
+    val nextYm = dashboardMonthFlow.value.plusYears(delta.toLong())
+    dashboardMonthFlow.value = nextYm
+    dashboardRangeFlow.value = defaultMonthStartMillis(nextYm) to defaultMonthEndMillis(nextYm)
+  }
+
   fun setTrendRange(range: DashboardTrendRange) {
     trendRangeFlow.value = range
   }
@@ -660,13 +880,14 @@ class TrackerViewModel(
   fun deletePerson(id: Long) {
     viewModelScope.launch {
       repository.deletePerson(id)
-      showToast("Removed person")
+      showToast("Removed entity")
     }
   }
 
-  fun saveAccount(account: AccountEntity) {
+  fun saveAccount(account: AccountEntity, onCreated: ((Long) -> Unit)? = null) {
     viewModelScope.launch {
-      repository.saveAccount(account)
+      val id = repository.saveAccount(account)
+      onCreated?.invoke(id)
       showToast("Saved ${account.name}")
     }
   }
@@ -831,6 +1052,58 @@ class TrackerViewModel(
     viewModelScope.launch {
       repository.saveValuation(subCategoryId, valuePaise)
       showToast("Updated market value")
+    }
+  }
+
+  fun saveInvestmentAsset(asset: InvestmentAssetEntity, onCreated: ((Long) -> Unit)? = null) {
+    viewModelScope.launch {
+      val id = repository.saveInvestmentAsset(asset)
+      onCreated?.invoke(id)
+      showToast("Saved asset: ${asset.name}")
+    }
+  }
+
+  fun deleteInvestmentAsset(id: Long) {
+    viewModelScope.launch {
+      repository.deleteInvestmentAsset(id)
+      showToast("Removed investment asset")
+    }
+  }
+
+  fun updateAssetValuation(assetId: Long, newValuePaise: Long) {
+    viewModelScope.launch {
+      repository.updateAssetValuation(assetId, newValuePaise)
+      showToast("Updated asset valuation")
+    }
+  }
+
+  fun saveLoanAccount(loan: LoanAccountEntity, onCreated: ((Long) -> Unit)? = null) {
+    viewModelScope.launch {
+      val id = repository.saveLoanAccount(loan)
+      onCreated?.invoke(id)
+      showToast("Saved loan: ${loan.name}")
+    }
+  }
+
+  fun deleteLoanAccount(id: Long) {
+    viewModelScope.launch {
+      repository.deleteLoanAccount(id)
+      showToast("Removed loan account")
+    }
+  }
+
+  fun saveInsurancePolicy(policy: InsurancePolicyEntity, onCreated: ((Long) -> Unit)? = null) {
+    viewModelScope.launch {
+      val id = repository.saveInsurancePolicy(policy)
+      onCreated?.invoke(id)
+      showToast("Saved policy: ${policy.policyName}")
+    }
+  }
+
+  fun deleteInsurancePolicy(id: Long) {
+    viewModelScope.launch {
+      repository.deleteInsurancePolicy(id)
+      showToast("Removed insurance policy")
     }
   }
 

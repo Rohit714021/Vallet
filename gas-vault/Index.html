@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#000000">
+  <title>Vault · Personal Finance</title>
+  <?!= include('Styles'); ?>
+</head>
+<body>
+  <div id="pinGate" class="pin-gate" hidden aria-label="PIN Lock Screen">
+    <div class="pin-card">
+      <div class="pin-brand"><span class="brand-dot" aria-hidden="true"></span><b>Vault</b></div>
+      <h1>Vault Locked</h1>
+      <p class="muted">Enter your PIN to access your private ledger.</p>
+      <input id="pinInput" type="password" inputmode="numeric" maxlength="8" placeholder="••••" aria-label="Enter PIN">
+      <button type="button" class="btn primary full" id="pinUnlockBtn">Unlock</button>
+      <p id="pinError" class="bad-txt" hidden></p>
+    </div>
+  </div>
+
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Primary Navigation">
+      <div class="brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <b>Vault</b>
+      </div>
+      <nav class="side-nav">
+        <button type="button" data-tab="dashboard" aria-label="Dashboard"><span>◔</span>Dashboard</button>
+        <button type="button" data-tab="entries" aria-label="Entries"><span>☰</span>Entries</button>
+        <button type="button" data-tab="wealth" aria-label="Wealth"><span>◆</span>Wealth</button>
+        <button type="button" data-tab="setup" aria-label="Setup"><span>⚙</span>Setup</button>
+      </nav>
+      <button type="button" class="btn primary full side-add" id="sideAddBtn" aria-label="Add Entry">+ Add Entry</button>
+    </aside>
+
+    <div class="content-wrap">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="hdr-btn" id="backBtn" hidden aria-label="Go Back">← Back</button>
+          <h1 id="pageTitle">Dashboard</h1>
+        </div>
+        <div class="topbar-right">
+          <span id="syncSpinner" class="spinner" hidden aria-label="Syncing"></span>
+          <button type="button" class="hdr-btn" id="calcBtn" aria-label="Open Calculators">Calculators</button>
+        </div>
+      </header>
+
+      <main id="view" class="view" aria-live="polite">
+        <div class="skeleton-card"></div>
+        <div class="skeleton-card short"></div>
+      </main>
+    </div>
+  </div>
+
+  <button type="button" id="fab" class="fab" aria-label="Add new entry">+</button>
+
+  <nav class="bottom-nav" aria-label="Mobile Navigation">
+    <button type="button" data-tab="dashboard" aria-label="Dashboard"><i>◔</i><span>Dashboard</span></button>
+    <button type="button" data-tab="entries" aria-label="Entries"><i>☰</i><span>Entries</span></button>
+    <button type="button" data-tab="wealth" aria-label="Wealth"><i>◆</i><span>Wealth</span></button>
+    <button type="button" data-tab="setup" aria-label="Setup"><i>⚙</i><span>Setup</span></button>
+  </nav>
+
+  <div id="modal" class="modal-backdrop" hidden role="dialog" aria-modal="true"></div>
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <?!= include('Charts'); ?>
+  <?!= include('Ui'); ?>
+  <?!= include('App'); ?>
+</body>
+</html>

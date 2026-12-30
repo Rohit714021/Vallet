@@ -96,6 +96,9 @@ interface TransactionDao {
   @Query("SELECT * FROM transactions ORDER BY timestamp DESC, id DESC")
   suspend fun getAllOnce(): List<TransactionEntity>
 
+  @Query("SELECT * FROM transactions WHERE id = :id LIMIT 1")
+  suspend fun getById(id: Long): TransactionEntity?
+
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insert(tx: TransactionEntity): Long
 
@@ -154,5 +157,68 @@ interface RecurringRuleDao {
   suspend fun updateAll(rules: List<RecurringRuleEntity>)
 
   @Query("DELETE FROM recurring_rules WHERE id = :id")
+  suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface InvestmentAssetDao {
+  @Query("SELECT * FROM investment_assets ORDER BY isActive DESC, currentValuePaise DESC, id ASC")
+  fun observeAll(): Flow<List<InvestmentAssetEntity>>
+
+  @Query("SELECT * FROM investment_assets ORDER BY isActive DESC, currentValuePaise DESC, id ASC")
+  suspend fun getAllOnce(): List<InvestmentAssetEntity>
+
+  @Query("SELECT * FROM investment_assets WHERE id = :id LIMIT 1")
+  suspend fun getById(id: Long): InvestmentAssetEntity?
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insert(asset: InvestmentAssetEntity): Long
+
+  @Update
+  suspend fun update(asset: InvestmentAssetEntity)
+
+  @Query("DELETE FROM investment_assets WHERE id = :id")
+  suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface LoanAccountDao {
+  @Query("SELECT * FROM loan_accounts ORDER BY isClosed ASC, currentOutstandingPaise DESC, id ASC")
+  fun observeAll(): Flow<List<LoanAccountEntity>>
+
+  @Query("SELECT * FROM loan_accounts ORDER BY isClosed ASC, currentOutstandingPaise DESC, id ASC")
+  suspend fun getAllOnce(): List<LoanAccountEntity>
+
+  @Query("SELECT * FROM loan_accounts WHERE id = :id LIMIT 1")
+  suspend fun getById(id: Long): LoanAccountEntity?
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insert(loan: LoanAccountEntity): Long
+
+  @Update
+  suspend fun update(loan: LoanAccountEntity)
+
+  @Query("DELETE FROM loan_accounts WHERE id = :id")
+  suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface InsurancePolicyDao {
+  @Query("SELECT * FROM insurance_policies ORDER BY isActive DESC, dueDate ASC, id ASC")
+  fun observeAll(): Flow<List<InsurancePolicyEntity>>
+
+  @Query("SELECT * FROM insurance_policies ORDER BY isActive DESC, dueDate ASC, id ASC")
+  suspend fun getAllOnce(): List<InsurancePolicyEntity>
+
+  @Query("SELECT * FROM insurance_policies WHERE id = :id LIMIT 1")
+  suspend fun getById(id: Long): InsurancePolicyEntity?
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insert(policy: InsurancePolicyEntity): Long
+
+  @Update
+  suspend fun update(policy: InsurancePolicyEntity)
+
+  @Query("DELETE FROM insurance_policies WHERE id = :id")
   suspend fun deleteById(id: Long)
 }
