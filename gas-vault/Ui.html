@@ -224,7 +224,8 @@ const Ui = {
     }).join('') : '<p class="empty-note">No matching entries.</p>';
 
     return filterCard + '<div class="card">' +
-      '<div class="card-hdr"><b>' + list.length + ' Entries</b><span class="muted">Total: ' + MoneyUtil.formatPaise(total) + '</span></div>' +
+      '<div class="card-hdr"><div><b>' + list.length + ' Entries</b> <span class="muted">· Total: ' + MoneyUtil.formatPaise(total) + '</span></div>' +
+      '<button type="button" class="pill-toggle" data-action="open-bulk-update">Bulk Update</button></div>' +
       rowsHtml + '</div>';
   },
 
@@ -670,7 +671,7 @@ const Ui = {
       '<button type="button" class="star-btn ' + (d.important ? 'on' : '') + '" data-action="toggle-draft-star" aria-label="Mark important">★</button>' +
       '<button type="button" class="btn primary full" data-action="save-entry">' + (d.id ? 'Update Entry' : 'Save Entry') + '</button>' +
       '</div>' +
-      (d.id ? '<button type="button" class="btn danger full" style="margin-top:8px" data-action="delete-entry" data-id="' + d.id + '">Delete Entry</button>' : '') +
+      (d.id ? '<div class="two" style="margin-top:8px"><button type="button" class="btn full" data-action="bulk-update-from-entry">Bulk Update</button><button type="button" class="btn danger full" data-action="delete-entry" data-id="' + d.id + '">Delete Entry</button></div>' : '') +
       '</div>';
   },
 

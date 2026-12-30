@@ -196,6 +196,108 @@ function runUnitTests() {
     assertClose_(bs.accounts[2].sharePct, 100, 0.01, 'Card 100% of due');
   });
 
+  test('BulkUpdateEngine: exact description + time range match, patch, split guard & asset delta', function () {
+    const snap = {
+      Entities: [{ id: 1, name: 'Me', isSelf: true }, { id: 2, name: 'Vendor', isSelf: false }],
+      Accounts: [
+        { id: 1, name: 'HDFC', kind: 'BANK', ownerPersonId: 1, openingBalancePaise: 1000000 },
+        { id: 2, name: 'ICICI', kind: 'BANK', ownerPersonId: 1, openingBalancePaise: 500000 }
+      ],
+      Categories: [
+        { id: 1, name: 'Food', type: 'EXPENSE' },
+        { id: 2, name: 'Investment', type: 'INVESTMENT' }
+      ],
+      SubCategories: [
+        { id: 10, categoryId: 1, name: 'Coffee' },
+        { id: 11, categoryId: 1, name: 'Dining' },
+        { id: 20, categoryId: 2, name: 'SIP' }
+      ],
+      InvestmentAssets: [{ id: 100, name: 'Nifty 50', currentValuePaise: 500000 }],
+      LoanAccounts: [],
+      InsurancePolicies: [],
+      Transactions: [
+        { id: 1, timestamp: '2026-01-10T09:00', amountPaise: 25000, subCategoryId: 10, fromAccountId: 1, toAccountId: null, personId: 1, important: false, note: 'Starbucks' },
+        { id: 2, timestamp: '2026-01-15T18:30', amountPaise: 30000, subCategoryId: 10, fromAccountId: 1, toAccountId: null, personId: 1, important: false, note: '  starbucks ' },
+        { id: 3, timestamp: '2026-02-01T09:00', amountPaise: 40000, subCategoryId: 10, fromAccountId: 1, toAccountId: null, personId: 1, important: false, note: 'Starbucks' },
+        { id: 4, timestamp: '2026-01-12T10:00', amountPaise: 100000, subCategoryId: 20, fromAccountId: 1, toAccountId: null, personId: 1, important: false, note: 'Monthly SIP', linkedAssetId: 100, transactionNature: 'BUY' },
+        { id: 5, timestamp: '2026-01-20T10:00', amountPaise: 100000, subCategoryId: 20, fromAccountId: 1, toAccountId: null, personId: 1, important: false, note: 'Monthly SIP', linkedAssetId: 100, transactionNature: 'BUY' }
+      ],
+      TransactionSplits: [
+        { id: 1, transactionId: 3, personId: 1, sharePaise: 20000 },
+        { id: 2, transactionId: 3, personId: 2, sharePaise: 20000 }
+      ]
+    };
+    const m = BulkUpdateEngine.match(snap, { description: 'STARBUCKS', fromAt: '2026-01-01', toAt: '2026-01-31' });
+    assertEq_(m.error, null, 'no match error');
+    assertEq_(m.rows.length, 2, 'matches 2 trimmed case-insensitive rows in range');
+    assertEq_(m.totalPaise, 55000, 'matched total');
+
+    const bad = BulkUpdateEngine.plan(snap, { description: 'Starbucks', fromAt: '2026-02-01', toAt: '2026-02-28' }, { amountText: '500' });
+    assertTrue_(!!bad.error && bad.error.indexOf('split') >= 0, 'guards split amount update');
+
+    const plan = BulkUpdateEngine.plan(snap, { description: 'starbucks', fromAt: '2026-01-01T00:00', toAt: '2026-01-31T23:59' }, {
+      newNote: 'Cafe Coffee', subCategoryId: '11', fromAccountId: '2', amountText: '350.00', important: 'true'
+    });
+    assertEq_(plan.error, null, 'plan succeeds');
+    assertEq_(plan.count, 2, 'updated 2 rows');
+    const u1 = plan.nextTransactions.find(function (t) { return t.id === 1; });
+    assertEq_(u1.note, 'Cafe Coffee', 'note updated');
+    assertEq_(u1.subCategoryId, 11, 'subCategory updated');
+    assertEq_(u1.fromAccountId, 2, 'fromAccount updated');
+    assertEq_(u1.amountPaise, 35000, 'amount updated');
+    assertTrue_(u1.important, 'important marked');
+    const untouched = plan.nextTransactions.find(function (t) { return t.id === 3; });
+    assertEq_(untouched.note, 'Starbucks', 'out-of-range row untouched');
+
+    const assetPlan = BulkUpdateEngine.plan(snap, { description: 'Monthly SIP', fromAt: '2026-01-01', toAt: '2026-01-31' }, { amountText: '1500' });
+    assertEq_(assetPlan.error, null, 'asset plan ok');
+    assertTrue_(assetPlan.assetsDirty, 'assets marked dirty');
+    assertEq_(assetPlan.nextAssets[0].currentValuePaise, 600000, 'asset delta accumulated (+500 * 2)');
+
+    // Linking existing Investment/Loan/Insurance entries without changing amount
+    const linkSnap = {
+      Entities: [{ id: 1, name: 'Me', isSelf: true }],
+      Accounts: [{ id: 1, name: 'HDFC', kind: 'BANK', ownerPersonId: 1, openingBalancePaise: 1000000 }],
+      Categories: [
+        { id: 1, name: 'Inv', type: 'INVESTMENT' },
+        { id: 2, name: 'Loan', type: 'LOAN' },
+        { id: 3, name: 'Insurance', type: 'INSURANCE' }
+      ],
+      SubCategories: [
+        { id: 10, categoryId: 1, name: 'SIP' },
+        { id: 20, categoryId: 2, name: 'Home EMI' },
+        { id: 30, categoryId: 3, name: 'Term' }
+      ],
+      InvestmentAssets: [{ id: 10, name: 'PPF', currentValuePaise: 200000 }],
+      LoanAccounts: [{ id: 20, name: 'Home Loan', currentOutstandingPaise: 500000, isClosed: false }],
+      InsurancePolicies: [{ id: 30, policyName: 'Term Life', premiumFrequency: 'ANNUALLY', dueDate: '2026-03-01T09:00', lastPaidDate: '' }],
+      Transactions: [
+        { id: 1, timestamp: '2026-01-05T10:00', amountPaise: 50000, subCategoryId: 10, fromAccountId: 1, toAccountId: null, personId: 1, note: 'PPF Deposit' },
+        { id: 2, timestamp: '2026-02-05T10:00', amountPaise: 50000, subCategoryId: 10, fromAccountId: 1, toAccountId: null, personId: 1, note: 'PPF Deposit' },
+        { id: 3, timestamp: '2026-01-10T10:00', amountPaise: 100000, subCategoryId: 20, fromAccountId: 1, toAccountId: null, personId: 1, note: 'EMI Pay', loanDirection: 'GIVE' },
+        { id: 4, timestamp: '2026-02-10T10:00', amountPaise: 100000, subCategoryId: 20, fromAccountId: 1, toAccountId: null, personId: 1, note: 'EMI Pay', loanDirection: 'GIVE' },
+        { id: 5, timestamp: '2025-03-01T09:00', amountPaise: 150000, subCategoryId: 30, fromAccountId: 1, toAccountId: null, personId: 1, note: 'Term Premium' },
+        { id: 6, timestamp: '2026-03-01T09:00', amountPaise: 150000, subCategoryId: 30, fromAccountId: 1, toAccountId: null, personId: 1, note: 'Term Premium' }
+      ],
+      TransactionSplits: []
+    };
+    const invLink = BulkUpdateEngine.plan(linkSnap, { description: 'PPF Deposit', fromAt: '2026-01-01', toAt: '2026-02-28' }, { linkedAssetId: '10', transactionNature: 'CONTRIBUTION' });
+    assertEq_(invLink.error, null, 'inv link ok');
+    assertTrue_(invLink.assetsDirty, 'inv link updates asset');
+    assertEq_(invLink.nextAssets[0].currentValuePaise, 300000, 'asset increased by 2 linked contributions');
+
+    const loanLink = BulkUpdateEngine.plan(linkSnap, { description: 'EMI Pay', fromAt: '2026-01-01', toAt: '2026-02-28' }, { linkedLoanId: '20', transactionNature: 'EMI_PRINCIPAL' });
+    assertEq_(loanLink.error, null, 'loan link ok');
+    assertTrue_(loanLink.loansDirty, 'loan link updates loan');
+    assertEq_(loanLink.nextLoans[0].currentOutstandingPaise, 300000, 'loan reduced by 2 linked EMI principals');
+
+    const polLink = BulkUpdateEngine.plan(linkSnap, { description: 'Term Premium', fromAt: '2025-01-01', toAt: '2026-12-31' }, { linkedInsuranceId: '30', transactionNature: 'PREMIUM_PAYMENT' });
+    assertEq_(polLink.error, null, 'policy link ok');
+    assertTrue_(polLink.policiesDirty, 'policy link updates policy');
+    assertEq_(polLink.nextPolicies[0].lastPaidDate, '2026-03-01T09:00', 'policy uses latest paid date');
+    assertEq_(polLink.nextPolicies[0].dueDate, '2027-03-01T09:00', 'policy dueDate rolls once instead of twice');
+  });
+
   const summary = 'All ' + results.length + ' tests passed:\n' + results.join('\n');
   if (typeof Logger !== 'undefined') Logger.log(summary);
   return summary;

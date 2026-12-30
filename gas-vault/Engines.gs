@@ -1225,3 +1225,198 @@ const FinanceCalculators = {
     };
   }
 };
+
+const BulkUpdateEngine = {
+  normalizeBound: function (val, isEnd) {
+    const s = String(val == null ? '' : val).trim();
+    if (!s) return '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s + (isEnd ? 'T23:59' : 'T00:00');
+    return s.slice(0, 16);
+  },
+  match: function (snap, criteria) {
+    const desc = String(criteria && criteria.description || '').trim().toLowerCase();
+    const fromAt = BulkUpdateEngine.normalizeBound(criteria && criteria.fromAt, false);
+    const toAt = BulkUpdateEngine.normalizeBound(criteria && criteria.toAt, true);
+    if (!desc) return { error: 'Enter a description to match.', rows: [], totalPaise: 0 };
+    if (fromAt && toAt && fromAt > toAt) {
+      return { error: 'From date & time must be before or equal to To date & time.', rows: [], totalPaise: 0 };
+    }
+    const rows = (snap.Transactions || []).filter(function (t) {
+      if (String(t.note || '').trim().toLowerCase() !== desc) return false;
+      const ts = String(t.timestamp || '').slice(0, 16);
+      if (fromAt && ts < fromAt) return false;
+      if (toAt && ts > toAt) return false;
+      return true;
+    }).sort(function (a, b) {
+      return String(b.timestamp).localeCompare(String(a.timestamp)) || (Number(b.id) - Number(a.id));
+    });
+    return {
+      error: null,
+      rows: rows,
+      totalPaise: MoneyUtil.sum(rows, function (t) { return t.amountPaise; })
+    };
+  },
+  hasChanges: function (patch) {
+    if (!patch) return false;
+    return !!(
+      String(patch.newNote || '').trim() !== '' ||
+      patch.subCategoryId ||
+      patch.fromAccountId ||
+      patch.toAccountId ||
+      patch.personId ||
+      String(patch.amountText == null ? '' : patch.amountText).trim() !== '' ||
+      (patch.amountPaise != null && patch.amountPaise !== '') ||
+      patch.important === true || patch.important === false ||
+      patch.important === 'true' || patch.important === 'false' ||
+      patch.loanDirection ||
+      patch.loanPersonId ||
+      patch.linkedAssetId ||
+      patch.linkedLoanId ||
+      patch.linkedInsuranceId ||
+      patch.transactionNature
+    );
+  },
+  plan: function (snap, criteria, patch) {
+    const matched = BulkUpdateEngine.match(snap, criteria);
+    if (matched.error) return { error: matched.error };
+    if (!matched.rows.length) return { error: 'No existing entries match that description and time range.' };
+    if (!BulkUpdateEngine.hasChanges(patch)) return { error: 'Choose at least one field to update.' };
+
+    const hasAmtText = String(patch.amountText == null ? '' : patch.amountText).trim() !== '';
+    const hasAmtPaise = patch.amountPaise != null && patch.amountPaise !== '';
+    const hasAmt = hasAmtText || hasAmtPaise;
+    let nextAmt = null;
+    if (hasAmt) {
+      nextAmt = hasAmtPaise ? Math.round(Number(patch.amountPaise)) : MoneyUtil.parsePaise(patch.amountText);
+      if (!isFinite(nextAmt) || nextAmt <= 0) return { error: 'Enter a valid amount above zero.' };
+    }
+
+    const newNote = String(patch.newNote == null ? '' : patch.newNote).trim();
+    const nextSubId = patch.subCategoryId ? Number(patch.subCategoryId) : null;
+    const subMap = MoneyUtil.byId(snap.SubCategories);
+    const entMap = MoneyUtil.byId(snap.Entities);
+    if (nextSubId && !subMap[nextSubId]) return { error: 'Choose a valid sub-category.' };
+    const nextPersonId = patch.personId ? Number(patch.personId) : null;
+    if (nextPersonId && !entMap[nextPersonId]) return { error: 'Choose a valid entity.' };
+
+    const nextTransactions = (snap.Transactions || []).map(function (t) { return Object.assign({}, t); });
+    const txIdxById = {};
+    nextTransactions.forEach(function (t, i) { txIdxById[Number(t.id)] = i; });
+    const nextAssets = (snap.InvestmentAssets || []).map(function (a) { return Object.assign({}, a); });
+    const nextLoans = (snap.LoanAccounts || []).map(function (l) { return Object.assign({}, l); });
+    const nextPolicies = (snap.InsurancePolicies || []).map(function (p) { return Object.assign({}, p); });
+    let assetsDirty = false, loansDirty = false, policiesDirty = false;
+    const policyLatestAt = {};
+    let updatedCount = 0;
+
+    for (let i = 0; i < matched.rows.length; i++) {
+      const prevTx = matched.rows[i];
+      const existingSplits = LedgerEngine.splitsFor(snap, prevTx.id);
+      if (hasAmt && nextAmt !== Number(prevTx.amountPaise) && existingSplits.length) {
+        return { error: 'Cannot bulk-change amount because entry on ' + prevTx.timestamp + ' has split shares.' };
+      }
+      const nextTx = Object.assign({}, prevTx);
+      if (newNote !== '') nextTx.note = newNote;
+      if (nextSubId) {
+        nextTx.subCategoryId = nextSubId;
+        const tp = LedgerEngine.typeOf(snap, nextSubId);
+        if (tp === 'LOAN' && !nextTx.loanDirection) nextTx.loanDirection = 'GIVE';
+        if (tp !== 'LOAN') { nextTx.loanPersonId = null; nextTx.loanDirection = ''; }
+      }
+      if (patch.loanDirection) nextTx.loanDirection = String(patch.loanDirection);
+      if (patch.loanPersonId === '__NONE__') nextTx.loanPersonId = null;
+      else if (patch.loanPersonId) nextTx.loanPersonId = Number(patch.loanPersonId);
+      if (patch.fromAccountId === '__NONE__') nextTx.fromAccountId = null;
+      else if (patch.fromAccountId) nextTx.fromAccountId = Number(patch.fromAccountId);
+      if (patch.toAccountId === '__NONE__') nextTx.toAccountId = null;
+      else if (patch.toAccountId) nextTx.toAccountId = Number(patch.toAccountId);
+      if (nextPersonId) nextTx.personId = nextPersonId;
+      if (hasAmt) nextTx.amountPaise = nextAmt;
+      if (patch.important === true || patch.important === 'true') nextTx.important = true;
+      else if (patch.important === false || patch.important === 'false') nextTx.important = false;
+      if (patch.linkedAssetId === '__NONE__') nextTx.linkedAssetId = null;
+      else if (patch.linkedAssetId) nextTx.linkedAssetId = Number(patch.linkedAssetId);
+      if (patch.linkedLoanId === '__NONE__') nextTx.linkedLoanId = null;
+      else if (patch.linkedLoanId) nextTx.linkedLoanId = Number(patch.linkedLoanId);
+      if (patch.linkedInsuranceId === '__NONE__') nextTx.linkedInsuranceId = null;
+      else if (patch.linkedInsuranceId) nextTx.linkedInsuranceId = Number(patch.linkedInsuranceId);
+      if (patch.transactionNature === '__NONE__') nextTx.transactionNature = '';
+      else if (patch.transactionNature) nextTx.transactionNature = String(patch.transactionNature);
+
+      const vErr = LedgerEngine.validate(snap, nextTx, existingSplits);
+      if (vErr) return { error: 'Entry on ' + prevTx.timestamp + ': ' + vErr };
+
+      const assetChanged = (Number(prevTx.linkedAssetId) || 0) !== (Number(nextTx.linkedAssetId) || 0) ||
+        String(prevTx.transactionNature || '') !== String(nextTx.transactionNature || '') ||
+        Number(prevTx.amountPaise) !== Number(nextTx.amountPaise);
+      const loanChanged = (Number(prevTx.linkedLoanId) || 0) !== (Number(nextTx.linkedLoanId) || 0) ||
+        String(prevTx.transactionNature || '') !== String(nextTx.transactionNature || '') ||
+        Number(prevTx.amountPaise) !== Number(nextTx.amountPaise);
+
+      if (assetChanged) {
+        if (prevTx.linkedAssetId) {
+          const ai = nextAssets.findIndex(function (a) { return Number(a.id) === Number(prevTx.linkedAssetId); });
+          if (ai >= 0) {
+            nextAssets[ai] = ConsoleEngine.applyAssetDelta(nextAssets[ai], prevTx.transactionNature, prevTx.amountPaise, true);
+            assetsDirty = true;
+          }
+        }
+        if (nextTx.linkedAssetId) {
+          const ai2 = nextAssets.findIndex(function (a) { return Number(a.id) === Number(nextTx.linkedAssetId); });
+          if (ai2 >= 0) {
+            nextAssets[ai2] = ConsoleEngine.applyAssetDelta(nextAssets[ai2], nextTx.transactionNature, nextTx.amountPaise, false);
+            assetsDirty = true;
+          }
+        }
+      }
+      if (loanChanged) {
+        if (prevTx.linkedLoanId) {
+          const li = nextLoans.findIndex(function (l) { return Number(l.id) === Number(prevTx.linkedLoanId); });
+          if (li >= 0) {
+            nextLoans[li] = ConsoleEngine.applyLoanDelta(nextLoans[li], prevTx.transactionNature, prevTx.amountPaise, true);
+            loansDirty = true;
+          }
+        }
+        if (nextTx.linkedLoanId) {
+          const li2 = nextLoans.findIndex(function (l) { return Number(l.id) === Number(nextTx.linkedLoanId); });
+          if (li2 >= 0) {
+            nextLoans[li2] = ConsoleEngine.applyLoanDelta(nextLoans[li2], nextTx.transactionNature, nextTx.amountPaise, false);
+            loansDirty = true;
+          }
+        }
+      }
+      if (nextTx.linkedInsuranceId && Number(prevTx.linkedInsuranceId) !== Number(nextTx.linkedInsuranceId)) {
+        const key = String(nextTx.linkedInsuranceId);
+        if (!policyLatestAt[key] || String(nextTx.timestamp) > policyLatestAt[key]) {
+          policyLatestAt[key] = String(nextTx.timestamp);
+        }
+      }
+      const tidx = txIdxById[Number(nextTx.id)];
+      if (tidx != null) {
+        nextTransactions[tidx] = nextTx;
+        updatedCount++;
+      }
+    }
+
+    Object.keys(policyLatestAt).forEach(function (polKey) {
+      const pi = nextPolicies.findIndex(function (p) { return Number(p.id) === Number(polKey); });
+      if (pi >= 0) {
+        nextPolicies[pi] = ConsoleEngine.applyInsurancePayment(nextPolicies[pi], policyLatestAt[polKey]);
+        policiesDirty = true;
+      }
+    });
+
+    return {
+      error: null,
+      count: updatedCount,
+      nextTransactions: nextTransactions,
+      nextAssets: nextAssets,
+      nextLoans: nextLoans,
+      nextPolicies: nextPolicies,
+      assetsDirty: assetsDirty,
+      loansDirty: loansDirty,
+      policiesDirty: policiesDirty
+    };
+  }
+};
+

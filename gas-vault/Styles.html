@@ -418,6 +418,14 @@ input:focus, select:focus { border-color: var(--green); }
 .calc-pad button.op { color: var(--cyan); }
 .calc-eq { width: 100%; min-height: 54px; margin-top: 8px; border: 0; border-radius: 11px; background: var(--green); color: #000000; font-size: 22px; font-weight: 800; cursor: pointer; }
 
+/* Bulk Update Modal */
+.bulk-preview { border: 1px solid var(--line); border-radius: 12px; background: #050508; padding: 10px 12px; margin: 8px 0 12px; font-size: 12.5px; }
+.bulk-preview-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-variant-numeric: tabular-nums; }
+.bulk-preview-list { display: flex; flex-direction: column; gap: 5px; max-height: 150px; overflow-y: auto; }
+.bulk-preview-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding-top: 5px; border-top: 1px solid var(--line); font-size: 12px; }
+.bulk-preview-row small { color: var(--muted); display: block; font-size: 11px; }
+.bulk-sep { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 700; margin: 10px 0 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+
 /* PIN Lock, Modal, Toast, Spinner, Skeleton */
 .pin-gate { position: fixed; inset: 0; z-index: 100; background: var(--bg); display: flex; align-items: center; justify-content: center; padding: 20px; }
 .pin-card { width: 100%; max-width: 340px; background: var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 26px; text-align: center; }

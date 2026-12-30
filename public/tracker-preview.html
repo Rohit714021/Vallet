@@ -208,6 +208,17 @@ summary .num small { display:inline; }
 .tab-btn:hover { color:var(--ink); border-color:var(--line-strong); }
 .tab-btn.on { background:#00e676; border-color:#00e676; color:#000000; }
 .wealth-note { font-size:11.5px; color:var(--muted); text-align:center; margin:-2px 0 12px; padding:0 8px; }
+.entries-hdr { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 2px 10px; flex-wrap:wrap; }
+.entries-hdr-meta { display:flex; align-items:baseline; gap:8px; font-size:13px; }
+.entries-hdr-meta small { color:var(--muted); font-size:12px; }
+.bulk-preview { border:1px solid var(--line); border-radius:12px; background:#050508; padding:10px 12px; margin:8px 0 12px; font-size:12.5px; }
+.bulk-preview-top { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px; font-variant-numeric:tabular-nums; }
+.bulk-preview-list { display:flex; flex-direction:column; gap:5px; max-height:150px; overflow-y:auto; }
+.bulk-preview-row { display:flex; justify-content:space-between; align-items:baseline; gap:8px; padding-top:5px; border-top:1px solid var(--line); font-size:12px; }
+.bulk-preview-row small { color:var(--muted); display:block; font-size:11px; }
+.bulk-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+@media (max-width:440px) { .bulk-grid { grid-template-columns:1fr; } }
+.bulk-sep { font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); font-weight:700; margin:10px 0 6px; padding-top:8px; border-top:1px solid var(--line); }
 .hero { background:radial-gradient(circle at top right, rgba(0,230,118,0.08), transparent 55%), var(--card); border:1px solid var(--line); border-radius:18px; padding:18px 16px; margin-bottom:12px; text-align:center; }
 .hero.inv { background:radial-gradient(circle at top right, rgba(250,204,21,0.10), transparent 55%), var(--card); }
 .hero.loan { background:radial-gradient(circle at top right, rgba(255,69,58,0.10), transparent 55%), var(--card); }
@@ -1697,7 +1708,7 @@ const Entry = {
       loanPersonId: t.loanPersonId || '',
       linkedAssetId: t.linkedAssetId || '', linkedLoanId: t.linkedLoanId || '',
       linkedInsuranceId: t.linkedInsuranceId || '', txNature: t.txNature || '',
-      important: t.important, amount: U.rupees(t.amount), note: t.note, personId: t.personId, split: !!t.split,
+      important: t.important, amount: U.rupees(t.amount), note: t.note, origNote: t.note || '', personId: t.personId, split: !!t.split,
       shares: t.split ? t.split.shares.map(s => ({ personId: s.personId, amount: U.rupees(s.amount), manual: true })) : [], repeatFreq: '', dirty: true
     };
     App.go('add');
@@ -1894,7 +1905,7 @@ const Entry = {
         <button type="button" class="star-icon-btn ${d.important ? 'on' : ''}" data-act="toggleStar" aria-label="Star entry" aria-pressed="${!!d.important}">${d.important ? '★' : '☆'}</button>
         <button type="submit" class="btn-save-green">${d.id ? 'Update Entry' : 'Save Entry'}</button>
       </div>
-      ${d.id ? `<div class="actions" style="margin-top:10px"><button type="button" class="btn danger" data-act="remove">Delete</button><button type="button" class="btn" data-act="cancel">Cancel</button></div>` : ''}
+      ${d.id ? `<div class="actions" style="margin-top:10px"><button type="button" class="btn" data-act="bulkUpdateEntry">Bulk Update</button><button type="button" class="btn danger" data-act="remove">Delete</button><button type="button" class="btn" data-act="cancel">Cancel</button></div>` : ''}
       </form>`;
   },
   effectText() {
@@ -2025,11 +2036,117 @@ const Entry = {
     } else if (act === 'toggleStar') { d.important = !d.important; d.dirty = true; App.render(); }
     else if (act === 'equal') { Entry.equal(true); App.render(); }
     else if (act === 'cancel') { Entry.draft = null; App.go('entries'); }
+    else if (act === 'bulkUpdateEntry') Entry.openBulkUpdate();
     else if (act === 'remove') App.confirm('Delete this entry?', 'Balances, dues, and linked console balances will update.', 'Delete', () => {
       const db = Store.data, prevTx = db.txns[d.id];
       const ops = [{ op: 'del', c: 'txns', id: d.id }, ...Console.deltaOpsForSave(db, prevTx, null)];
       if (App.try(() => Store.commit(ops))) { Entry.draft = null; App.go('entries'); }
     });
+  },
+  openBulkUpdate() {
+    const d = Entry.draft, db = Store.data;
+    if (!d || !d.id) return;
+    const t = Entry.toTxn(), type = Entry.type();
+    const valErr = !d.account && type !== 'transfer' && type !== 'investment' ? 'Choose an account first.' : Ledger.validate(db, t);
+    if (valErr) return App.toast(valErr);
+
+    const matchDescDefault = (d.origNote != null ? d.origNote : d.note || '').trim();
+    const allMatched = matchDescDefault ? History_.bulkMatch(db, { description: matchDescDefault, fromAt: '', toAt: '' }).rows : [];
+    const sortedAsc = allMatched.slice().sort((a, b) => a.at.localeCompare(b.at));
+    const initFrom = sortedAsc.length ? sortedAsc[0].at : d.at;
+    const initTo = sortedAsc.length ? sortedAsc[sortedAsc.length - 1].at : d.at;
+
+    const patch = {
+      newNote: t.note || '',
+      subId: t.subId || '',
+      amountText: d.amount.trim(),
+      fromId: t.fromId || '__NONE__',
+      toId: t.toId || '__NONE__',
+      personId: t.personId || '',
+      important: t.important ? 'true' : 'false',
+      direction: (type === 'loan' || type === 'investment') ? (t.direction || 'give') : '',
+      loanPersonId: (type === 'loan' || (db.subs[t.subId] && db.subs[t.subId].paysLoan)) ? (t.loanPersonId || '__NONE__') : '',
+      linkedAssetId: type === 'investment' ? (t.linkedAssetId || '__NONE__') : '__NONE__',
+      linkedLoanId: (type === 'loan' || (db.subs[t.subId] && db.subs[t.subId].paysLoan)) ? (t.linkedLoanId || '__NONE__') : '__NONE__',
+      linkedInsuranceId: type === 'insurance' ? (t.linkedInsuranceId || '__NONE__') : '__NONE__',
+      txNature: t.txNature || '__NONE__'
+    };
+
+    const s = db.subs[t.subId], c = s && db.categories[s.categoryId];
+    const summaryBits = [];
+    if (c && s) summaryBits.push(`${c.name} › ${s.name}`);
+    summaryBits.push(U.money(t.amount));
+    if (t.fromId && db.accounts[t.fromId]) summaryBits.push(`From: ${db.accounts[t.fromId].name}`);
+    if (t.toId && db.accounts[t.toId]) summaryBits.push(`To: ${db.accounts[t.toId].name}`);
+    if (t.linkedAssetId && db.assets[t.linkedAssetId]) summaryBits.push(`📈 Asset: ${db.assets[t.linkedAssetId].name}${t.txNature ? ' (' + (TX_NATURES[t.txNature] || t.txNature) + ')' : ''}`);
+    if (t.linkedLoanId && db.loans[t.linkedLoanId]) summaryBits.push(`💳 Loan: ${db.loans[t.linkedLoanId].name}${t.txNature ? ' (' + (TX_NATURES[t.txNature] || t.txNature) + ')' : ''}`);
+    if (t.linkedInsuranceId && db.policies[t.linkedInsuranceId]) summaryBits.push(`🛡️ Policy: ${db.policies[t.linkedInsuranceId].policyName}`);
+    if (t.note) summaryBits.push(`Desc: "${t.note}"`);
+
+    App.show(`<h3>Bulk Update Matching Entries</h3>
+      <div class="banner info" style="margin-bottom:10px"><b>Changes from this entry will apply to matched entries:</b><br>${summaryBits.map(U.esc).join(' · ')}</div>
+      <form id="entryBulkForm" autocomplete="off">
+        <label class="field"><span>Match exact description</span><input type="text" name="description" value="${U.esc(matchDescDefault)}" placeholder="Exact description (case-insensitive)"></label>
+        <div class="bulk-grid">
+          <label class="field"><span>From date & time</span><input type="datetime-local" name="fromAt" value="${U.esc(initFrom)}"></label>
+          <label class="field"><span>To date & time</span><input type="datetime-local" name="toAt" value="${U.esc(initTo)}"></label>
+        </div>
+        <div class="bulk-preview" id="entryBulkPreview"></div>
+        <div class="actions">
+          <button type="button" class="btn" data-dialog="cancel">Cancel</button>
+          <button type="submit" class="btn primary" id="entryBulkApplyBtn">Apply Bulk Update</button>
+        </div>
+      </form>`);
+
+    const form = document.getElementById('entryBulkForm');
+    const previewEl = document.getElementById('entryBulkPreview');
+    const applyBtn = document.getElementById('entryBulkApplyBtn');
+    const readCriteria = () => ({
+      description: form.elements.description.value,
+      fromAt: form.elements.fromAt.value,
+      toAt: form.elements.toAt.value
+    });
+    const refresh = () => {
+      const res = History_.bulkMatch(Store.data, readCriteria());
+      if (res.error) {
+        previewEl.innerHTML = `<span style="color:var(--warn)">${U.esc(res.error)}</span>`;
+        applyBtn.disabled = true;
+        applyBtn.textContent = 'Apply Bulk Update';
+        return;
+      }
+      if (!res.rows.length) {
+        previewEl.innerHTML = `<span style="color:var(--muted)">0 entries match this description and date range.</span>`;
+        applyBtn.disabled = true;
+        applyBtn.textContent = 'Apply Bulk Update';
+        return;
+      }
+      const sample = res.rows.slice(0, 6).map(x => {
+        const xs = Store.data.subs[x.subId];
+        const link = x.linkedAssetId && Store.data.assets[x.linkedAssetId] ? ' · 📈 ' + Store.data.assets[x.linkedAssetId].name
+          : x.linkedLoanId && Store.data.loans[x.linkedLoanId] ? ' · 💳 ' + Store.data.loans[x.linkedLoanId].name
+          : x.linkedInsuranceId && Store.data.policies[x.linkedInsuranceId] ? ' · 🛡️ ' + Store.data.policies[x.linkedInsuranceId].policyName : '';
+        return `<div class="bulk-preview-row"><span>${U.esc(x.note || xs?.name || '')}<small>${U.esc(U.dateLabel(x.at))}${U.esc(link)}${x.split ? ' · split' : ''}</small></span><b>${U.money(x.amount)}</b></div>`;
+      }).join('');
+      const more = res.rows.length > 6 ? `<small style="color:var(--muted);display:block;margin-top:5px">+ ${res.rows.length - 6} more matching entries</small>` : '';
+      previewEl.innerHTML = `<div class="bulk-preview-top"><b class="c-income">${res.rows.length} matching ${res.rows.length === 1 ? 'entry' : 'entries'}</b><b>${U.money(res.total)}</b></div>
+        <div class="bulk-preview-list">${sample}</div>${more}`;
+      applyBtn.disabled = false;
+      applyBtn.textContent = `Update ${res.rows.length} ${res.rows.length === 1 ? 'Entry' : 'Entries'}`;
+    };
+    const onSubmit = () => {
+      const plan = History_.bulkPlan(Store.data, readCriteria(), patch);
+      if (plan.error) return App.toast(plan.error);
+      if (!App.try(() => Store.commit(plan.ops))) return;
+      App.done();
+      Entry.draft = null;
+      App.toast(`Updated ${plan.count} ${plan.count === 1 ? 'entry' : 'entries'}.`);
+      App.go('entries');
+    };
+    App.dialog = { ok: onSubmit };
+    form.addEventListener('input', refresh);
+    form.addEventListener('change', refresh);
+    form.addEventListener('submit', ev => { ev.preventDefault(); ev.stopPropagation(); onSubmit(); });
+    refresh();
   }
 };
 App.views.add = Entry;
@@ -2076,6 +2193,286 @@ const History_ = {
         <span class="num ${Ledger.typeColorClass(c.type)}">${sign}${U.money(t.amount)}</span></button>`;
     }).join('') + (rows.length > History_.limit ? '<button class="btn" data-act="more">Show more</button>' : '');
   },
+  normalizeBound(val, isEnd) {
+    const s = String(val || '').trim();
+    if (!s) return '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s + (isEnd ? 'T23:59' : 'T00:00');
+    return s.slice(0, 16);
+  },
+  bulkMatch(db, criteria) {
+    const desc = String(criteria?.description || '').trim().toLowerCase();
+    const fromAt = History_.normalizeBound(criteria?.fromAt, false);
+    const toAt = History_.normalizeBound(criteria?.toAt, true);
+    if (!desc) return { error: 'Enter a description to match.', rows: [], total: 0 };
+    if (fromAt && toAt && fromAt > toAt) return { error: 'From date & time must be before or equal to To date & time.', rows: [], total: 0 };
+    const rows = Object.values(db.txns).filter(t => {
+      if (String(t.note || '').trim().toLowerCase() !== desc) return false;
+      if (fromAt && t.at < fromAt) return false;
+      if (toAt && t.at > toAt) return false;
+      return true;
+    }).sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
+    return { error: null, rows, total: U.sum(rows, t => t.amount) };
+  },
+  bulkHasChanges(patch) {
+    return !!(
+      (patch.newNote && patch.newNote.trim() !== '') ||
+      patch.subId ||
+      patch.fromId ||
+      patch.toId ||
+      patch.personId ||
+      patch.amountText !== '' ||
+      patch.important !== '' ||
+      patch.direction ||
+      patch.loanPersonId ||
+      patch.linkedAssetId ||
+      patch.linkedLoanId ||
+      patch.linkedInsuranceId ||
+      patch.txNature
+    );
+  },
+  bulkPlan(db, criteria, patch) {
+    const match = History_.bulkMatch(db, criteria);
+    if (match.error) return { error: match.error };
+    if (!match.rows.length) return { error: 'No existing entries match that description and time range.' };
+    if (!History_.bulkHasChanges(patch)) return { error: 'Choose at least one field to update.' };
+
+    const hasAmt = String(patch.amountText ?? '').trim() !== '';
+    let parsedAmt = null;
+    if (hasAmt) {
+      parsedAmt = U.paise(patch.amountText);
+      if (!Number.isInteger(parsedAmt) || parsedAmt <= 0) return { error: 'Enter a valid amount above zero.' };
+    }
+    const newNoteTrimmed = String(patch.newNote ?? '').trim();
+    const nextSubId = patch.subId || '';
+    if (nextSubId && !db.subs[nextSubId]) return { error: 'Choose a valid sub-category.' };
+    if (patch.personId && !db.people[patch.personId]) return { error: 'Choose a valid entity.' };
+
+    const workAssets = {}, workLoans = {}, workPolicies = {};
+    const getA = id => workAssets[id] || (db.assets && db.assets[id] ? { ...db.assets[id] } : null);
+    const getL = id => workLoans[id] || (db.loans && db.loans[id] ? { ...db.loans[id] } : null);
+    const getP = id => workPolicies[id] || (db.policies && db.policies[id] ? { ...db.policies[id] } : null);
+    const dirtyA = new Set(), dirtyL = new Set(), dirtyP = new Set();
+    const policyLatestAt = {};
+
+    const updatedTxns = [];
+    for (const prevTx of match.rows) {
+      if (hasAmt && parsedAmt !== prevTx.amount && prevTx.split) {
+        return { error: `Cannot bulk-change amount because entry on ${U.dateLabel(prevTx.at)} has split shares.` };
+      }
+      const nextTx = { ...prevTx };
+      if (newNoteTrimmed !== '') nextTx.note = newNoteTrimmed;
+      if (nextSubId) {
+        nextTx.subId = nextSubId;
+        const nextType = Ledger.typeOf(db, nextSubId);
+        if (nextType === 'loan' && !nextTx.direction) nextTx.direction = 'give';
+        if (nextType !== 'loan') { nextTx.loanPersonId = null; if (nextType !== 'investment') nextTx.direction = null; }
+      }
+      if (patch.direction) nextTx.direction = patch.direction;
+      if (patch.loanPersonId === '__NONE__') nextTx.loanPersonId = null;
+      else if (patch.loanPersonId) nextTx.loanPersonId = patch.loanPersonId;
+      if (patch.fromId === '__NONE__') nextTx.fromId = null;
+      else if (patch.fromId) nextTx.fromId = patch.fromId;
+      if (patch.toId === '__NONE__') nextTx.toId = null;
+      else if (patch.toId) nextTx.toId = patch.toId;
+      if (patch.personId) nextTx.personId = patch.personId;
+      if (hasAmt) nextTx.amount = parsedAmt;
+      if (patch.important === 'true') nextTx.important = true;
+      else if (patch.important === 'false') nextTx.important = false;
+      if (patch.linkedAssetId === '__NONE__') nextTx.linkedAssetId = null;
+      else if (patch.linkedAssetId) nextTx.linkedAssetId = patch.linkedAssetId;
+      if (patch.linkedLoanId === '__NONE__') nextTx.linkedLoanId = null;
+      else if (patch.linkedLoanId) nextTx.linkedLoanId = patch.linkedLoanId;
+      if (patch.linkedInsuranceId === '__NONE__') nextTx.linkedInsuranceId = null;
+      else if (patch.linkedInsuranceId) nextTx.linkedInsuranceId = patch.linkedInsuranceId;
+      if (patch.txNature === '__NONE__') nextTx.txNature = null;
+      else if (patch.txNature) nextTx.txNature = patch.txNature;
+
+      const vErr = Ledger.validate(db, nextTx);
+      if (vErr) return { error: `Entry on ${U.dateLabel(prevTx.at)}: ${vErr}` };
+
+      const assetChanged = (prevTx.linkedAssetId || null) !== (nextTx.linkedAssetId || null) ||
+        (prevTx.txNature || null) !== (nextTx.txNature || null) || prevTx.amount !== nextTx.amount;
+      const loanChanged = (prevTx.linkedLoanId || null) !== (nextTx.linkedLoanId || null) ||
+        (prevTx.txNature || null) !== (nextTx.txNature || null) || prevTx.amount !== nextTx.amount;
+
+      if (assetChanged) {
+        if (prevTx.linkedAssetId && getA(prevTx.linkedAssetId)) {
+          workAssets[prevTx.linkedAssetId] = Console.applyAssetDelta(getA(prevTx.linkedAssetId), prevTx.txNature, prevTx.amount, true);
+          dirtyA.add(prevTx.linkedAssetId);
+        }
+        if (nextTx.linkedAssetId && getA(nextTx.linkedAssetId)) {
+          workAssets[nextTx.linkedAssetId] = Console.applyAssetDelta(getA(nextTx.linkedAssetId), nextTx.txNature, nextTx.amount, false);
+          dirtyA.add(nextTx.linkedAssetId);
+        }
+      }
+      if (loanChanged) {
+        if (prevTx.linkedLoanId && getL(prevTx.linkedLoanId)) {
+          workLoans[prevTx.linkedLoanId] = Console.applyLoanDelta(getL(prevTx.linkedLoanId), prevTx.txNature, prevTx.amount, true);
+          dirtyL.add(prevTx.linkedLoanId);
+        }
+        if (nextTx.linkedLoanId && getL(nextTx.linkedLoanId)) {
+          workLoans[nextTx.linkedLoanId] = Console.applyLoanDelta(getL(nextTx.linkedLoanId), nextTx.txNature, nextTx.amount, false);
+          dirtyL.add(nextTx.linkedLoanId);
+        }
+      }
+      if (nextTx.linkedInsuranceId && getP(nextTx.linkedInsuranceId) && prevTx.linkedInsuranceId !== nextTx.linkedInsuranceId) {
+        if (!policyLatestAt[nextTx.linkedInsuranceId] || nextTx.at > policyLatestAt[nextTx.linkedInsuranceId]) {
+          policyLatestAt[nextTx.linkedInsuranceId] = nextTx.at;
+        }
+      }
+      updatedTxns.push(nextTx);
+    }
+
+    for (const [polId, latestAt] of Object.entries(policyLatestAt)) {
+      workPolicies[polId] = Console.applyInsurancePayment(getP(polId), latestAt);
+      dirtyP.add(polId);
+    }
+
+    const ops = [
+      ...updatedTxns.map(v => ({ op: 'put', c: 'txns', v })),
+      ...[...dirtyA].map(id => ({ op: 'put', c: 'assets', v: workAssets[id] })),
+      ...[...dirtyL].map(id => ({ op: 'put', c: 'loans', v: workLoans[id] })),
+      ...[...dirtyP].map(id => ({ op: 'put', c: 'policies', v: workPolicies[id] }))
+    ];
+    return { error: null, count: updatedTxns.length, ops };
+  },
+  headerHtml() {
+    const rows = History_.rows();
+    const total = U.sum(rows, t => t.amount);
+    return `<div class="entries-hdr-meta"><b>${rows.length} ${rows.length === 1 ? 'Entry' : 'Entries'}</b><small>Total: ${U.money(total)}</small></div>
+      <button type="button" class="pill-toggle" data-act="bulkUpdate">Bulk Update</button>`;
+  },
+  openBulkUpdate() {
+    const db = Store.data;
+    const initDesc = History_.q.trim();
+    const initFrom = History_.normalizeBound(History_.fromDate, false);
+    const initTo = History_.normalizeBound(History_.toDate, true);
+    const accList = Object.values(db.accounts).sort((a, b) => a.name.localeCompare(b.name));
+    const peopleList = Object.values(db.people).sort((a, b) => (b.self ? 1 : 0) - (a.self ? 1 : 0) || a.name.localeCompare(b.name));
+    const cats = Object.values(db.categories).sort((a, b) => a.order - b.order);
+    const subOpts = ['<option value="">Keep unchanged</option>'].concat(cats.map(c => {
+      const subs = Object.values(db.subs).filter(s => s.categoryId === c.id).sort((a, b) => a.order - b.order);
+      if (!subs.length) return '';
+      return `<optgroup label="${U.esc(c.name)}">${subs.map(s => `<option value="${U.esc(s.id)}">${U.esc(U.label(s))}</option>`).join('')}</optgroup>`;
+    })).join('');
+    const accOpts = `<option value="">Keep unchanged</option><option value="__NONE__">(Clear account)</option>` +
+      accList.map(a => `<option value="${U.esc(a.id)}">${U.esc(U.label(a))}</option>`).join('');
+    const entityOpts = `<option value="">Keep unchanged</option>` +
+      peopleList.map(p => `<option value="${U.esc(p.id)}">${U.esc(U.label(p))}</option>`).join('');
+    const assetOpts = `<option value="">Keep unchanged</option><option value="__NONE__">(Clear link)</option>` +
+      Object.values(db.assets || {}).map(a => `<option value="${U.esc(a.id)}">${U.esc(a.name)}</option>`).join('');
+    const loanOpts = `<option value="">Keep unchanged</option><option value="__NONE__">(Clear link)</option>` +
+      Object.values(db.loans || {}).map(l => `<option value="${U.esc(l.id)}">${U.esc(l.name)}</option>`).join('');
+    const polOpts = `<option value="">Keep unchanged</option><option value="__NONE__">(Clear link)</option>` +
+      Object.values(db.policies || {}).map(p => `<option value="${U.esc(p.id)}">${U.esc(p.policyName)}</option>`).join('');
+    const natureOpts = `<option value="">Keep unchanged</option><option value="__NONE__">(Clear nature)</option>` +
+      Object.entries(TX_NATURES).map(([k, l]) => `<option value="${U.esc(k)}">${U.esc(l)}</option>`).join('');
+
+    App.show(`<h3>Bulk Update Entries</h3>
+      <form id="bulkUpdateForm" autocomplete="off">
+        <label class="field"><span>Match exact description</span><input type="text" name="description" value="${U.esc(initDesc)}" placeholder="Exact description (case-insensitive)"></label>
+        <div class="bulk-grid">
+          <label class="field"><span>From date & time</span><input type="datetime-local" name="fromAt" value="${U.esc(initFrom)}"></label>
+          <label class="field"><span>To date & time</span><input type="datetime-local" name="toAt" value="${U.esc(initTo)}"></label>
+        </div>
+        <div class="bulk-preview" id="bulkPreview"></div>
+        <div class="bulk-sep">Fields to update (blank = keep unchanged)</div>
+        <label class="field"><span>New description</span><input type="text" name="newNote" placeholder="Leave blank to keep existing"></label>
+        <div class="bulk-grid">
+          <label class="field"><span>Sub-category</span><select name="subId">${subOpts}</select></label>
+          <label class="field"><span>Amount (₹)</span><input type="text" inputmode="decimal" name="amountText" placeholder="Leave blank to keep"></label>
+        </div>
+        <div class="bulk-grid">
+          <label class="field"><span>From account</span><select name="fromId">${accOpts}</select></label>
+          <label class="field"><span>To account</span><select name="toId">${accOpts}</select></label>
+        </div>
+        <div class="bulk-grid">
+          <label class="field"><span>Entity</span><select name="personId">${entityOpts}</select></label>
+          <label class="field"><span>Important / Star</span><select name="important">
+            <option value="">Keep unchanged</option>
+            <option value="true">★ Mark Important</option>
+            <option value="false">Remove Star</option>
+          </select></label>
+        </div>
+        <div class="bulk-sep">Investment, Loan &amp; Insurance links (optional)</div>
+        <div class="bulk-grid">
+          <label class="field"><span>Linked Asset</span><select name="linkedAssetId">${assetOpts}</select></label>
+          <label class="field"><span>Linked Loan</span><select name="linkedLoanId">${loanOpts}</select></label>
+        </div>
+        <div class="bulk-grid">
+          <label class="field"><span>Linked Policy</span><select name="linkedInsuranceId">${polOpts}</select></label>
+          <label class="field"><span>Action / Nature</span><select name="txNature">${natureOpts}</select></label>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn" data-dialog="cancel">Cancel</button>
+          <button type="submit" class="btn primary" id="bulkApplyBtn">Apply Update</button>
+        </div>
+      </form>`);
+
+    const form = document.getElementById('bulkUpdateForm');
+    const previewEl = document.getElementById('bulkPreview');
+    const applyBtn = document.getElementById('bulkApplyBtn');
+    const readVals = () => {
+      const el = form.elements;
+      return {
+        criteria: { description: el.description.value, fromAt: el.fromAt.value, toAt: el.toAt.value },
+        patch: {
+          newNote: el.newNote.value,
+          subId: el.subId.value,
+          amountText: el.amountText.value.trim(),
+          fromId: el.fromId.value,
+          toId: el.toId.value,
+          personId: el.personId.value,
+          important: el.important.value,
+          linkedAssetId: el.linkedAssetId.value,
+          linkedLoanId: el.linkedLoanId.value,
+          linkedInsuranceId: el.linkedInsuranceId.value,
+          txNature: el.txNature.value
+        }
+      };
+    };
+    const refreshPreview = () => {
+      const { criteria, patch } = readVals();
+      const res = History_.bulkMatch(Store.data, criteria);
+      const hasChanges = History_.bulkHasChanges(patch);
+      if (res.error) {
+        previewEl.innerHTML = `<span style="color:var(--warn)">${U.esc(res.error)}</span>`;
+        applyBtn.disabled = true;
+        applyBtn.textContent = 'Apply Update';
+        return;
+      }
+      if (!res.rows.length) {
+        previewEl.innerHTML = `<span style="color:var(--muted)">0 entries match this description and time range.</span>`;
+        applyBtn.disabled = true;
+        applyBtn.textContent = 'Apply Update';
+        return;
+      }
+      const sample = res.rows.slice(0, 5).map(t => {
+        const s = Store.data.subs[t.subId];
+        return `<div class="bulk-preview-row"><span>${U.esc(t.note || s?.name || '')}<small>${U.esc(U.dateLabel(t.at))}${t.split ? ' · split' : ''}</small></span><b>${U.money(t.amount)}</b></div>`;
+      }).join('');
+      const more = res.rows.length > 5 ? `<small style="color:var(--muted);display:block;margin-top:5px">+ ${res.rows.length - 5} more matching entries</small>` : '';
+      previewEl.innerHTML = `<div class="bulk-preview-top"><b class="c-income">${res.rows.length} matching ${res.rows.length === 1 ? 'entry' : 'entries'}</b><b>${U.money(res.total)}</b></div>
+        <div class="bulk-preview-list">${sample}</div>${more}${!hasChanges ? '<small style="color:var(--warn);display:block;margin-top:6px">Pick at least one field below to update.</small>' : ''}`;
+      applyBtn.disabled = !hasChanges;
+      applyBtn.textContent = `Update ${res.rows.length} ${res.rows.length === 1 ? 'Entry' : 'Entries'}`;
+    };
+
+    const onSubmit = () => {
+      const { criteria, patch } = readVals();
+      const plan = History_.bulkPlan(Store.data, criteria, patch);
+      if (plan.error) return App.toast(plan.error);
+      if (!App.try(() => Store.commit(plan.ops))) return;
+      App.done();
+      App.toast(`Updated ${plan.count} ${plan.count === 1 ? 'entry' : 'entries'}.`);
+      App.render();
+    };
+    App.dialog = { ok: onSubmit };
+    form.addEventListener('input', refreshPreview);
+    form.addEventListener('change', refreshPreview);
+    form.addEventListener('submit', ev => { ev.preventDefault(); ev.stopPropagation(); onSubmit(); });
+    refreshPreview();
+  },
   render() {
     const db = Store.data, accounts = Object.values(db.accounts);
     const cats = Object.values(db.categories).sort((a, b) => a.order - b.order);
@@ -2094,6 +2491,7 @@ const History_ = {
       <select data-h="categoryId" aria-label="Category">${U.options(cats, History_.categoryId, 'All categories')}</select>
       <select data-h="subId" aria-label="Sub category">${U.options(subs, History_.subId, 'All sub categories')}</select>
       </div>
+      <div class="entries-hdr" id="listHdr">${History_.headerHtml()}</div>
       <div id="list">${History_.list()}</div>`;
   },
   input(el) {
@@ -2105,11 +2503,14 @@ const History_ = {
       App.render();
       return;
     }
+    const hdr = document.getElementById('listHdr');
+    if (hdr) hdr.innerHTML = History_.headerHtml();
     document.getElementById('list').innerHTML = History_.list();
   },
   click(act, el) {
     if (act === 'open') Entry.edit(Store.get('txns', el.dataset.id));
     if (act === 'more') { History_.limit += 100; App.render(); }
+    if (act === 'bulkUpdate') History_.openBulkUpdate();
   }
 };
 App.views.entries = History_;

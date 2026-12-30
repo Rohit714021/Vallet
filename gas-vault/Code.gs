@@ -253,6 +253,34 @@ function bulkAddTransactions(baseTx, fromIso, toIso, freq) {
   });
 }
 
+function bulkUpdateTransactions(criteria, patch) {
+  return withLock_(function () {
+    const ss = getSpreadsheet_();
+    const snap = readSnapshotFresh_();
+    const plan = BulkUpdateEngine.plan(snap, criteria, patch);
+    if (plan.error) throw new Error(plan.error);
+
+    snap.Transactions = plan.nextTransactions;
+    writeTable_(ss, 'Transactions', snap.Transactions);
+    if (plan.assetsDirty) {
+      snap.InvestmentAssets = plan.nextAssets;
+      writeTable_(ss, 'InvestmentAssets', snap.InvestmentAssets);
+    }
+    if (plan.loansDirty) {
+      snap.LoanAccounts = plan.nextLoans;
+      writeTable_(ss, 'LoanAccounts', snap.LoanAccounts);
+    }
+    if (plan.policiesDirty) {
+      snap.InsurancePolicies = plan.nextPolicies;
+      writeTable_(ss, 'InsurancePolicies', snap.InsurancePolicies);
+    }
+
+    invalidateCache_();
+    putSnapshotCache_(snap);
+    return { count: plan.count, snapshot: snap };
+  });
+}
+
 /* ---------- Generic Setup CRUD Helpers ---------- */
 
 function saveRecord_(tableName, record) {
